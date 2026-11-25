@@ -1,4 +1,4 @@
-import { test, describe, beforeEach, afterEach } from 'node:test';
+import { test, describe, beforeEach, afterEach, after } from 'node:test';
 import { freePort } from './helpers/freePort.js';
 import { acquireDesktopLock } from './helpers/desktopLock.js';
 import { desktopSkip } from './helpers/desktopSession.js';
@@ -8,12 +8,17 @@ import { JarvisCoreService } from '../src/core/service.js';
 import { LocalHeuristicPlanner } from '../src/planner/planner.js';
 import { CryptoUtil } from '../src/crypto/crypto.js';
 import { TaskState, Permission } from '../src/core/types.js';
-import { rmSync, existsSync, writeFileSync } from 'node:fs';
+import { rmSync, existsSync, writeFileSync, mkdtempSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
+const TMP_DIR = mkdtempSync(join(tmpdir(), 'jarvis-e2e-recovery-'));
+after(() => { rmSync(TMP_DIR, { recursive: true, force: true }); });
 
 process.env.JARVIS_OWNER_CONTROL_TOKEN = 'test-owner-control-token-0123456789abcdef';
 
-const TEST_AUDIT_LOG = `./data/test_audit_e2e_recovery_${process.pid}.log`;
-const TEST_STATE_FILE = `./data/test_state_e2e_recovery_${process.pid}.json`;
+const TEST_AUDIT_LOG = `${TMP_DIR}/test_audit_e2e_recovery_${process.pid}.log`;
+const TEST_STATE_FILE = `${TMP_DIR}/test_state_e2e_recovery_${process.pid}.json`;
 // Re-allocated for every test (see beforeEach): fetch() pools keep-alive sockets per host:port, and a socket
 // pooled against a previous test's (already stopped) server on the same port is reset by the next request.
 let TEST_PORT = await freePort();
@@ -212,8 +217,8 @@ describe('JARVIS Milestone 6: Live HTTP Runtime, Recovery & Persistence Verifica
 
   test('SEC-API-CONFIG-01: Placeholder owner token disables enrollment fail-closed', async () => {
     const previousToken = process.env.JARVIS_OWNER_CONTROL_TOKEN;
-    const placeholderAuditPath = `./data/test_placeholder_owner_audit_${process.pid}.log`;
-    const placeholderStatePath = `./data/test_placeholder_owner_state_${process.pid}.json`;
+    const placeholderAuditPath = `${TMP_DIR}/test_placeholder_owner_audit_${process.pid}.log`;
+    const placeholderStatePath = `${TMP_DIR}/test_placeholder_owner_state_${process.pid}.json`;
     let placeholderServer: JarvisServer | undefined;
     try {
       process.env.JARVIS_OWNER_CONTROL_TOKEN = 'REPLACE_WITH_A_RANDOM_SECRET';

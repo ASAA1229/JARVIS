@@ -5,6 +5,7 @@
 // browser storage, the URL or the console.
 import { parseMarkdown } from '/studio/markdown.js';
 import { isValidTotpCode, withStepUp } from '/studio/stepup.js';
+import { attachBulkControls, mountBatchesPanel, mountMemoryPanel, mountTaskApprovals } from '/studio/bulk.js';
 
 const OWNER_PERMISSION = 'device:manage:execute';
 const $ = (id) => document.getElementById(id);
@@ -603,6 +604,8 @@ async function mountLearning() {
   root.replaceChildren(inner);
   const section = (title, ...content) => { const card = h('div', { class: 'card stack' }, [h('h3', { text: title }), ...content]); inner.append(card); return card; };
   const failure = (card, error) => card.append(h('p', { class: 'muted', text: error.message }));
+  // Bulk approval hooks (src/studio/bulk.js): Approve all / Reject all with filters, confirmation and Undo.
+  const bulkCtx = { api, stepUpPost, confirmAction, askText, notice, h, stat, refresh: mountLearning };
 
   // Memory candidates
   const candidatesCard = section('Memory candidates');
@@ -614,6 +617,7 @@ async function mountLearning() {
     });
     candidatesCard.append(learning);
     if (!data.candidates.length) candidatesCard.append(h('p', { class: 'muted', text: 'No candidates waiting. Rate a reply Good or Bad in Chat to propose one.' }));
+    await attachBulkControls(bulkCtx, candidatesCard, { queueId: 'memory-candidates' });
     for (const candidate of data.candidates) {
       const decide = async (decision) => {
         try { await api('/api/memory/candidates/decide', { method: 'POST', body: { id: candidate.id, decision } }); mountLearning(); } catch (error) { notice(error.message, 'error'); }
@@ -643,6 +647,7 @@ async function mountLearning() {
     ]);
     episodesCard.append(h('div', { class: 'stat-grid' }, [stat('Pending episodes', String(episodes.length)), stat('Approved recipes', String(recipes.length)), stat('Active ingest keys', String(keys.filter((key) => !key.revokedAt).length))]));
     if (!episodes.length) episodesCard.append(h('p', { class: 'muted', text: 'Nothing waiting. Install the extension and set its ingest key to start capturing.' }));
+    await attachBulkControls(bulkCtx, episodesCard, { queueId: 'vscode-episodes' });
     for (const stored of episodes.slice(0, 25)) {
       const ep = stored.episode;
       const commands = ep.steps.filter((step) => step.kind === 'command').map((step) => `${step.command}${step.exitCode === undefined ? '' : ` (exit ${step.exitCode})`}`);
@@ -685,6 +690,11 @@ async function mountLearning() {
       ]));
     }
   } catch (error) { failure(episodesCard, error); }
+
+  // Pending actions, bulk batches (with Undo) and memory layers
+  await mountTaskApprovals(bulkCtx, inner);
+  await mountBatchesPanel(bulkCtx, inner);
+  await mountMemoryPanel(bulkCtx, inner);
 
   // Knowledge sources
   const sourcesCard = section('Approved knowledge sources', h('p', { class: 'muted', text: 'JARVIS learns new knowledge only from sources you approve. It never learns from the internet automatically.' }));

@@ -36,6 +36,9 @@ import { PeerDiscoveryService } from '../peers/peerDiscovery.js';
 import { handlePeerRoute } from '../peers/peerRoutes.js';
 import { handleOwnerPanelRoute, OWNER_PANEL_PATHS } from './ownerPanelRoutes.js';
 import { handleLearningRoute, LEARNING_PREFIX, LEARNING_COLLECTION } from './learningIngestRoutes.js';
+import { createApprovalRuntime, type ApprovalRuntime } from '../approvals/runtime.js';
+import { handleApprovalRoute, APPROVALS_PREFIX } from './approvalRoutes.js';
+import { handleMemoryLayerRoute, MEMORY_LAYERS_PREFIX } from './memoryLayerRoutes.js';
 import { EpisodeStore } from '../learning/episodeStore.js';
 import { IngestKeyStore } from '../learning/ingestKeys.js';
 import { handleWorkspaceRoute, isWorkspaceRoute } from './workspaceRoutes.js';
@@ -82,6 +85,8 @@ export class JarvisServer {
   private readonly conversationSessions: ConversationSessionStore;
   private readonly documentRag?: DocumentRagStore;
   private readonly episodeStore?: EpisodeStore;
+  /** Structured storage, memory layers, learning loop and bulk approval (needs the owner token). */
+  private approvalRuntime?: ApprovalRuntime;
   private readonly ingestKeys: IngestKeyStore;
   /** Present only when JARVIS_KNOWLEDGE_SOURCES_ENFORCED=1: retrieval is limited to owner-approved collections. */
   private readonly knowledgeSources?: KnowledgeSourceRegistry;
@@ -126,6 +131,17 @@ export class JarvisServer {
       }
     });
     this.personalMemory = this.jarvis.personalMemory;
+    if (this.ownerControlToken) {
+      this.approvalRuntime = createApprovalRuntime({
+        jarvis: this.jarvis, ownerControlToken: this.ownerControlToken, episodeStore: this.episodeStore,
+        dbPath: process.env.JARVIS_DB_PATH || (statePath ? statePath + '.sqlite' : './data/jarvis.sqlite'),
+        indexEpisode: (deviceId, stored, text) => this.documentRag?.ingest({
+          ownerDeviceId: deviceId, sourceName: `episode-${stored.id}`, title: (stored.episode.prompt ?? 'Episode').slice(0, 80),
+          collection: LEARNING_COLLECTION, replace: true, content: text,
+        }).documentId,
+        removeDocuments: (deviceId, ids) => { for (const id of ids) this.documentRag?.delete(deviceId, id); },
+      });
+    }
     this.studio = new StudioRoutes({
       jarvis: this.jarvis,
       ...(this.ownerControlToken ? { store: new StudioStore(statePath ? statePath + '.studio' : './data/studio.enc', this.ownerControlToken) } : {}),
@@ -339,6 +355,16 @@ export class JarvisServer {
           }).documentId,
           removeDocuments: (deviceId, ids) => { for (const id of ids) this.documentRag?.delete(deviceId, id); },
         });
+      }
+      // Bulk approval, memory layers, learning loop and storage (owner session required inside the handlers).
+      if (url.pathname.startsWith(APPROVALS_PREFIX) || url.pathname.startsWith(MEMORY_LAYERS_PREFIX)) {
+        const routeContext = {
+          jarvis: this.jarvis, runtime: this.approvalRuntime,
+          readJsonBody: (request: IncomingMessage, maxBytes?: number) => this.readJsonBody(request, maxBytes),
+          authorize: (request: IncomingMessage, sessionId: string, path: string, body: unknown) => this.authorizeSignedRequest(request, sessionId, path, body),
+          json: (response: ServerResponse, status: number, data: unknown) => this.jsonResponse(response, status, data),
+        };
+        return url.pathname.startsWith(APPROVALS_PREFIX) ? handleApprovalRoute(req, res, url, routeContext) : handleMemoryLayerRoute(req, res, url, routeContext);
       }
       // Capability metadata is descriptive only; it does not grant action permissions.
       if (req.method === 'GET' && url.pathname === '/api/capabilities') {
