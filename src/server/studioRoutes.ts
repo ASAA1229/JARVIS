@@ -38,6 +38,8 @@ export interface StudioDeps {
   readJsonBody(req: IncomingMessage, maxBytes?: number): Promise<unknown>;
   authorize(req: IncomingMessage, sessionId: string, path: string, body: unknown): { valid: boolean; device?: DeviceRecord; error?: string };
   json(res: ServerResponse, status: number, data: unknown): void;
+  /** Bounded knowledge-graph snippet for the question (labelled graph:...). */
+  graphContext?(question: string): Array<{ label: string; content: string }>;
   searchDocuments?(deviceId: string, query: string, limit: number): Promise<Array<{ content: string; source: { sourceName: string; chunk: number } }>>;
   /** Test seam; the default resolves the router's local Ollama provider. */
   providerFactory?: (model?: string) => StudioProviderHandle | null;
@@ -316,6 +318,7 @@ export class StudioRoutes {
           items.push({ label: `document:${match.source.sourceName}#chunk-${match.source.chunk}`, content: match.content.slice(0, 1200) });
         }
       }
+      for (const item of this.deps.graphContext?.(text) ?? []) items.push({ label: item.label, content: item.content.slice(0, 900) });
     } catch {
       // Context is best effort; a retrieval failure must not block the chat.
     }

@@ -262,11 +262,36 @@ function messageActions(message) {
   if (message.model) meta.push(message.model);
   if (message.stopped) meta.push('stopped');
   if (message.sources?.length) meta.push(message.sources.length + ' context item' + (message.sources.length === 1 ? '' : 's'));
-  return h('div', { class: 'msg-actions' }, [
+  const form = h('form', { class: 'correction-form', hidden: true, style: 'margin-top:6px' });
+  const toggleForm = () => { form.hidden = !form.hidden; if (!form.hidden) form.querySelector('textarea')?.focus(); };
+  const area = h('textarea', { rows: '3', maxlength: '4000', 'aria-label': 'Your correction', placeholder: 'What is the correct answer? It is only a proposal until you approve it on the Knowledge page.', style: 'width:100%' });
+  form.append(area, h('div', { class: 'msg-actions' }, [
+    h('button', { type: 'submit', class: 'btn small primary', text: 'Submit correction' }),
+    h('button', { type: 'button', class: 'btn small', text: 'Cancel', onclick: toggleForm }),
+  ]));
+  form.addEventListener('submit', (event) => {
+    event.preventDefault();
+    if (!area.value.trim()) return;
+    proposeKnowledge('/api/knowledge/corrections', message, { correction: area.value.trim() }, 'Correction proposed')
+      .then((ok) => { if (ok) { area.value = ''; form.hidden = true; } });
+  });
+  const row = h('div', { class: 'msg-actions' }, [
     h('button', { type: 'button', class: 'btn small', text: 'Copy', onclick: (event) => copyText(message.content, event.currentTarget) }),
     up, down,
+    h('button', { type: 'button', class: 'btn small', text: 'Correct', 'aria-label': 'Correct this answer', onclick: toggleForm }),
+    h('button', { type: 'button', class: 'btn small', text: 'Save answer', 'aria-label': 'Propose this answer as knowledge', onclick: () => proposeKnowledge('/api/knowledge/answers', message, {}, 'Answer proposed') }),
     h('span', { class: 'msg-meta', text: meta.join(' - '), title: (message.sources || []).join('\n') }),
   ]);
+  return h('div', {}, [row, form]);
+}
+
+/** Corrections and approved answers become PENDING knowledge proposals; the owner approves them on the Knowledge page. */
+async function proposeKnowledge(path, message, extra, doneText) {
+  try {
+    await api(path, { method: 'POST', body: { conversationId: state.current.id, messageId: message.id, ...extra } });
+    notice(doneText + ' for approval. Nothing is learned until you approve it on the Knowledge page.', 'ok');
+    return true;
+  } catch (error) { notice(error.message, 'error'); return false; }
 }
 
 async function rateMessage(message, rating) {
@@ -748,14 +773,14 @@ async function mountLearning() {
 }
 
 // ---------- views ----------
-const VIEW_TITLES = { chat: 'Chat', code: 'Code', keys: 'API keys', learning: 'Learning' };
+const VIEW_TITLES = { chat: 'Chat', code: 'Code', research: 'Research', knowledge: 'Knowledge', keys: 'API keys', learning: 'Learning' };
 const registeredViews = new Map();
 const mountedViews = new Set();
 
 function registerView(name, mountFn) {
   if (typeof name !== 'string' || typeof mountFn !== 'function') throw new TypeError('registerView(name, mountFn) needs a name and a function');
   registeredViews.set(name, mountFn);
-  if (name === 'code' && state.view === 'code') mountRegistered('code');
+  if ((name === 'code' || name === 'research' || name === 'knowledge') && state.view === name) mountRegistered(name);
 }
 
 async function mountRegistered(name) {
@@ -782,9 +807,24 @@ function loadCodeScript() {
   return undefined;
 }
 
+/** Load the Research and Knowledge views (one script registers both), if present. */
+function loadResearchScript(name) {
+  if (registeredViews.has(name)) return mountRegistered(name);
+  const container = $(name + '-view');
+  if (container.dataset.loading) return undefined;
+  container.dataset.loading = '1';
+  container.replaceChildren(h('p', { class: 'muted', text: 'Loading ' + VIEW_TITLES[name] + ' view...' }));
+  const script = document.createElement('script');
+  script.src = '/studio/research.js';
+  script.onload = () => { if (!registeredViews.has(name)) container.replaceChildren(h('div', { class: 'notice', text: 'The ' + VIEW_TITLES[name] + ' view script loaded but did not register itself.' })); };
+  script.onerror = () => { delete container.dataset.loading; container.replaceChildren(h('div', { class: 'notice', text: 'The ' + VIEW_TITLES[name] + ' view could not be loaded.' })); };
+  document.head.append(script);
+  return undefined;
+}
+
 function setView(name) {
   state.view = name;
-  for (const view of ['chat', 'code', 'keys', 'learning']) $(view + '-view').hidden = view !== name;
+  for (const view of ['chat', 'code', 'research', 'knowledge', 'keys', 'learning']) $(view + '-view').hidden = view !== name;
   document.querySelectorAll('.nav-item').forEach((button) => {
     if (button.dataset.view === name) button.setAttribute('aria-current', 'page'); else button.removeAttribute('aria-current');
   });
@@ -794,6 +834,7 @@ function setView(name) {
   if (name === 'keys') mountKeys();
   else if (name === 'learning') mountLearning();
   else if (name === 'code') loadCodeScript();
+  else if (name === 'research' || name === 'knowledge') loadResearchScript(name);
   closeSidebar();
 }
 
