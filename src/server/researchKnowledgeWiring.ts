@@ -6,6 +6,7 @@ import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
 import type { JarvisCoreService } from '../core/service.js';
 import type { EpisodeStore } from '../learning/episodeStore.js';
+import { BROWSING_COLLECTION } from '../browser/browserStore.js';
 import { KnowledgeGraph } from '../knowledge/graph.js';
 import { KnowledgeLearning, type KnowledgeIndexHook } from '../knowledge/learning.js';
 import { graphSnippet } from '../knowledge/snippet.js';
@@ -92,7 +93,7 @@ export function createResearchKnowledge(options: ResearchKnowledgeOptions): Rese
       searchMemory: async (deviceId, query, limit) => (await jarvis.memoryManager?.retrieveContextRanked({ deviceId, query, includeLongTerm: true, maxItems: limit, maxChars: 1500 }) ?? [])
         .map((item) => ({ label: item.label, content: item.content })),
     },
-    browsing: { searchBrowsing: (deviceId, query, limit) => toHits(deviceId, query, limit, 'browsing') },
+    browsing: { searchBrowsing: (deviceId, query, limit) => toHits(deviceId, query, limit, BROWSING_COLLECTION) },
     ...(options.searchBackend ? { searchBackend: options.searchBackend } : {}),
   });
   // The local model is resolved per request so a model that starts later is picked up.
