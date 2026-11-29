@@ -805,7 +805,7 @@ async function mountLearning() {
 }
 
 // ---------- views ----------
-const VIEW_TITLES = { chat: 'Chat', code: 'Code', keys: 'API keys', learning: 'Learning', models: 'Models' };
+const VIEW_TITLES = { chat: 'Chat', code: 'Code', keys: 'API keys', learning: 'Learning', models: 'Models', tools: 'Tools' };
 const registeredViews = new Map();
 const mountedViews = new Set();
 
@@ -814,6 +814,7 @@ function registerView(name, mountFn) {
   registeredViews.set(name, mountFn);
   if (name === 'code' && state.view === 'code') mountRegistered('code');
   if (name === 'models' && state.view === 'models') mountRegistered('models');
+  if (name === 'tools' && state.view === 'tools') mountRegistered('tools');
 }
 
 async function mountRegistered(name) {
@@ -853,9 +854,22 @@ function loadModelsScript() {
   return undefined;
 }
 
+/** Load /studio/tools.js once (language tools); it calls JarvisStudio.registerView('tools', mountFn). */
+function loadToolsScript() {
+  if (registeredViews.has('tools')) return mountRegistered('tools');
+  const container = $('tools-view');
+  if (container.dataset.loading) return undefined;
+  container.dataset.loading = '1';
+  const script = document.createElement('script');
+  script.src = '/studio/tools.js';
+  script.onerror = () => { delete container.dataset.loading; container.replaceChildren(h('div', { class: 'notice' }, 'The Tools view could not be loaded.')); };
+  document.head.append(script);
+  return undefined;
+}
+
 function setView(name) {
   state.view = name;
-  for (const view of ['chat', 'code', 'keys', 'learning', 'models']) $(view + '-view').hidden = view !== name;
+  for (const view of ['chat', 'code', 'keys', 'learning', 'models', 'tools']) $(view + '-view').hidden = view !== name;
   document.querySelectorAll('.nav-item').forEach((button) => {
     if (button.dataset.view === name) button.setAttribute('aria-current', 'page'); else button.removeAttribute('aria-current');
   });
@@ -866,6 +880,7 @@ function setView(name) {
   else if (name === 'learning') mountLearning();
   else if (name === 'code') loadCodeScript();
   else if (name === 'models') loadModelsScript();
+  else if (name === 'tools') loadToolsScript();
   closeSidebar();
 }
 
