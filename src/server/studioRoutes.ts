@@ -278,6 +278,15 @@ export class StudioRoutes {
     return json(res, 404, { error: 'Unknown Studio route' });
   }
 
+  /** Shared with the IDE chat (E3:D4.20): the same approved memory and document context and persona. */
+  async referenceContext(deviceId: string, text: string): Promise<Array<{ label: string; content: string }>> {
+    return this.buildContext(deviceId, text);
+  }
+
+  personaText(): string {
+    return this.deps.store?.persona() || DEFAULT_PERSONA;
+  }
+
   private baseModel(store: StudioStore): string {
     return store.baseModel() || providerRouter.localProvider()?.model || '';
   }
@@ -301,7 +310,7 @@ export class StudioRoutes {
   }
 
   /** Reference context: approved long-term memory and document matches, bounded and labelled. */
-  private async buildContext(deviceId: string, text: string): Promise<Array<{ label: string; content: string }>> {
+  async buildContext(deviceId: string, text: string): Promise<Array<{ label: string; content: string }>> {
     const { jarvis } = this.deps;
     const items: Array<{ label: string; content: string }> = [];
     try {

@@ -38,6 +38,8 @@ import { handleOwnerPanelRoute, OWNER_PANEL_PATHS } from './ownerPanelRoutes.js'
 import { handleLearningRoute, LEARNING_PREFIX, LEARNING_COLLECTION } from './learningIngestRoutes.js';
 import { EpisodeStore } from '../learning/episodeStore.js';
 import { IngestKeyStore } from '../learning/ingestKeys.js';
+import { IdeKeyStore } from '../ide/ideKeys.js';
+import { IdeRoutes, defaultIdeProvider, isIdePath, type IdeRouteContext } from './ideRoutes.js';
 import { handleWorkspaceRoute, isWorkspaceRoute } from './workspaceRoutes.js';
 import { isStudioApiPath, isStudioStaticPath, serveStudioStatic, StudioRoutes, type StudioDeps } from './studioRoutes.js';
 import { StudioStore } from '../studio/studioStore.js';
@@ -83,6 +85,9 @@ export class JarvisServer {
   private readonly documentRag?: DocumentRagStore;
   private readonly episodeStore?: EpisodeStore;
   private readonly ingestKeys: IngestKeyStore;
+  private readonly ideKeys: IdeKeyStore;
+  private ide?: IdeRoutes;
+  private ideProviderFactory?: IdeRouteContext['providerFactory'];
   /** Present only when JARVIS_KNOWLEDGE_SOURCES_ENFORCED=1: retrieval is limited to owner-approved collections. */
   private readonly knowledgeSources?: KnowledgeSourceRegistry;
   private readonly documentParser = new DocumentParser();
@@ -116,6 +121,7 @@ export class JarvisServer {
       );
     }
     this.ingestKeys = new IngestKeyStore(process.env.JARVIS_INGEST_KEYS_PATH || (statePath ? statePath + '.ingest-keys.json' : './data/ingest-keys.json'));
+    this.ideKeys = new IdeKeyStore(process.env.JARVIS_IDE_KEYS_PATH || (statePath ? statePath + '.ide-keys.json' : './data/ide-keys.json'));
     if (this.ownerControlToken) this.episodeStore = new EpisodeStore(process.env.JARVIS_EPISODES_PATH || (statePath ? statePath + '.episodes' : './data/learning-episodes.enc'), this.ownerControlToken);
     this.jarvis = new JarvisCoreService(new LocalHeuristicPlanner(), logPath, statePath, this.ownerControlToken);
     // Revocation isolates per-device voice state immediately (wake window, audio budget).
@@ -133,6 +139,17 @@ export class JarvisServer {
       authorize: (request, sessionId, path, body) => this.authorizeSignedRequest(request, sessionId, path, body),
       json: (response, status, data) => this.jsonResponse(response, status, data),
       searchDocuments: async (deviceId, query, limit) => (this.documentRag ? await this.documentRag.search(deviceId, query, limit) : []),
+    });
+    this.ide = new IdeRoutes({
+      keys: this.ideKeys,
+      episodes: this.episodeStore,
+      audit: this.jarvis.audit,
+      readJsonBody: (request, maxBytes) => this.readJsonBody(request, maxBytes),
+      authorize: (request, sessionId, path, body) => this.authorizeSignedRequest(request, sessionId, path, body),
+      json: (response, status, data) => this.jsonResponse(response, status, data),
+      referenceContext: (deviceId, text) => this.studio?.referenceContext(deviceId, text) ?? Promise.resolve([]),
+      persona: () => this.studio?.personaText() ?? '',
+      providerFactory: (request) => (this.ideProviderFactory ? this.ideProviderFactory(request) : defaultIdeProvider(request)),
     });
     // Laptop-hub device sync (US-060/027); needs the owner token for encrypted sync state.
     if (this.ownerControlToken && this.personalMemory) {
@@ -297,6 +314,11 @@ export class JarvisServer {
     this.studio?.setProviderFactory(factory);
   }
 
+  /** Test seam: replace the IDE chat provider (the default is the router's local-first choice). */
+  public setIdeProviderFactory(factory: IdeRouteContext['providerFactory']): void {
+    this.ideProviderFactory = factory;
+  }
+
   public getService(): JarvisCoreService {
     return this.jarvis;
   }
@@ -323,6 +345,8 @@ export class JarvisServer {
     const url = new URL(req.url || '/', `http://${req.headers.host || '127.0.0.1'}`);
 
     try {
+      // JARVIS for VS Code: IDE-key chat/search/standards plus owner-session key management (E3:D4.20).
+      if (isIdePath(url.pathname) && this.ide) return await this.ide.handle(req, res, url);
       // Learning episodes from the VS Code extension: ingest-key POST plus owner-session management.
       if (url.pathname.startsWith(LEARNING_PREFIX)) {
         return handleLearningRoute(req, res, url, {
