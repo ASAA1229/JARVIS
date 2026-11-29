@@ -1,13 +1,17 @@
 import assert from 'node:assert/strict';
-import { afterEach, test } from 'node:test';
-import { existsSync, rmSync } from 'node:fs';
+import { after, afterEach, test } from 'node:test';
+import { existsSync, mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { JarvisCoreService } from '../src/core/service.js';
 import { CryptoUtil } from '../src/crypto/crypto.js';
 import { Permission, TaskState } from '../src/core/types.js';
 import { LocalHeuristicPlanner } from '../src/planner/planner.js';
 import { needsOwnerReview } from '../src/core/commandLifecycle.js';
 
-const auditPath = `./data/test_adapter_error_redaction_${process.pid}.log`;
+const TMP_DIR = mkdtempSync(join(tmpdir(), 'jarvis-adapter-redaction-'));
+after(() => { rmSync(TMP_DIR, { recursive: true, force: true }); });
+const auditPath = join(TMP_DIR, `test_adapter_error_redaction_${process.pid}.log`);
 
 afterEach(() => {
   if (existsSync(auditPath)) rmSync(auditPath, { force: true });

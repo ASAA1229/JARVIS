@@ -7,9 +7,10 @@ import type { Episode, EpisodeStore, StoredEpisode } from '../learning/episodeSt
 import { episodeToText } from '../learning/episodeStore.js';
 import type { MemoryLayers } from '../memory/layers/memoryLayers.js';
 import type { MemoryManager } from '../memory/memoryManager.js';
-import type { ApprovalQueue, QueueItem } from './queueRegistry.js';
+import type { ApprovalQueue, QueueItem, RiskLevel } from './queueRegistry.js';
 import { classifyTaskRisk } from './taskRisk.js';
 
+const RISK_ORDER: readonly RiskLevel[] = ['low', 'medium', 'high', 'critical'];
 const clip = (text: string, max: number) => (text.length > max ? text.slice(0, max) + '...' : text);
 
 // ---- memory candidates (consent-based learning) ----
@@ -107,7 +108,11 @@ export function createLayerQueue(layers: MemoryLayers): ApprovalQueue {
 // ---- task approvals ----
 
 export interface TaskApprovalHost {
-  listTasks(): Array<{ id: string; state: string; operation?: string | undefined; origin?: string | undefined; createdAt: number; requestText?: string | undefined; approvalId?: string | undefined; parameters?: Record<string, unknown> | undefined }>;
+  listTasks(): Array<{
+    id: string; state: string; operation?: string | undefined; origin?: string | undefined; createdAt: number; requestText?: string | undefined;
+    approvalId?: string | undefined; parameters?: Record<string, unknown> | undefined;
+    operations?: Array<{ operation: string; parameters?: Record<string, unknown> | undefined }> | undefined;
+  }>;
   approveTask(approvalId: string, sessionId: string): Promise<{ success: boolean; state: string; message?: string | undefined }>;
   rejectTask(approvalId: string, sessionId: string): Promise<unknown>;
   /** The policy gateway's risk tier for an approval, if known. */
@@ -127,13 +132,17 @@ export function createTaskQueue(host: TaskApprovalHost): ApprovalQueue {
     kind: 'task',
     list: () => host.listTasks().filter((task) => task.state === 'AWAITING_APPROVAL' && task.approvalId).map((task): QueueItem => {
       const approvedRoots = host.approvedRoots?.();
-      const risk = classifyTaskRisk({
-        operation: task.operation ?? '', riskTier: host.approvalRiskTier?.(task.approvalId!), parameters: task.parameters,
-        ...(approvedRoots ? { approvedRoots } : {}),
-      });
+      const tier = host.approvalRiskTier?.(task.approvalId!);
+      // A workflow is as risky as its riskiest step; no known operation at all counts as high risk.
+      const operations = task.operations?.length ? task.operations : [{ operation: task.operation ?? '', parameters: task.parameters ?? {} }];
+      const risks = operations.map((op) => classifyTaskRisk({
+        operation: op.operation, riskTier: tier, parameters: op.parameters, ...(approvedRoots ? { approvedRoots } : {}),
+      }));
+      const level = RISK_ORDER[Math.max(...risks.map((risk) => RISK_ORDER.indexOf(risk.level)))]!;
+      const names = operations.map((op) => op.operation).filter(Boolean);
       return {
-        id: task.approvalId!, title: task.operation ?? 'task', summary: clip(task.requestText ?? '', 200), source: task.origin ?? 'task',
-        createdAt: task.createdAt, risk: risk.level, riskReasons: risk.reasons,
+        id: task.approvalId!, title: names.join(', ') || 'task', summary: clip(task.requestText ?? '', 200), source: task.origin ?? 'task',
+        createdAt: task.createdAt, risk: level, riskReasons: [...new Set(risks.flatMap((risk) => risk.reasons))],
       };
     }),
     approve: async (id, context) => {

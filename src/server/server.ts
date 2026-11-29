@@ -91,6 +91,11 @@ export class JarvisServer {
   private readonly episodeStore?: EpisodeStore;
   /** Structured storage, memory layers, learning loop and bulk approval (needs the owner token). */
   private approvalRuntime?: ApprovalRuntime;
+  private createApprovalRuntime?: () => ApprovalRuntime;
+  private getApprovalRuntime(): ApprovalRuntime | undefined {
+    if (!this.approvalRuntime && this.createApprovalRuntime) this.approvalRuntime = this.createApprovalRuntime();
+    return this.approvalRuntime;
+  }
   private readonly ingestKeys: IngestKeyStore;
   /** JARVIS browser extension API (/api/browser/*): browser keys, pending pages, sessions. */
   private readonly browser: BrowserRoutes;
@@ -152,8 +157,11 @@ export class JarvisServer {
     });
     this.personalMemory = this.jarvis.personalMemory;
     if (this.ownerControlToken) {
-      this.approvalRuntime = createApprovalRuntime({
-        jarvis: this.jarvis, ownerControlToken: this.ownerControlToken, episodeStore: this.episodeStore,
+      const ownerControlToken = this.ownerControlToken;
+      // Opened lazily on the first authenticated approvals / memory-layer request, so a server that never
+      // uses structured storage never creates the database file.
+      this.createApprovalRuntime = () => createApprovalRuntime({
+        jarvis: this.jarvis, ownerControlToken, episodeStore: this.episodeStore,
         dbPath: process.env.JARVIS_DB_PATH || (statePath ? statePath + '.sqlite' : './data/jarvis.sqlite'),
         indexEpisode: (deviceId, stored, text) => this.documentRag?.ingest({
           ownerDeviceId: deviceId, sourceName: `episode-${stored.id}`, title: (stored.episode.prompt ?? 'Episode').slice(0, 80),
@@ -246,6 +254,8 @@ export class JarvisServer {
     this.jarvis.stopBackgroundServices();
     this.asaaEvents.stop();
     this.peerDiscovery?.stop();
+    this.approvalRuntime?.repo.close();
+    this.approvalRuntime = undefined;
     if (!this.server.listening) return Promise.resolve();
 
     return new Promise((resolve, reject) => {
@@ -379,8 +389,11 @@ export class JarvisServer {
       }
       // Bulk approval, memory layers, learning loop and storage (owner session required inside the handlers).
       if (url.pathname.startsWith(APPROVALS_PREFIX) || url.pathname.startsWith(MEMORY_LAYERS_PREFIX)) {
+        const server = this;
         const routeContext = {
-          jarvis: this.jarvis, runtime: this.approvalRuntime,
+          jarvis: this.jarvis,
+          // Getter: the database opens only after the owner session is authenticated (see authenticateOwner).
+          get runtime() { return server.getApprovalRuntime(); },
           readJsonBody: (request: IncomingMessage, maxBytes?: number) => this.readJsonBody(request, maxBytes),
           authorize: (request: IncomingMessage, sessionId: string, path: string, body: unknown) => this.authorizeSignedRequest(request, sessionId, path, body),
           json: (response: ServerResponse, status: number, data: unknown) => this.jsonResponse(response, status, data),
