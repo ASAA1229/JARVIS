@@ -215,7 +215,8 @@ test('standards: allowlisted ids only, missing sources are reported and secrets 
 test('the IDE key is rejected by every other API, and other credentials are rejected by the IDE API', async () => {
   for (const [method, path] of [['GET', '/api/memory'], ['POST', '/api/request'], ['GET', '/api/devices'], ['POST', '/api/documents/search'],
     ['GET', '/api/learning/episodes'], ['POST', '/api/learning/episodes'], ['GET', '/api/learning/ingest-keys'], ['GET', '/api/studio/config'],
-    ['POST', '/api/studio/conversations'], ['GET', '/api/ide-keys'], ['POST', '/api/ide-keys/create'], ['POST', '/api/knowledge/sources/list']] as const) {
+    ['POST', '/api/studio/conversations'], ['GET', '/api/ide-keys'], ['POST', '/api/ide-keys/create'], ['POST', '/api/knowledge/sources/list'],
+    ['GET', '/api/browser/ext/ping'], ['POST', '/api/browser/ext/chat'], ['GET', '/api/browser/admin/keys'], ['GET', '/api/llm/config'], ['POST', '/api/llm/test']] as const) {
     const response = await fetch(base + path, {
       method,
       headers: { 'content-type': 'application/json', 'x-jarvis-ide-key': ideKey, authorization: `Bearer ${ideKey}` },

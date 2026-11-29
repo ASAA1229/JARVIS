@@ -14,6 +14,8 @@
     "site-key": "tsx src/gateway/siteKeysCli.ts",
     "ingest-key": "tsx src/learning/ingestKeyCli.ts",
     "ide-key": "tsx src/ide/ideKeyCli.ts",
+    "browser-key": "tsx src/browser/browserKeyCli.ts",
+    "build:browser-extension": "node browser-extension/build.mjs",
     "export-episodes": "node --import tsx scripts/export-episodes.mjs",
     "test:ollama": "node scripts/test-ollama.mjs",
     "owner-recovery": "node scripts/owner-recovery.mjs",
