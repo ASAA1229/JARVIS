@@ -8,9 +8,9 @@ import vm from 'node:vm';
 import { parseHtml } from './helpers/miniDom.js';
 import { redactText as serverRedact } from '../src/learning/redaction.js';
 // @ts-expect-error plain ESM JS modules without type declarations
-import { buildManifest, TARGETS } from '../browser-extension/manifest.mjs';
+import { BUILDS, buildManifest, editionScript, EDITIONS, TARGETS } from '../browser-extension/manifest.mjs';
 // @ts-expect-error plain ESM JS modules without type declarations
-import { build } from '../browser-extension/build.mjs';
+import { build, iconPng } from '../browser-extension/build.mjs';
 
 const root = resolve('browser-extension');
 function load(files: string[], extra: Record<string, unknown> = {}) {
@@ -284,8 +284,9 @@ function listFiles(dir: string, prefix = ''): string[] {
 
 test('manifests build for both targets with minimal permissions and no <all_urls>', () => {
   assert.deepEqual([...TARGETS].sort(), ['chromium', 'firefox']);
-  const chromium = plain(buildManifest('chromium'));
-  const firefox = plain(buildManifest('firefox'));
+  for (const edition of EDITIONS as string[]) {
+  const chromium = plain(buildManifest('chromium', edition));
+  const firefox = plain(buildManifest('firefox', edition));
   for (const manifest of [chromium, firefox]) {
     assert.equal(manifest.manifest_version, 3);
     assert.doesNotThrow(() => JSON.parse(JSON.stringify(manifest)));
@@ -308,7 +309,76 @@ test('manifests build for both targets with minimal permissions and no <all_urls
   assert.equal(firefox.background.service_worker, undefined);
   assert.match(firefox.browser_specific_settings.gecko.id, /@/);
   assert.equal(firefox.side_panel, undefined);
+  assert.deepEqual(firefox.background.scripts[0], 'lib/edition.js');
+  }
   assert.throws(() => buildManifest('safari'));
+  assert.throws(() => buildManifest('chromium', 'teacher'));
+});
+
+test('all four edition builds have valid manifests with distinct names and ids', () => {
+  assert.deepEqual((BUILDS as Array<{ dir: string }>).map((b) => b.dir).sort(), ['assist-chromium', 'assist-firefox', 'learn-chromium', 'learn-firefox']);
+  const learn = plain(buildManifest('firefox', 'learn'));
+  const assist = plain(buildManifest('firefox', 'assist'));
+  assert.equal(learn.name, 'JARVIS Learn (Browser)');
+  assert.equal(assist.name, 'JARVIS (Browser)');
+  assert.notEqual(learn.browser_specific_settings.gecko.id, assist.browser_specific_settings.gecko.id);
+  assert.notEqual(plain(buildManifest('chromium', 'learn')).commands._execute_action.suggested_key.default, plain(buildManifest('chromium', 'assist')).commands._execute_action.suggested_key.default, 'shortcuts do not clash side by side');
+  assert.notDeepEqual(iconPng(48, 'learn'), iconPng(48, 'assist'), 'each edition has its own icon');
+  const out = mkdtempSync(join(tmpdir(), 'jarvis-ext-ed-'));
+  try {
+    build(out);
+    const names = new Set<string>(); const ids = new Set<string>();
+    for (const { edition, target, dir } of BUILDS as Array<{ edition: string; target: string; dir: string }>) {
+      const manifest = JSON.parse(readFileSync(join(out, dir, 'manifest.json'), 'utf8'));
+      assert.equal(manifest.manifest_version, 3);
+      assert.equal(typeof manifest.version, 'string');
+      names.add(`${target}:${manifest.name}`);
+      if (manifest.browser_specific_settings) ids.add(manifest.browser_specific_settings.gecko.id);
+      const ctx = vm.createContext({} as Record<string, unknown>);
+      (ctx as Record<string, unknown>)['self'] = ctx;
+      vm.runInContext(readFileSync(join(out, dir, 'lib/edition.js'), 'utf8'), ctx);
+      const constant = plain((ctx as Record<string, any>)['JarvisEdition']);
+      assert.equal(constant.id, edition);
+      assert.equal(constant.recordsTraces, edition === 'learn');
+      assert.equal(constant.name, manifest.name);
+      assert.ok(readFileSync(join(out, dir, 'panel/panel.html'), 'utf8').includes('../lib/edition.js'));
+    }
+    assert.equal(names.size, 4);
+    assert.equal(ids.size, 2);
+  } finally { rmSync(out, { recursive: true, force: true }); }
+});
+
+test('assist edition client refuses every trace/session/history write before fetching', async () => {
+  const calls: Array<{ url: string; body?: string }> = [];
+  const fetchImpl = async (url: string, init: { body?: string }) => { calls.push({ url, ...(init.body ? { body: init.body } : {}) }); return { ok: true, status: 200, json: async () => ({ ok: true }) }; };
+  const config = async () => ({ serverUrl: 'http://127.0.0.1:3000', key: 'jbk_' + 'a'.repeat(12) + '_' + 'B'.repeat(43) });
+  const make = (edition: string) => {
+    const ctx = vm.createContext({ URL, TextDecoder, console } as Record<string, unknown>);
+    (ctx as Record<string, unknown>)['self'] = ctx;
+    vm.runInContext(editionScript(edition), ctx);
+    for (const file of ['lib/redact.js', 'lib/policy.js', 'lib/api.js']) vm.runInContext(readFileSync(join(root, 'src', file), 'utf8'), ctx);
+    return (ctx as Record<string, any>)['JarvisApi'].create({ getConfig: config, fetchImpl });
+  };
+  const assist = make('assist');
+  for (const [method, path, body] of [
+    ['POST', '/api/browser/ext/traces', { runId: 'a'.repeat(16) }], ['POST', `/api/browser/ext/traces/${'b'.repeat(32)}/feedback`, { rating: 'good' }],
+    ['POST', '/api/browser/ext/sessions', { name: 'x' }], ['GET', '/api/browser/ext/history?limit=5', undefined], ['DELETE', '/api/browser/ext/history', undefined],
+  ] as Array<[string, string, unknown]>) {
+    await assert.rejects(assist.request(method, path, body), (e: { status: number }) => e.status === 403, `${method} ${path}`);
+  }
+  assert.equal(calls.length, 0, 'nothing left the browser');
+  await assist.request('POST', '/api/browser/ext/summarize', { page: { url: 'https://a.example/' }, save: true, sessionId: 'c'.repeat(32) });
+  const sent = JSON.parse(calls[0]!.body!);
+  assert.equal(sent.save, false, 'assist never asks the server to save pages');
+  assert.equal(sent.sessionId, undefined);
+  await assist.request('GET', '/api/browser/ext/ping');
+  assert.equal(calls.length, 2);
+  const learn = make('learn');
+  await learn.request('POST', '/api/browser/ext/traces', { runId: 'a'.repeat(16) });
+  assert.ok(calls[2]!.url.endsWith('/api/browser/ext/traces'));
+  // The unbuilt source tree defaults to the read-only edition.
+  const src = load(['lib/edition.js']);
+  assert.equal(plain(src['JarvisEdition']).recordsTraces, false);
 });
 
 test('build emits a Chromium and a Firefox tree whose manifests reference existing files', () => {
@@ -316,15 +386,15 @@ test('build emits a Chromium and a Firefox tree whose manifests reference existi
   try {
     build(out);
     for (const target of TARGETS) {
-      const dir = join(out, target);
+      const dir = join(out, `learn-${target}`);
       const manifest = JSON.parse(readFileSync(join(dir, 'manifest.json'), 'utf8'));
       const refs = [...Object.values(manifest.icons), manifest.side_panel?.default_path, manifest.sidebar_action?.default_panel, manifest.background.service_worker, ...(manifest.background.scripts ?? [])].filter(Boolean) as string[];
       for (const ref of refs) assert.ok(existsSync(join(dir, ref)), `${target}: ${ref}`);
       const files = listFiles(dir);
-      for (const required of ['background.js', 'lib/extract.js', 'lib/redact.js', 'lib/policy.js', 'lib/api.js', 'panel/panel.html', 'panel/panel.js', 'panel/panel.css']) assert.ok(files.includes(required), required);
+      for (const required of ['background.js', 'lib/edition.js', 'lib/extract.js', 'lib/redact.js', 'lib/policy.js', 'lib/api.js', 'panel/panel.html', 'panel/panel.js', 'panel/panel.css']) assert.ok(files.includes(required), required);
       assert.equal(JSON.stringify(manifest).includes('<all_urls>'), false);
     }
-    assert.equal(readFileSync(join(out, 'chromium/icons/icon-48.png')).subarray(1, 4).toString(), 'PNG');
+    assert.equal(readFileSync(join(out, 'assist-chromium/icons/icon-48.png')).subarray(1, 4).toString(), 'PNG');
   } finally { rmSync(out, { recursive: true, force: true }); }
 });
 

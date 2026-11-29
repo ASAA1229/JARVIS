@@ -676,7 +676,7 @@ async function mountLearning() {
     episodesCard.append(h('label', { for: 'ingest-key-name', text: 'New ingest key name (lowercase letters, digits, hyphens)' }), h('div', { class: 'row' }, [keyName, create]), keyOut);
     for (const key of keys.filter((k) => !k.revokedAt)) {
       episodesCard.append(h('div', { class: 'row' }, [
-        h('strong', { text: key.name }), h('span', { class: 'muted small', text: `created ${fmtDate(Date.parse(key.createdAt))} · ${key.usage.accepted} accepted${key.usage.lastUsedAt ? ' · last used ' + fmtDate(Date.parse(key.usage.lastUsedAt)) : ''}` }),
+        h('strong', { text: key.name }), h('span', { class: 'muted small', text: `${key.edition} · created ${fmtDate(Date.parse(key.createdAt))} · ${key.usage.accepted} accepted${key.usage.lastUsedAt ? ' · last used ' + fmtDate(Date.parse(key.usage.lastUsedAt)) : ''}` }),
         h('span', { class: 'topbar-spacer' }),
         h('button', { type: 'button', class: 'btn small', text: 'Revoke', onclick: async () => {
           if (!await confirmAction('Revoke ingest key?', `The extension using "${key.name}" stops sending episodes.`, 'Revoke')) return;
@@ -689,10 +689,39 @@ async function mountLearning() {
   // Browsing knowledge from the JARVIS browser extension (E3:D4.21)
   const browserCard = section('From the browser (JARVIS Browser)', h('p', { class: 'muted', text: 'Pages you read with the browser extension arrive here redacted and pending. Only pages you approve become searchable knowledge (collection "browsing"). Sessions and research history stay in JARVIS.' }));
   try {
-    const [{ pages }, { pages: approvedPages }, { keys: browserKeys }, { sessions }] = await Promise.all([
+    const [{ pages }, { pages: approvedPages }, { keys: browserKeys }, { sessions }, { traces }, { recipes }] = await Promise.all([
       api('/api/browser/admin/pages?status=pending'), api('/api/browser/admin/pages?status=approved'), api('/api/browser/admin/keys'), api('/api/browser/admin/sessions'),
+      api('/api/browser/admin/traces?status=pending'), api('/api/browser/admin/recipes'),
     ]);
-    browserCard.append(h('div', { class: 'stat-grid' }, [stat('Pending pages', String(pages.length)), stat('Approved pages', String(approvedPages.length)), stat('Research sessions', String(sessions.length)), stat('Active browser keys', String(browserKeys.filter((key) => !key.revokedAt).length))]));
+    browserCard.append(h('div', { class: 'stat-grid' }, [stat('Pending pages', String(pages.length)), stat('Approved pages', String(approvedPages.length)), stat('Pending traces', String(traces.length)), stat('Recipes', String(recipes.length)), stat('Research sessions', String(sessions.length)), stat('Active browser keys', String(browserKeys.filter((key) => !key.revokedAt).length))]));
+    // Research trace episodes from JARVIS Learn (Browser): approve to turn them into recipes.
+    browserCard.append(h('h3', { text: 'Research traces (JARVIS Learn)' }));
+    if (!traces.length) browserCard.append(h('p', { class: 'muted', text: 'No pending traces. The Learn edition sends one per query you run in its panel.' }));
+    for (const trace of traces.slice(0, 25)) {
+      const e = trace.episode;
+      const decideTrace = async (decision) => {
+        try { await api(`/api/browser/admin/traces/${decision}`, { method: 'POST', body: { id: trace.id } }); mountLearning(); } catch (error) { notice(error.message, 'error'); }
+      };
+      browserCard.append(h('div', { class: 'stack' }, [
+        h('details', {}, [
+          h('summary', { text: `${e.query} · ${e.action} · ${e.rating ? 'rated ' + e.rating : 'unrated'}${e.correction ? ' · corrected' : ''} · ${fmtDate(Date.parse(trace.receivedAt))}` }),
+          h('p', { class: 'muted small', text: 'Sources read, in order:' }),
+          h('ol', {}, e.sources.map((src) => h('li', { class: 'small', text: `${src.title || src.url} (${src.url}) · ${src.extraction.join(', ')} · ${src.chars} chars${src.fromSession ? ' · from session' : ''}` }))),
+          h('p', { class: 'muted small', text: `Passages used (${e.citations.length}):` }),
+          h('ul', {}, e.citations.map((c) => h('li', { class: 'small', text: `[${c.source}]${c.section ? ' ' + c.section + ':' : ''} "${c.quote}"` }))),
+          h('p', { class: 'muted small', text: 'Answer:' }),
+          h('p', { text: e.response.slice(0, 1200) + (e.response.length > 1200 ? '…' : '') }),
+          ...(e.correction ? [h('p', { class: 'muted small', text: 'Your correction:' }), h('p', { text: e.correction })] : []),
+        ]),
+        h('div', { class: 'row' }, [
+          h('button', { type: 'button', class: 'btn small primary', text: 'Approve trace', onclick: () => decideTrace('approve') }),
+          h('button', { type: 'button', class: 'btn small', text: 'Reject trace', onclick: () => decideTrace('reject') }),
+        ]),
+      ]));
+    }
+    for (const recipe of recipes.slice(0, 10)) {
+      browserCard.append(h('p', { class: 'small', text: `${recipe.label} · ${recipe.traces} trace(s) · ${recipe.answerShape.format} answer · sources: ${recipe.usefulSources.map((u) => u.host + (u.sections.length ? ' (' + u.sections.join(', ') + ')' : '')).join('; ') || 'none cited'}` }));
+    }
     if (!pages.length) browserCard.append(h('p', { class: 'muted', text: 'Nothing waiting. Install the browser extension and set its browser key to start.' }));
     for (const page of pages.slice(0, 25)) {
       const decide = async (decision) => {
@@ -723,14 +752,18 @@ async function mountLearning() {
     // Browser keys: scoped only to /api/browser/ext/*; shown once.
     const browserKeyOut = h('div', { role: 'status', 'aria-live': 'polite' });
     const browserKeyName = h('input', { type: 'text', id: 'browser-key-name', placeholder: 'chrome-laptop', 'aria-label': 'Browser key name' });
+    const browserKeyEdition = h('select', { id: 'browser-key-edition', 'aria-label': 'Browser key edition' }, [
+      h('option', { value: 'assist', text: 'JARVIS (Browser): assist, read-only' }),
+      h('option', { value: 'learn', text: 'JARVIS Learn (Browser): records traces' }),
+    ]);
     const createBrowserKey = h('button', { type: 'button', class: 'btn', text: 'Create browser key', onclick: async () => {
       try {
-        const done = await api('/api/browser/admin/keys/create', { method: 'POST', body: { name: browserKeyName.value.trim() } });
-        browserKeyOut.replaceChildren(h('p', { text: 'Paste this key into the browser extension settings. It is shown once.' }), h('pre', {}, [h('code', { text: done.browserKey })]),
+        const done = await api('/api/browser/admin/keys/create', { method: 'POST', body: { name: browserKeyName.value.trim(), edition: browserKeyEdition.value } });
+        browserKeyOut.replaceChildren(h('p', { text: `Paste this ${done.key.edition} key into the ${done.key.edition === 'learn' ? 'JARVIS Learn (Browser)' : 'JARVIS (Browser)'} extension settings. It is shown once.` }), h('pre', {}, [h('code', { text: done.browserKey })]),
           h('button', { type: 'button', class: 'btn small', text: 'Copy', onclick: () => navigator.clipboard?.writeText(done.browserKey).then(() => notice('Copied.', 'ok')) }));
       } catch (error) { browserKeyOut.replaceChildren(h('p', { class: 'muted', text: error.message })); }
     } });
-    browserCard.append(h('label', { for: 'browser-key-name', text: 'New browser key name (lowercase letters, digits, hyphens)' }), h('div', { class: 'row' }, [browserKeyName, createBrowserKey]), browserKeyOut);
+    browserCard.append(h('label', { for: 'browser-key-name', text: 'New browser key name (lowercase letters, digits, hyphens)' }), h('div', { class: 'row' }, [browserKeyName, browserKeyEdition, createBrowserKey]), browserKeyOut);
     for (const key of browserKeys.filter((k) => !k.revokedAt)) {
       browserCard.append(h('div', { class: 'row' }, [
         h('strong', { text: key.name }), h('span', { class: 'muted small', text: `created ${fmtDate(Date.parse(key.createdAt))} · ${key.usage.accepted} accepted${key.usage.lastUsedAt ? ' · last used ' + fmtDate(Date.parse(key.usage.lastUsedAt)) : ''}` }),

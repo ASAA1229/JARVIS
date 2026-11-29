@@ -8,6 +8,7 @@
 import { createHash, randomBytes } from 'node:crypto';
 import { EncryptedJsonFile } from '../memory/encryptedJsonFile.js';
 import { redactBrowserText } from './redaction.js';
+import { deriveRecipes, type Recipe, type StoredTrace, type TraceEpisode, type TraceStatus } from './traces.js';
 
 export const BROWSING_COLLECTION = 'browsing';
 export type PageStatus = 'pending' | 'approved' | 'rejected';
@@ -28,9 +29,10 @@ export interface HistoryEntry {
   id: string; at: string; kind: HistoryKind; url?: string; title?: string; sessionId?: string; question?: string; answer: string;
 }
 
-interface Payload { version: 1; ownerDeviceId?: string; pages: StoredPage[]; sessions: ResearchSession[]; history: HistoryEntry[] }
+interface Payload { version: 1; ownerDeviceId?: string; pages: StoredPage[]; sessions: ResearchSession[]; history: HistoryEntry[]; traces: StoredTrace[] }
 
 export const MAX_PAGES = 1000;
+export const MAX_TRACES = 1000;
 export const MAX_SESSIONS = 100;
 export const MAX_TABS = 20;
 export const MAX_HISTORY = 300;
@@ -90,7 +92,7 @@ export function pageToText(page: StoredPage): string {
 
 export class BrowserStore {
   private readonly file: EncryptedJsonFile<Payload>;
-  private payload: Payload = { version: 1, pages: [], sessions: [], history: [] };
+  private payload: Payload = { version: 1, pages: [], sessions: [], history: [], traces: [] };
 
   constructor(filePath: string, ownerControlToken: string) {
     this.file = new EncryptedJsonFile<Payload>(filePath, ownerControlToken, 'JARVIS-BROWSER-KNOWLEDGE-V1');
@@ -99,7 +101,7 @@ export class BrowserStore {
       if (!loaded || loaded.version !== 1 || !Array.isArray(loaded.pages) || !Array.isArray(loaded.sessions) || !Array.isArray(loaded.history) || loaded.pages.length > MAX_PAGES) {
         throw new Error('Browser store failed validation; refusing to overwrite it.');
       }
-      this.payload = { version: 1, ...(loaded.ownerDeviceId ? { ownerDeviceId: loaded.ownerDeviceId } : {}), pages: loaded.pages, sessions: loaded.sessions, history: loaded.history };
+      this.payload = { version: 1, ...(loaded.ownerDeviceId ? { ownerDeviceId: loaded.ownerDeviceId } : {}), pages: loaded.pages, sessions: loaded.sessions, history: loaded.history, traces: Array.isArray(loaded.traces) ? loaded.traces : [] };
     }
   }
 
@@ -163,6 +165,77 @@ export class BrowserStore {
 
   /** Device whose document library holds approved browsing knowledge (set at approval time). */
   get ownerDeviceId(): string | undefined { return this.payload.ownerDeviceId; }
+
+  // ---------------- research traces (learn edition) ----------------
+
+  /** Store a trace as PENDING (one per run id). */
+  saveTrace(id: string, episode: TraceEpisode, keyId: string): { trace: StoredTrace; duplicate: boolean } {
+    const existing = this.payload.traces.find((t) => t.id === id);
+    if (existing) return { trace: structuredClone(existing), duplicate: true };
+    if (this.payload.traces.length >= MAX_TRACES) {
+      const oldest = this.payload.traces.findIndex((t) => t.status === 'rejected');
+      if (oldest < 0) throw new BrowserValidationError('Trace store is full; approve, reject or delete traces first.');
+      this.payload.traces.splice(oldest, 1);
+    }
+    const trace: StoredTrace = { id, receivedAt: new Date().toISOString(), status: 'pending', keyId, episode };
+    this.payload.traces.push(trace);
+    this.persist();
+    return { trace: structuredClone(trace), duplicate: false };
+  }
+
+  listTraces(status?: TraceStatus): StoredTrace[] {
+    return this.payload.traces.filter((t) => status === undefined || t.status === status).map((t) => structuredClone(t));
+  }
+
+  getTrace(id: string): StoredTrace | undefined {
+    const found = this.payload.traces.find((t) => t.id === id);
+    return found ? structuredClone(found) : undefined;
+  }
+
+  /** The owner's rating/correction can be set only while the trace is pending. */
+  setTraceFeedback(id: string, feedback: { rating?: 'good' | 'bad'; correction?: string }): StoredTrace {
+    const found = this.mustFindPendingTrace(id);
+    if (feedback.rating) found.episode.rating = feedback.rating;
+    if (feedback.correction) found.episode.correction = feedback.correction;
+    this.persist();
+    return structuredClone(found);
+  }
+
+  approveTrace(id: string): StoredTrace {
+    const found = this.mustFindPendingTrace(id);
+    found.status = 'approved';
+    found.decidedAt = new Date().toISOString();
+    this.persist();
+    return structuredClone(found);
+  }
+
+  /** Reject drops the response, quotes and correction; only the decision and source list remain. */
+  rejectTrace(id: string): StoredTrace {
+    const found = this.mustFindPendingTrace(id);
+    found.status = 'rejected';
+    found.decidedAt = new Date().toISOString();
+    found.episode = { ...found.episode, query: '', response: '', citations: [] };
+    delete found.episode.correction;
+    this.persist();
+    return structuredClone(found);
+  }
+
+  deleteAllTraces(): number {
+    const removed = this.payload.traces.length;
+    this.payload.traces = [];
+    this.persist();
+    return removed;
+  }
+
+  /** "How to answer this kind of query" recipes derived from APPROVED traces only. */
+  recipes(): Recipe[] { return deriveRecipes(this.payload.traces); }
+
+  private mustFindPendingTrace(id: string): StoredTrace {
+    const found = this.payload.traces.find((t) => t.id === id);
+    if (!found) throw new BrowserValidationError('No trace with that id.');
+    if (found.status !== 'pending') throw new BrowserValidationError(`Trace is already ${found.status}.`);
+    return found;
+  }
 
   // ---------------- sessions ----------------
 
