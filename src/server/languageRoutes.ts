@@ -35,7 +35,7 @@ const MAX_BODY = 256 * 1024;
 const MAX_TEXT = 20_000;
 const services = new Map<string, LanguageService>();
 
-function serviceFor(ctx: LanguageRouteContext): LanguageService | undefined {
+export function languageServiceFor(ctx: LanguageRouteContext): LanguageService | undefined {
   if (ctx.service) return ctx.service;
   if (!ctx.ownerControlToken) return undefined;
   const key = ctx.statePath ?? './data/jarvis';
@@ -81,7 +81,7 @@ export async function handleLanguageRoute(req: IncomingMessage, res: ServerRespo
   if (!auth.valid || !auth.device) return ctx.json(res, 401, { error: auth.error || 'Signed request authentication failed' });
   const device = auth.device;
   if (!device.permissions.includes(Permission.DEVICE_MANAGE)) return ctx.json(res, 403, { error: 'The language tools require device-management permission' });
-  const service = serviceFor(ctx);
+  const service = languageServiceFor(ctx);
   if (!service) return ctx.json(res, 503, { error: 'The language tools need a configured owner control token for encrypted storage' });
 
   const input = (body ?? {}) as Record<string, unknown>;

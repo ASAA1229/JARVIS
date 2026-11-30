@@ -48,7 +48,9 @@ import { BrowserStore, BROWSING_COLLECTION, pageToText } from '../browser/browse
 import { BrowserRoutes, BROWSER_PREFIX } from './browserRoutes.js';
 import { handleWorkspaceRoute, isWorkspaceRoute } from './workspaceRoutes.js';
 import { handleModelRoute, isModelRoute } from './modelRoutes.js';
-import { handleLanguageRoute, isLanguageRoute } from './languageRoutes.js';
+import { handleLanguageRoute, isLanguageRoute, languageServiceFor } from './languageRoutes.js';
+import { ChatPipeline } from '../pipeline/index.js';
+import type { RagService } from '../rag/index.js';
 import { isStudioApiPath, isStudioStaticPath, serveStudioStatic, StudioRoutes, type StudioDeps } from './studioRoutes.js';
 import { StudioStore } from '../studio/studioStore.js';
 import { createRagService } from '../rag/index.js';
@@ -120,6 +122,9 @@ export class JarvisServer {
   private studio?: StudioRoutes;
   /** Advanced RAG knowledge base (/api/rag): owner-only, local-first. */
   private rag?: RagRoutes;
+  private ragService?: RagService;
+  /** The shared reasoning pipeline (src/pipeline) used by Studio chat and the IDE chat. */
+  private chatPipeline!: ChatPipeline;
   /** Research and Knowledge views (/api/research, /api/knowledge) and the chat graph snippet. */
   private researchKnowledge?: ResearchKnowledge;
   /** Base path of the encrypted state files (the language layer keeps its terms next to them). */
@@ -204,15 +209,32 @@ export class JarvisServer {
       authorize: (request, sessionId, path, body) => this.authorizeSignedRequest(request, sessionId, path, body),
       json: (response, status, data) => this.jsonResponse(response, status, data),
     });
+    // One reasoning pipeline and one memory service for every chat access point (Studio and the VS Code IDE).
+    const server = this;
+    this.chatPipeline = new ChatPipeline({
+      get language() { return languageServiceFor({ ownerControlToken: server.ownerControlToken, statePath: server.languageStatePath } as Parameters<typeof languageServiceFor>[0]); },
+      get layers() { return server.getApprovalRuntime()?.layers; },
+      get learning() { return server.getApprovalRuntime()?.loop; },
+      get rag() { return server.ragService; },
+      legacyMemory: async (deviceId, query) => {
+        const jarvis = server.jarvis;
+        if (jarvis.memoryManager) {
+          const ranked = await jarvis.memoryManager.retrieveContextRanked({ deviceId, query, includeLongTerm: true, maxItems: 5, maxChars: 2500 });
+          return ranked.map((item) => ({ label: `memory:${item.label}`, content: item.content.slice(0, 500) }));
+        }
+        return (jarvis.personalMemory?.relevant(query, 5) ?? []).map((record) => ({ label: `memory:${record.category}`, content: record.content.slice(0, 500) }));
+      },
+      graph: (question) => this.researchKnowledge?.graphContext(question) ?? [],
+      documents: async (deviceId, query, limit) => (this.documentRag ? await this.documentRag.search(deviceId, query, limit) : []),
+      episodes: (query, limit) => this.episodeStore?.search(query, limit) ?? [],
+    });
     this.studio = new StudioRoutes({
       jarvis: this.jarvis,
       ...(studioStore ? { store: studioStore } : {}),
-      graphContext: (question) => this.researchKnowledge?.graphContext(question) ?? [],
+      pipeline: this.chatPipeline,
       readJsonBody: (request, maxBytes) => this.readJsonBody(request, maxBytes),
       authorize: (request, sessionId, path, body) => this.authorizeSignedRequest(request, sessionId, path, body),
       json: (response, status, data) => this.jsonResponse(response, status, data),
-      searchDocuments: async (deviceId, query, limit) => (this.documentRag ? await this.documentRag.search(deviceId, query, limit) : []),
-      searchEpisodes: (query, limit) => this.episodeStore?.search(query, limit) ?? [],
     });
     if (this.ownerControlToken) {
       try {
@@ -238,6 +260,7 @@ export class JarvisServer {
         const indexer = new UnifiedIndexer(rag, sources);
         const autoMinutes = Number(process.env.JARVIS_RAG_AUTO_INDEX_MINUTES ?? 0);
         if (Number.isFinite(autoMinutes) && autoMinutes > 0) indexer.startPolling(autoMinutes * 60_000);
+        this.ragService = rag;
         this.rag = new RagRoutes({
           indexer,
           service: rag, audit: this.jarvis.audit,
@@ -259,7 +282,7 @@ export class JarvisServer {
       readJsonBody: (request, maxBytes) => this.readJsonBody(request, maxBytes),
       authorize: (request, sessionId, path, body) => this.authorizeSignedRequest(request, sessionId, path, body),
       json: (response, status, data) => this.jsonResponse(response, status, data),
-      referenceContext: (deviceId, text) => this.studio?.referenceContext(deviceId, text) ?? Promise.resolve([]),
+      pipeline: this.chatPipeline,
       persona: () => this.studio?.personaText() ?? '',
       providerFactory: (request) => (this.ideProviderFactory ? this.ideProviderFactory(request) : defaultIdeProvider(request)),
     });

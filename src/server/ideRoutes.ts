@@ -22,7 +22,8 @@ import { providerRouter } from '../ai/providerRouter.js';
 import { Permission, type DeviceRecord } from '../core/types.js';
 import type { EpisodeStore } from '../learning/episodeStore.js';
 import { redactText } from '../learning/redaction.js';
-import { buildIdeMessages, IdeRequestError, parseIdeChatRequest, type ReferenceItem } from '../ide/ideChat.js';
+import { ideEditorBlock, ideRules, IdeRequestError, parseIdeChatRequest, type ReferenceItem } from '../ide/ideChat.js';
+import type { ChatPipeline, ModelHandle, ModelRequest } from '../pipeline/index.js';
 import { IdeKeyStore, type PublicIdeKey } from '../ide/ideKeys.js';
 import { listStandards, readStandard, standardsRoots, type StandardsRoots } from '../ide/standards.js';
 
@@ -52,8 +53,8 @@ export interface IdeRouteContext {
   readJsonBody(req: IncomingMessage, maxBytes?: number): Promise<unknown>;
   authorize(req: IncomingMessage, sessionId: string, path: string, body: unknown): { valid: boolean; device?: DeviceRecord; error?: string };
   json(res: ServerResponse, status: number, data: unknown): void;
-  /** Studio reference context: approved memory and documents for the key's owner device. */
-  referenceContext(deviceId: string, text: string): Promise<ReferenceItem[]>;
+  /** The shared reasoning pipeline (src/pipeline), the same instance Studio chat uses. */
+  pipeline: ChatPipeline;
   persona(): string;
   /** Test seam; the default routes through providerRouter (local first, cloud only when the owner authorized it). */
   providerFactory?: (request: { model?: string; containsPrivateData: boolean }) => IdeProviderHandle | null;
@@ -173,7 +174,7 @@ export class IdeRoutes {
     if (!ctx.episodes) notices.push('Encrypted episode storage is unavailable.');
     let reference: ReferenceItem[] = [];
     if (key.ownerDeviceId) {
-      try { reference = (await ctx.referenceContext(key.ownerDeviceId, text)).slice(0, 10); } catch { notices.push('Memory and document search failed.'); }
+      try { reference = (await ctx.pipeline.reference(text, { deviceId: key.ownerDeviceId })).map((item) => ({ label: item.label, content: item.content })).slice(0, 10); } catch { notices.push('Memory and document search failed.'); }
     } else notices.push('This key is not bound to an owner device, so memory and documents are not searched. Create the key in Studio to bind it.');
     ctx.keys.recordUsage(key.id, true);
     ctx.audit.record('IDE_SEARCH', { keyId: key.id, queryLength: text.length, episodes: episodes.length, reference: reference.length });
@@ -189,41 +190,43 @@ export class IdeRoutes {
     }
     if ((this.activeStreams.get(key.id) ?? 0) >= MAX_CONCURRENT_STREAMS) return ctx.json(res, 429, { error: 'Too many replies are already streaming for this key' });
 
-    let reference: ReferenceItem[] = [];
-    if (key.ownerDeviceId) {
-      try { reference = await ctx.referenceContext(key.ownerDeviceId, request.text); } catch { reference = []; }
-    }
-    // Approved memory or knowledge in the prompt makes it private: it can only go to the local provider.
-    const handle = (ctx.providerFactory ?? defaultIdeProvider)({ ...(request.model ? { model: request.model } : {}), containsPrivateData: reference.length > 0 });
-    if (!handle) return ctx.json(res, 503, { error: 'No AI provider is available. Start Ollama and check OLLAMA_URL / OLLAMA_MODEL.' });
-
-    const messages = buildIdeMessages(request, ctx.persona(), reference);
+    // The same pipeline and memory service as Studio chat. Approved memory in the prompt makes it private
+    // (local provider only), which the pipeline decides after retrieval.
+    const models = (modelRequest: ModelRequest): ModelHandle[] => {
+      const handle = (ctx.providerFactory ?? defaultIdeProvider)({ ...(request.model ? { model: request.model } : {}), containsPrivateData: modelRequest.containsPrivateData });
+      return handle ? [{ id: handle.provider.id, model: handle.model, local: handle.local, stream: (messages, options, signal) => handle.provider.stream(messages, options, signal), report: handle.report }] : [];
+    };
+    const editor = ideEditorBlock(request.context);
     const controller = new AbortController();
     this.activeStreams.set(key.id, (this.activeStreams.get(key.id) ?? 0) + 1);
     res.writeHead(200, { 'Content-Type': 'text/event-stream; charset=utf-8', 'Cache-Control': 'no-store, no-transform', Connection: 'keep-alive', 'X-Accel-Buffering': 'no' });
     const sse = (event: string, data: unknown) => { if (!res.writableEnded && !res.destroyed) res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`); };
     res.on('close', () => { if (!res.writableEnded) controller.abort(); });
-    const sources = reference.map((item) => item.label);
-    sse('meta', { model: handle.model, local: handle.local, sources, droppedContext: request.context.dropped });
 
     let replyLength = 0;
     let failed = false;
+    let stopped = false;
+    let referenceItems = 0;
+    let local = true;
     try {
-      for await (const chunk of handle.provider.stream(messages, { temperature: 0.3 }, controller.signal)) {
-        if (controller.signal.aborted) break;
-        const room = MAX_REPLY_CHARS - replyLength;
-        if (room <= 0) break;
-        const piece = chunk.slice(0, room);
-        replyLength += piece.length;
-        sse('delta', { text: piece });
-      }
-      if (!controller.signal.aborted) handle.report?.(true);
-    } catch (error) {
-      if (!controller.signal.aborted) {
-        failed = true;
-        handle.report?.(false);
-        const kind = error instanceof AIProviderError ? error.kind : 'invalid_response';
-        sse('error', { error: `The model did not complete the reply (${kind}). Check that Ollama is running.` });
+      for await (const event of ctx.pipeline.run({
+        text: request.text, conversationId: `ide:${key.id}`, source: 'ide', history: request.history,
+        persona: [ctx.persona().trim(), ideRules(request)].filter(Boolean).join('\n\n'),
+        ...(key.ownerDeviceId ? { deviceId: key.ownerDeviceId } : {}), ...(request.model ? { model: request.model } : {}),
+        ...(editor ? { extraSystem: [editor] } : {}), temperature: 0.3,
+      }, controller.signal, models)) {
+        if (event.type === 'meta') {
+          referenceItems = event.meta.sources.length; local = event.meta.local;
+          sse('meta', { model: event.meta.model, local: event.meta.local, sources: event.meta.sources, intent: event.meta.intent, droppedContext: request.context.dropped });
+        } else if (event.type === 'delta') {
+          replyLength += event.text.length;
+          sse('delta', { text: event.text });
+        } else if (event.type === 'done') {
+          stopped = event.stopped;
+        } else {
+          failed = true;
+          sse('error', { error: `The model did not complete the reply (${event.kind}). Check that Ollama is running.` });
+        }
       }
     } finally {
       const left = (this.activeStreams.get(key.id) ?? 1) - 1;
@@ -232,9 +235,9 @@ export class IdeRoutes {
     ctx.keys.recordUsage(key.id, !failed);
     ctx.audit.record('IDE_CHAT', {
       keyId: key.id, command: request.command ?? null, mode: request.mode, requestLength: request.text.length, responseLength: replyLength,
-      referenceItems: reference.length, contextFiles: request.context.files.length, local: handle.local, stopped: controller.signal.aborted, failed,
+      referenceItems, contextFiles: request.context.files.length, local, stopped, failed,
     });
-    if (!failed) sse('done', { stopped: controller.signal.aborted });
+    if (!failed) sse('done', { stopped });
     if (!res.writableEnded) res.end();
   }
 
