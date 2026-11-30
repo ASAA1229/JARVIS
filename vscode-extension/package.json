@@ -15,12 +15,14 @@
   "scripts": {
     "build": "tsc -p .",
     "test": "tsc -p . && node --test \"out/test/*.test.js\"",
+    "test:host": "tsc -p . && node out/test/host/runTest.js",
     "package": "npm run build && vsce package --no-dependencies --skip-license --allow-missing-repository",
     "clean": "node -e \"require('node:fs').rmSync('out',{recursive:true,force:true})\""
   },
   "devDependencies": {
     "@types/node": "20.17.10",
     "@types/vscode": "1.95.0",
+    "@vscode/test-electron": "2.5.2",
     "@vscode/vsce": "3.2.1",
     "typescript": "5.7.2"
   },
