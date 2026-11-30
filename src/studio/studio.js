@@ -896,7 +896,7 @@ async function mountLearning() {
 }
 
 // ---------- views ----------
-const VIEW_TITLES = { chat: 'Chat', code: 'Code', research: 'Research', knowledge: 'Knowledge', keys: 'API keys', learning: 'Learning', models: 'Models' };
+const VIEW_TITLES = { chat: 'Chat', code: 'Code', research: 'Research', knowledge: 'Knowledge', keys: 'API keys', learning: 'Learning', models: 'Models', rag: 'Knowledge base' };
 const registeredViews = new Map();
 const mountedViews = new Set();
 
@@ -906,6 +906,7 @@ function registerView(name, mountFn) {
   if ((name === 'code' || name === 'research' || name === 'knowledge') && state.view === name) mountRegistered(name);
   if (name === 'models' && state.view === 'models') mountRegistered('models');
   if (name === 'tools' && state.view === 'tools') mountRegistered('tools');
+  if (name === 'rag' && state.view === 'rag') mountRegistered('rag');
 }
 
 async function mountRegistered(name) {
@@ -960,6 +961,19 @@ function loadModelsScript() {
   return undefined;
 }
 
+/** Load /studio/knowledge-base.js once (RAG knowledge base); it calls JarvisStudio.registerView('rag', mountFn). */
+function loadRagScript() {
+  if (registeredViews.has('rag')) return mountRegistered('rag');
+  const container = $('rag-view');
+  if (container.dataset.loading) return undefined;
+  container.dataset.loading = '1';
+  const script = document.createElement('script');
+  script.src = '/studio/knowledge-base.js';
+  script.onerror = () => { delete container.dataset.loading; container.replaceChildren(h('div', { class: 'notice' }, 'The Knowledge base view could not be loaded.')); };
+  document.head.append(script);
+  return undefined;
+}
+
 /** Load /studio/tools.js once (language tools); it calls JarvisStudio.registerView('tools', mountFn). */
 function loadToolsScript() {
   if (registeredViews.has('tools')) return mountRegistered('tools');
@@ -975,7 +989,7 @@ function loadToolsScript() {
 
 function setView(name) {
   state.view = name;
-  for (const view of ['chat', 'code', 'research', 'knowledge', 'keys', 'learning', 'models']) $(view + '-view').hidden = view !== name;
+  for (const view of ['chat', 'code', 'research', 'knowledge', 'keys', 'learning', 'models', 'rag']) $(view + '-view').hidden = view !== name;
   document.querySelectorAll('.nav-item').forEach((button) => {
     if (button.dataset.view === name) button.setAttribute('aria-current', 'page'); else button.removeAttribute('aria-current');
   });
@@ -988,6 +1002,7 @@ function setView(name) {
   else if (name === 'research' || name === 'knowledge') loadResearchScript(name);
   else if (name === 'models') loadModelsScript();
   else if (name === 'tools') loadToolsScript();
+  else if (name === 'rag') loadRagScript();
   closeSidebar();
 }
 

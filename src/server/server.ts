@@ -44,13 +44,18 @@ import { IngestKeyStore } from '../learning/ingestKeys.js';
 import { IdeKeyStore } from '../ide/ideKeys.js';
 import { IdeRoutes, defaultIdeProvider, isIdePath, type IdeRouteContext } from './ideRoutes.js';
 import { BrowserKeyStore } from '../browser/browserKeys.js';
-import { BrowserStore, BROWSING_COLLECTION } from '../browser/browserStore.js';
+import { BrowserStore, BROWSING_COLLECTION, pageToText } from '../browser/browserStore.js';
 import { BrowserRoutes, BROWSER_PREFIX } from './browserRoutes.js';
 import { handleWorkspaceRoute, isWorkspaceRoute } from './workspaceRoutes.js';
 import { handleModelRoute, isModelRoute } from './modelRoutes.js';
 import { handleLanguageRoute, isLanguageRoute } from './languageRoutes.js';
 import { isStudioApiPath, isStudioStaticPath, serveStudioStatic, StudioRoutes, type StudioDeps } from './studioRoutes.js';
 import { StudioStore } from '../studio/studioStore.js';
+import { createRagService } from '../rag/index.js';
+import { isRagApiPath, RagRoutes } from './ragRoutes.js';
+import {
+  browserSource, episodesSource, legacyDocumentsSource, memorySource, orgRegistrySource, repositorySource, studioChatsSource, UnifiedIndexer, type IndexSource,
+} from '../rag/unifiedIndex.js';
 import { createResearchKnowledge, type ResearchKnowledge } from './researchKnowledgeWiring.js';
 import { isResearchApiPath } from './researchRoutes.js';
 import { isKnowledgeApiPath } from './knowledgeRoutes.js';
@@ -113,6 +118,8 @@ export class JarvisServer {
   private readonly documentParser = new DocumentParser();
   /** JARVIS Studio (/studio): owner-only chat, API keys and learning. */
   private studio?: StudioRoutes;
+  /** Advanced RAG knowledge base (/api/rag): owner-only, local-first. */
+  private rag?: RagRoutes;
   /** Research and Knowledge views (/api/research, /api/knowledge) and the chat graph snippet. */
   private researchKnowledge?: ResearchKnowledge;
   /** Base path of the encrypted state files (the language layer keeps its terms next to them). */
@@ -150,8 +157,9 @@ export class JarvisServer {
     this.ingestKeys = new IngestKeyStore(process.env.JARVIS_INGEST_KEYS_PATH || (statePath ? statePath + '.ingest-keys.json' : './data/ingest-keys.json'));
     this.ideKeys = new IdeKeyStore(process.env.JARVIS_IDE_KEYS_PATH || (statePath ? statePath + '.ide-keys.json' : './data/ide-keys.json'));
     if (this.ownerControlToken) this.episodeStore = new EpisodeStore(process.env.JARVIS_EPISODES_PATH || (statePath ? statePath + '.episodes' : './data/learning-episodes.enc'), this.ownerControlToken);
+    const browserStore = this.ownerControlToken ? new BrowserStore(process.env.JARVIS_BROWSER_STORE_PATH || (statePath ? statePath + '.browser' : './data/browser.enc'), this.ownerControlToken) : undefined;
     this.browser = new BrowserRoutes({
-      store: this.ownerControlToken ? new BrowserStore(process.env.JARVIS_BROWSER_STORE_PATH || (statePath ? statePath + '.browser' : './data/browser.enc'), this.ownerControlToken) : undefined,
+      store: browserStore,
       keys: new BrowserKeyStore(process.env.JARVIS_BROWSER_KEYS_PATH || (statePath ? statePath + '.browser-keys.json' : './data/browser-keys.json')),
       audit: { record: (...args) => this.jarvis.audit.record(...args) },
       readJsonBody: (request, maxBytes) => this.readJsonBody(request, maxBytes),
@@ -206,6 +214,44 @@ export class JarvisServer {
       searchDocuments: async (deviceId, query, limit) => (this.documentRag ? await this.documentRag.search(deviceId, query, limit) : []),
       searchEpisodes: (query, limit) => this.episodeStore?.search(query, limit) ?? [],
     });
+    if (this.ownerControlToken) {
+      try {
+        // Files sit next to the other state files (no extra directory) unless JARVIS_RAG_DIR is set.
+        const ragFiles = !process.env.JARVIS_RAG_DIR && statePath ? { storePath: statePath + '.rag.sqlite', controlPath: statePath + '.rag-control.enc' } : {};
+        const rag = createRagService({ ownerControlToken: this.ownerControlToken, dataDir: process.env.JARVIS_RAG_DIR || './data/rag', registry: this.knowledgeSources, ...ragFiles });
+        const legacyPath = statePath ? statePath + '.documents' : './data/documents.enc';
+        const sources: IndexSource[] = [];
+        if (this.episodeStore) sources.push(episodesSource(this.episodeStore));
+        if (browserStore) {
+          sources.push(browserSource({
+            listApproved: () => browserStore.listPages('approved').map((page) => ({
+              id: page.id, title: page.title, url: page.url, text: pageToText(page), capturedAt: Date.parse(page.decidedAt ?? page.receivedAt) || undefined,
+            })),
+          }));
+        }
+        const memory = this.personalMemory;
+        if (memory) sources.push(memorySource({ active: () => memory.active() }));
+        if (studioStore) sources.push(studioChatsSource(studioStore));
+        sources.push(legacyDocumentsSource({ path: legacyPath, ownerControlToken: this.ownerControlToken, registry: this.knowledgeSources }));
+        sources.push(repositorySource(() => this.jarvis.workspace.listRoots()));
+        if (process.env.JARVIS_ORG_REGISTRY_PATH) sources.push(orgRegistrySource(process.env.JARVIS_ORG_REGISTRY_PATH));
+        const indexer = new UnifiedIndexer(rag, sources);
+        const autoMinutes = Number(process.env.JARVIS_RAG_AUTO_INDEX_MINUTES ?? 0);
+        if (Number.isFinite(autoMinutes) && autoMinutes > 0) indexer.startPolling(autoMinutes * 60_000);
+        this.rag = new RagRoutes({
+          indexer,
+          service: rag, audit: this.jarvis.audit,
+          readJsonBody: (request, maxBytes) => this.readJsonBody(request, maxBytes),
+          authorize: (request, sessionId, path, body) => this.authorizeSignedRequest(request, sessionId, path, body),
+          json: (response, status, data) => this.jsonResponse(response, status, data),
+          episodes: this.episodeStore,
+          ...(studioStore ? { conversations: { get: (id: string) => studioStore.get(id) } } : {}),
+          legacy: { path: legacyPath, ownerControlToken: this.ownerControlToken, registry: this.knowledgeSources },
+        });
+      } catch (error) {
+        console.warn('[JARVIS] Knowledge base (RAG) disabled:', error instanceof Error ? error.message : 'initialisation failed');
+      }
+    }
     this.ide = new IdeRoutes({
       keys: this.ideKeys,
       episodes: this.episodeStore,
@@ -292,6 +338,7 @@ export class JarvisServer {
     this.jarvis.stopBackgroundServices();
     this.asaaEvents.stop();
     this.peerDiscovery?.stop();
+    void this.rag?.close();
     this.approvalRuntime?.repo.close();
     this.approvalRuntime = undefined;
     if (!this.server.listening) return Promise.resolve();
@@ -467,6 +514,7 @@ export class JarvisServer {
       // JARVIS Studio shell and API (owner-only; the API needs a signed DEVICE_MANAGE session).
       if (req.method === 'GET' && isStudioStaticPath(url.pathname)) return serveStudioStatic(url, res);
       if (isStudioApiPath(url.pathname) && this.studio) return await this.studio.handle(req, res, url);
+      if (isRagApiPath(url.pathname) && this.rag) return await this.rag.handle(req, res, url);
       if (isResearchApiPath(url.pathname) && this.researchKnowledge?.research) return await this.researchKnowledge.research.handle(req, res, url);
       if (isKnowledgeApiPath(url.pathname) && this.researchKnowledge?.knowledge) return await this.researchKnowledge.knowledge.handle(req, res, url);
 

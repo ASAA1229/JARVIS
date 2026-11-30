@@ -40,6 +40,7 @@
         <button type="button" class="nav-item" data-view="learning">Learning</button>
         <button type="button" class="nav-item" data-view="models">Models</button>
         <button type="button" class="nav-item" data-view="tools">Tools</button>
+        <button type="button" class="nav-item" data-view="rag">Knowledge base</button>
       </nav>
       <div class="search-wrap">
         <label for="chat-search" class="sr-only">Search conversations</label>
@@ -99,6 +100,8 @@
       <!-- Mount point owned by the Models view (src/studio/models.js). -->
       <section id="models-view" class="view scroll" aria-label="Models" hidden></section>
       <section id="tools-view" class="view scroll" aria-label="Tools" hidden></section>
+      <!-- Mount point owned by the Knowledge base view (src/studio/knowledge-base.js). -->
+      <section id="rag-view" class="view scroll" aria-label="Knowledge base" hidden></section>
     </main>
   </div>
 
