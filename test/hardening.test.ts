@@ -93,12 +93,12 @@ describe('JARVIS Milestone 5: Security Hardening, Multi-Device & Negative Verifi
   });
 
   test('SEC-HARD-02: Single-use approval consumption prevents approval reuse/replay attack', async () => {
+    // Fake launcher: automated tests never open a real application on the desktop.
+    jarvis.appAdapter.launchApp = async () => ({ success: true, outcome: VerificationOutcome.VERIFIED_SUCCESS, data: { name: 'Notepad' }, evidence: { verified: true } });
     const res = await jarvis.submitRequest(phoneASessionId, 'Launch Notepad');
     assert.strictEqual(res.state, TaskState.AWAITING_APPROVAL);
     const approvalId = res.approvalId!;
 
-    // Approval consumption is independent of whether this runner can launch a
-    // Windows desktop application and verify its process afterward.
     const approveRes = await jarvis.approveTask(approvalId, phoneASessionId);
     const resolvedApproval = jarvis.policy.getApproval(approvalId);
     assert.strictEqual(resolvedApproval?.approved, true);
