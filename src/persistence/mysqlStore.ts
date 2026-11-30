@@ -50,7 +50,14 @@ export class MySqlStore {
   /** Creates the database when missing, then applies pending migrations. */
   async connect(): Promise<void> {
     const parsed = new URL(this.url);
-    const base = { host: parsed.hostname, port: Number(parsed.port || 3306), user: decodeURIComponent(parsed.username), password: decodeURIComponent(parsed.password), connectTimeout: 4000 };
+    const loopback = ['127.0.0.1', 'localhost', '[::1]', '::1'].includes(parsed.hostname);
+    // MySQL 8 defaults to caching_sha2_password, which over a non-TLS connection needs the server RSA key. On loopback that
+    // exchange never leaves the machine, so it is allowed there; any other host must use TLS (?ssl=true in the URL).
+    const base = {
+      host: parsed.hostname.replace(/^[|]$/g, ''), port: Number(parsed.port || 3306), user: decodeURIComponent(parsed.username), password: decodeURIComponent(parsed.password), connectTimeout: 4000,
+      ...(loopback ? { allowPublicKeyRetrieval: true } : {}),
+      ...(parsed.searchParams.get('ssl') === 'true' ? { ssl: { minVersion: 'TLSv1.2' as const } } : {}),
+    };
     const admin = await mysql.createConnection(base);
     try { await admin.query(`CREATE DATABASE IF NOT EXISTS \`${this.database}\` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci`); }
     finally { await admin.end(); }
