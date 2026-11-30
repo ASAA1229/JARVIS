@@ -125,6 +125,8 @@ export class JarvisServer {
     logPath: string = './data/audit.log',
     statePath?: string
   ) {
+    // A caller that relocates the audit log but gives no state path must not fall back to the shared ./data defaults (tests leaked data/workflows.json this way).
+    if (statePath === undefined && logPath !== './data/audit.log') statePath = logPath + '.state';
     this.port = port;
     const agentConfig = getAgentModelConfigStatus();
     console.info('[JARVIS] Advisory AI configuration:', agentConfig);
