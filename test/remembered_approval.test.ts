@@ -1,12 +1,16 @@
-import { test, afterEach } from 'node:test';
+import { test, afterEach, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { rmSync, existsSync, writeFileSync } from 'node:fs';
+import { rmSync, existsSync, writeFileSync, mkdtempSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { AuditLogger } from '../src/audit/audit.js';
 import { PolicyGateway } from '../src/policy/gateway.js';
 import { DeviceRecord, Permission, RiskTier } from '../src/core/types.js';
 
-const grantPath = `./data/test-remembered-approvals_${process.pid}.json`;
-const auditPath = `./data/test-remembered-approvals_${process.pid}.log`;
+const TMP_DIR = mkdtempSync(join(tmpdir(), 'jarvis-remembered-approvals-'));
+after(() => { rmSync(TMP_DIR, { recursive: true, force: true }); });
+const grantPath = `${TMP_DIR}/test-remembered-approvals_${process.pid}.json`;
+const auditPath = `${TMP_DIR}/test-remembered-approvals_${process.pid}.log`;
 const ownerToken = 'test-owner-control-token-that-is-long-enough-0123456789';
 const device: DeviceRecord = {
   id: 'dev-test-owner',
