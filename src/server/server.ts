@@ -51,6 +51,7 @@ import { handleModelRoute, isModelRoute } from './modelRoutes.js';
 import { handleLanguageRoute, isLanguageRoute } from './languageRoutes.js';
 import { isStudioApiPath, isStudioStaticPath, serveStudioStatic, StudioRoutes, type StudioDeps } from './studioRoutes.js';
 import { StudioStore } from '../studio/studioStore.js';
+import type { MirrorSources } from '../persistence/mirror.js';
 import { createRagService } from '../rag/index.js';
 import { isRagApiPath, RagRoutes } from './ragRoutes.js';
 import {
@@ -95,6 +96,7 @@ export class JarvisServer {
   });
   /** Failed owner-recovery attempts (timestamps) for rate limiting. */
   private recoveryFailures: number[] = [];
+  private ownerLoginFailures: number[] = [];
   /** Failed owner-token attempts against bootstrap enrollment (separate from the recovery lockout). */
   private enrollmentTokenFailures: number[] = [];
   private readonly conversationSessions: ConversationSessionStore;
@@ -102,6 +104,7 @@ export class JarvisServer {
   private readonly episodeStore?: EpisodeStore;
   /** Structured storage, memory layers, learning loop and bulk approval (needs the owner token). */
   private approvalRuntime?: ApprovalRuntime;
+  private studioStoreRef?: StudioStore;
   private createApprovalRuntime?: () => ApprovalRuntime;
   private getApprovalRuntime(): ApprovalRuntime | undefined {
     if (!this.approvalRuntime && this.createApprovalRuntime) this.approvalRuntime = this.createApprovalRuntime();
@@ -196,6 +199,7 @@ export class JarvisServer {
       });
     }
     const studioStore = this.ownerControlToken ? new StudioStore(statePath ? statePath + '.studio' : './data/studio.enc', this.ownerControlToken) : undefined;
+    this.studioStoreRef = studioStore;
     this.researchKnowledge = createResearchKnowledge({
       jarvis: this.jarvis, ...(this.ownerControlToken ? { ownerControlToken: this.ownerControlToken } : {}), ...(statePath ? { statePath } : {}),
       ...(this.documentRag ? { documentRag: this.documentRag } : {}), ...(this.knowledgeSources ? { knowledgeSources: this.knowledgeSources } : {}),
@@ -433,6 +437,17 @@ export class JarvisServer {
   /** Test seam: replace the IDE chat provider (the default is the router's local-first choice). */
   public setIdeProviderFactory(factory: IdeRouteContext['providerFactory']): void {
     this.ideProviderFactory = factory;
+  }
+
+  /** Read-only views of the stores the database mirror copies (see src/persistence/mirror.ts). */
+  public getPersistenceSources(): MirrorSources {
+    return {
+      studioConversations: () => this.studioStoreRef?.all() ?? [],
+      episodes: () => this.episodeStore?.list() ?? [],
+      repositoryExport: () => {
+        try { return this.getApprovalRuntime()?.repo.exportAll(); } catch { return undefined; }
+      },
+    };
   }
 
   public getService(): JarvisCoreService {
@@ -727,6 +742,43 @@ export class JarvisServer {
       }
       if (req.method === 'GET' && url.pathname === SSO_LOGIN_PATH) return this.handleSsoLogin(res);
       if (req.method === 'GET' && url.pathname === SSO_CALLBACK_PATH) return this.handleSsoCallback(req, res, url);
+
+      // Studio owner login: proves the owner (control token from this machine, plus the authenticator code
+      // when one is enabled) and issues a single-use challenge so THIS browser enrolls its own device key.
+      // Existing devices stay valid; the Policy Gateway and signed-request model are untouched.
+      if (req.method === 'POST' && url.pathname === '/api/owner/login') {
+        if (!this.ownerControlToken || !this.jarvis.deviceSecurity) {
+          return this.jsonResponse(res, 503, { error: 'Owner login requires a configured owner control token', code: 'OWNER_CONTROL_NOT_CONFIGURED' });
+        }
+        const remote = req.socket.remoteAddress || '';
+        if (!['127.0.0.1', '::1', '::ffff:127.0.0.1'].includes(remote)) {
+          this.jarvis.audit.record('OWNER_LOGIN_REJECTED', { reason: 'non_loopback' });
+          return this.jsonResponse(res, 403, { error: 'Owner login is only available on the JARVIS host' });
+        }
+        const loginAt = Date.now();
+        this.ownerLoginFailures = this.ownerLoginFailures.filter((at) => loginAt - at < 15 * 60_000);
+        if (this.ownerLoginFailures.length >= 5) return this.jsonResponse(res, 429, { error: 'Too many failed sign-in attempts; wait 15 minutes' });
+        const loginBody = await this.readJsonBody(req);
+        const supplied = this.isJsonObject(loginBody) && typeof loginBody.ownerToken === 'string' ? loginBody.ownerToken : '';
+        const expectedBytes = Buffer.from(this.ownerControlToken, 'utf8');
+        const suppliedBytes = Buffer.from(supplied, 'utf8');
+        if (expectedBytes.length !== suppliedBytes.length || !timingSafeEqual(expectedBytes, suppliedBytes)) {
+          this.ownerLoginFailures.push(loginAt);
+          this.jarvis.audit.record('OWNER_LOGIN_REJECTED', { reason: 'invalid_owner_token' });
+          return this.jsonResponse(res, 401, { error: 'Owner sign-in failed' });
+        }
+        const factor = this.jarvis.deviceSecurity.verifyOwnerLogin(this.isJsonObject(loginBody) && typeof loginBody.totp === 'string' ? loginBody.totp.trim() : undefined);
+        if (!factor.ok) {
+          this.ownerLoginFailures.push(loginAt);
+          return this.jsonResponse(res, 401, { error: 'Authenticator code required or incorrect', totpRequired: true });
+        }
+        const loginChallenge = this.jarvis.identity.createEnrollmentChallenge([Permission.SYSTEM_INFO_READ, Permission.APP_LAUNCH, Permission.DEVICE_MANAGE]);
+        this.jarvis.audit.record('OWNER_LOGIN_CHALLENGE_ISSUED', { totpRequired: factor.required });
+        return this.jsonResponse(res, 201, { challengeToken: loginChallenge.challengeToken, expiresAt: loginChallenge.expiresAt, totpRequired: factor.required });
+      }
+      if (req.method === 'GET' && url.pathname === '/api/owner/login') {
+        return this.jsonResponse(res, 200, { available: Boolean(this.ownerControlToken), totpRequired: this.jarvis.deviceSecurity?.getTotpStatus() === 'ENABLED' });
+      }
 
       // Create enrollment challenge
       if (req.method === 'POST' && url.pathname === '/api/enrollment/challenge') {

@@ -1015,6 +1015,8 @@ function applyTheme(theme) {
   $('theme-toggle').textContent = theme === 'dark' ? 'Light theme' : 'Dark theme';
 }
 
+const MAX_PROMPT_CHARS = 8000;
+
 // ---------- sign-in gate ----------
 async function signIn() {
   const message = $('gate-message');
@@ -1031,8 +1033,45 @@ async function signIn() {
     $('device-label').textContent = session.deviceName || '';
     await start();
   } catch (error) {
-    message.textContent = (error?.message || 'Sign-in failed') + '. Enroll this browser from the JARVIS companion first, then come back.';
+    message.textContent = 'No saved owner device in this browser. Sign in with the owner control token below.';
   }
+}
+
+async function ownerLogin(event) {
+  event.preventDefault();
+  const message = $('gate-message');
+  const submit = $('login-submit');
+  const token = $('login-token').value;
+  if (!token) return;
+  submit.disabled = true;
+  message.textContent = 'Signing in...';
+  try {
+    const response = await fetch('/api/owner/login', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, cache: 'no-store', redirect: 'error',
+      body: JSON.stringify({ ownerToken: token, ...($('login-totp').value ? { totp: $('login-totp').value.trim() } : {}) }),
+    });
+    const result = await response.json().catch(() => ({}));
+    if (!response.ok) {
+      if (result.totpRequired) { $('login-totp').hidden = false; $('login-totp-label').hidden = false; $('login-totp').focus(); }
+      throw new Error(result.error || 'Sign-in failed');
+    }
+    $('login-token').value = '';
+    $('login-totp').value = '';
+    await window.JarvisDeviceCrypto.enrollDevice(result.challengeToken, ($('login-name').value || 'Studio browser').trim());
+    await signIn();
+  } catch (error) {
+    message.textContent = error?.message || 'Sign-in failed';
+  } finally {
+    submit.disabled = false;
+  }
+}
+
+/** Show the authenticator field up front when the owner has one enabled. */
+async function probeLogin() {
+  try {
+    const info = await (await fetch('/api/owner/login', { cache: 'no-store' })).json();
+    if (info.totpRequired) { $('login-totp').hidden = false; $('login-totp-label').hidden = false; }
+  } catch { /* the gate still works without the hint */ }
 }
 
 async function start() {
@@ -1045,6 +1084,8 @@ async function start() {
 
 function bind() {
   $('gate-retry').addEventListener('click', signIn);
+  $('login-form').addEventListener('submit', ownerLogin);
+  probeLogin();
   $('new-chat').addEventListener('click', newChat);
   $('sidebar-open').addEventListener('click', openSidebar);
   $('sidebar-close').addEventListener('click', closeSidebar);
@@ -1069,6 +1110,18 @@ function bind() {
   });
   const prompt = $('prompt');
   prompt.addEventListener('input', autosize);
+  // Paste: insert the clipboard text at the caret explicitly so long text, code and multi-line pastes always land
+  // in the box (the old hard maxlength silently cut them). Oversized text is kept and reported when sending.
+  prompt.addEventListener('paste', (event) => {
+    const text = event.clipboardData?.getData('text/plain');
+    if (typeof text !== 'string' || !text) return;
+    event.preventDefault();
+    const start = prompt.selectionStart ?? prompt.value.length;
+    const end = prompt.selectionEnd ?? start;
+    prompt.setRangeText(text, start, end, 'end');
+    autosize();
+    if (prompt.value.length > MAX_PROMPT_CHARS) notice('That is ' + prompt.value.length + ' characters; a message can hold ' + MAX_PROMPT_CHARS + '. Shorten it or use Attach file.', 'error');
+  });
   prompt.addEventListener('keydown', (event) => {
     if (event.key === 'Enter' && !event.shiftKey && !event.isComposing) { event.preventDefault(); $('composer').requestSubmit(); }
   });
@@ -1076,6 +1129,7 @@ function bind() {
     event.preventDefault();
     const text = prompt.value.trim();
     if (!text || state.streaming) return;
+    if (text.length > MAX_PROMPT_CHARS) { notice('Message is ' + text.length + ' characters; the limit is ' + MAX_PROMPT_CHARS + '. Shorten it or use Attach file.', 'error'); return; }
     prompt.value = '';
     autosize();
     sendMessage(text).catch((error) => notice(error.message, 'error'));
