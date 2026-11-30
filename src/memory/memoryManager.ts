@@ -362,6 +362,34 @@ export class MemoryManager {
   }
 
   /**
+   * Undo an approval or rejection (bulk-approval rollback): the candidate returns to pending. An approved
+   * candidate's long-term memory and its derived copies (embedding index, versions, working memory) are
+   * removed. A rejected candidate needs its original text from the caller's snapshot.
+   */
+  revertDecision(candidateId: string, snapshot?: { content?: string }): LearningCandidate {
+    const candidate = this.data.candidates.find((item) => item.id === candidateId);
+    if (!candidate || candidate.status === 'pending') throw new Error('Learning candidate not found or still pending.');
+    if (candidate.status === 'approved' && candidate.memoryId) {
+      const memory = this.longTerm.get(candidate.memoryId);
+      if (memory) {
+        this.longTerm.delete(candidate.memoryId);
+        this.index.remove(candidate.memoryId);
+        this.versions.purge(candidate.memoryId);
+        this.working.scrubContent(memory.content);
+      }
+    }
+    if (candidate.status === 'rejected') {
+      if (!snapshot?.content) throw new Error('The rejected text is no longer available to restore.');
+      candidate.content = snapshot.content;
+    }
+    candidate.status = 'pending';
+    delete candidate.decidedAt;
+    delete candidate.memoryId;
+    this.persist();
+    return { ...candidate, source: { ...candidate.source } };
+  }
+
+  /**
    * Called after a long-term memory is deleted: remove derived copies in this manager's
    * stores - working memory, learning candidates, the embedding index and version history.
    */

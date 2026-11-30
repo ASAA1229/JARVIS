@@ -6,16 +6,17 @@
 (function () {
   'use strict';
   var ext = globalThis.browser || globalThis.chrome;
-  if (typeof importScripts === 'function') importScripts('lib/redact.js', 'lib/policy.js');
+  if (typeof importScripts === 'function') importScripts('lib/edition.js', 'lib/redact.js', 'lib/policy.js');
   var Policy = self.JarvisPolicy;
+  var NAME = (self.JarvisEdition && self.JarvisEdition.name) || 'JARVIS';
 
   var MENU = { page: 'jarvis-summarize-page', selection: 'jarvis-explain-selection', ask: 'jarvis-ask-page' };
 
   function setupMenus() {
     ext.contextMenus.removeAll(function () {
-      ext.contextMenus.create({ id: MENU.page, title: 'JARVIS: summarize this page', contexts: ['page', 'frame'] });
-      ext.contextMenus.create({ id: MENU.selection, title: 'JARVIS: explain selection', contexts: ['selection'] });
-      ext.contextMenus.create({ id: MENU.ask, title: 'JARVIS: ask about this page', contexts: ['page', 'frame', 'selection'] });
+      ext.contextMenus.create({ id: MENU.page, title: NAME + ': summarize this page', contexts: ['page', 'frame'] });
+      ext.contextMenus.create({ id: MENU.selection, title: NAME + ': explain selection', contexts: ['selection'] });
+      ext.contextMenus.create({ id: MENU.ask, title: NAME + ': ask about this page', contexts: ['page', 'frame', 'selection'] });
     });
   }
 

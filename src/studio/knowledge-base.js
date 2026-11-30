@@ -1,7 +1,7 @@
 /* JARVIS Studio - Knowledge base view (E3:D4.24).
  * Upload documents, manage collections (approve / revoke / delete), run the unified index of all
  * approved JARVIS knowledge, try searches with BM25 / vector / fused scores, and configure
- * read-only connectors. Registers itself: window.JarvisStudio.registerView('knowledge', mountFn).
+ * read-only connectors. Registers itself: window.JarvisStudio.registerView('rag', mountFn).
  * DOM nodes only (no innerHTML), so document text and errors can never inject markup.
  */
 (function () {
@@ -192,5 +192,5 @@
     await Promise.all(loaders.map(function (fn) { return fn().catch(function (error) { say(error.message, true); }); }));
   }
 
-  if (window.JarvisStudio && window.JarvisStudio.registerView) window.JarvisStudio.registerView('knowledge', mount);
+  if (window.JarvisStudio && window.JarvisStudio.registerView) window.JarvisStudio.registerView('rag', mount);
 })();

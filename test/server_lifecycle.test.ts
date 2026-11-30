@@ -3,10 +3,11 @@ import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
+import { tmpdir } from 'node:os';
 import { JarvisServer } from '../src/server/server.js';
 
 test('SERVER-01: Startup rejects when the requested port is already occupied', async () => {
-  const directory = mkdtempSync('./data/test-server-lifecycle-');
+  const directory = mkdtempSync(join(tmpdir(), 'jarvis-server-lifecycle-'));
   const blocker = createServer();
   await new Promise<void>((resolve, reject) => {
     blocker.once('error', reject);
@@ -28,7 +29,7 @@ test('SERVER-01: Startup rejects when the requested port is already occupied', a
 });
 
 test('SERVER-02: Stop is safe before startup and after the server has stopped', async () => {
-  const directory = mkdtempSync('./data/test-server-lifecycle-');
+  const directory = mkdtempSync(join(tmpdir(), 'jarvis-server-lifecycle-'));
   const server = new JarvisServer(0, join(directory, 'audit.log'));
 
   try {

@@ -1,7 +1,7 @@
 // TEMPORARY / TEST DATA: fictional pages and fake credentials only (E3:D4.21).
 import assert from 'node:assert/strict';
 import { after, before, test } from 'node:test';
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { freePort } from './helpers/freePort.js';
@@ -89,7 +89,7 @@ before(async () => {
   server.setStudioProviderFactory(() => ({ provider: fakeProvider, model: 'fake-model' }));
   await server.start();
   owner = enroll([Permission.SYSTEM_INFO_READ, Permission.DEVICE_MANAGE]);
-  const created = await signed('POST', '/api/browser/admin/keys/create', owner, { name: 'chrome-test' });
+  const created = await signed('POST', '/api/browser/admin/keys/create', owner, { name: 'chrome-test', edition: 'learn' });
   assert.equal(created.status, 201);
   browserKey = ((await created.json()) as { browserKey: string }).browserKey;
   const ingest = await signed('POST', '/api/learning/ingest-keys/create', owner, { name: 'vscode-test' });
@@ -340,4 +340,116 @@ test('only approved browsing knowledge is searched for chat context', async () =
   const wire = JSON.stringify(captured);
   assert.ok(wire.includes('Approved browsing knowledge'), 'approved page is offered as knowledge');
   assert.ok(wire.includes('frobnicator'));
+});
+
+// ---------------- editions and research traces (E3:D4.21) ----------------
+
+type TraceOut = { id: string; status: string; episode: { source: string; query: string; response: string; rating?: string; correction?: string; sources: Array<{ order: number; url: string; title: string; extraction: string[]; chars: number }>; citations: unknown[] } };
+async function sseDone(response: Response) {
+  const events = await sse(response);
+  return { meta: events.find((e) => e.event === 'meta')!.data, done: events.find((e) => e.event === 'done')!.data };
+}
+let assistKey = '';
+
+test('key creation takes an edition; ping reports it; unknown editions are refused', async () => {
+  const bad = await signed('POST', '/api/browser/admin/keys/create', owner, { name: 'bad-edition', edition: 'teacher' });
+  assert.equal(bad.status, 400);
+  const created = await signed('POST', '/api/browser/admin/keys/create', owner, { name: 'assist-test', edition: 'assist' });
+  assert.equal(created.status, 201);
+  const out = (await created.json()) as { browserKey: string; key: { edition: string } };
+  assert.equal(out.key.edition, 'assist');
+  assistKey = out.browserKey;
+  assert.equal(((await (await ext('GET', 'ping', undefined, assistKey)).json()) as { edition: string }).edition, 'assist');
+  assert.equal(((await (await ext('GET', 'ping')).json()) as { edition: string }).edition, 'learn');
+  const defaulted = await signed('POST', '/api/browser/admin/keys/create', owner, { name: 'default-edition' });
+  assert.equal(((await defaulted.json()) as { key: { edition: string } }).key.edition, 'assist', 'default edition is read-only');
+});
+
+test('assist keys get 403 on every trace, session, history and learning write; they never save pages', async () => {
+  const before = ((await (await signed('GET', '/api/browser/admin/pages', owner)).json()) as { pages: unknown[] }).pages.length;
+  const tracesBefore = ((await (await signed('GET', '/api/browser/admin/traces', owner)).json()) as { traces: unknown[] }).traces.length;
+  const r = await ext('POST', 'summarize', { page: page(60), save: true }, assistKey);
+  assert.equal(r.status, 200);
+  const out = (await r.json()) as { runId?: string; used: string[]; savedPending: number };
+  assert.equal(out.runId, undefined, 'assist answers have no run to trace');
+  assert.ok(Array.isArray(out.used));
+  assert.equal(out.savedPending, 0);
+  const chat = await sseDone(await ext('POST', 'chat', { question: 'What modes?', pages: [page(61)] }, assistKey));
+  assert.equal(chat.done['runId'], undefined);
+  const denied: Array<[string, string, unknown]> = [
+    ['POST', 'traces', { runId: 'a'.repeat(16) }], ['POST', `traces/${'b'.repeat(32)}/feedback`, { rating: 'good' }],
+    ['GET', 'sessions', undefined], ['POST', 'sessions', { name: 'x' }], ['GET', 'history', undefined], ['DELETE', 'history', undefined],
+  ];
+  for (const [method, path, body] of denied) assert.equal((await ext(method, path, body, assistKey)).status, 403, `${method} ${path}`);
+  assert.equal((await ext('POST', 'summarize', { page: page(62), sessionId: 'c'.repeat(32) }, assistKey)).status, 403, 'no research sessions');
+  assert.equal(((await (await signed('GET', '/api/browser/admin/pages', owner)).json()) as { pages: unknown[] }).pages.length, before, 'no page saved');
+  assert.equal(((await (await signed('GET', '/api/browser/admin/traces', owner)).json()) as { traces: unknown[] }).traces.length, tracesBefore, 'no trace saved');
+});
+
+test('learn edition records a pending, redacted trace per query with rating and correction', async () => {
+  const chat = await sseDone(await ext('POST', 'chat', { question: 'What modes does the widget frobnicator support? mail me@example.org', pages: [page(70), page(71)] }));
+  const runId = chat.done['runId'] as string;
+  assert.match(runId, /^[a-f0-9]{16}$/);
+  const recorded = await ext('POST', 'traces', { runId });
+  assert.equal(recorded.status, 201);
+  const { id, status } = (await recorded.json()) as { id: string; status: string };
+  assert.equal(status, 'pending');
+  assert.equal((await ext('POST', 'traces', { runId })).status, 200, 'recording the same run twice is idempotent');
+  assert.equal((await ext('POST', 'traces', { runId }, assistKey)).status, 403);
+  assert.equal((await ext('POST', 'traces', { runId: 'f'.repeat(16) })).status, 404);
+  const feedback = await ext('POST', `traces/${id}/feedback`, { rating: 'good', correction: `Name all three modes in a list. Key ${FAKE_SECRET}` });
+  assert.equal(feedback.status, 200);
+  assert.equal((await ext('POST', `traces/${id}/feedback`, { rating: 'great' })).status, 400);
+  const traces = ((await (await signed('GET', '/api/browser/admin/traces?status=pending', owner)).json()) as { traces: TraceOut[] }).traces;
+  const trace = traces.find((t) => t.id === id)!;
+  assert.equal(trace.episode.source, 'browser');
+  assert.equal(trace.episode.rating, 'good');
+  assert.equal(trace.episode.response, 'Hello from fake [1].');
+  assert.deepEqual(trace.episode.sources.map((s) => s.order), [1, 2], 'pages in reading order');
+  assert.equal(trace.episode.sources[0]!.url, 'https://docs.example.org/widgets/70', 'no query or fragment');
+  assert.deepEqual(trace.episode.sources[0]!.extraction, ['text']);
+  assert.ok(trace.episode.sources[0]!.chars > 0);
+  const wire = JSON.stringify(trace);
+  assert.equal(wire.includes('me@example.org'), false, 'query is redacted');
+  assert.equal(wire.includes(FAKE_SECRET), false, 'correction is redacted');
+  assert.equal(wire.includes('frobnicator 70 supports'), false, 'page bodies are not stored in a trace');
+});
+
+test('only approved traces become recipes; assist answers show the recipes they used', async () => {
+  const recipesBefore = ((await (await signed('GET', '/api/browser/admin/recipes', owner)).json()) as { recipes: unknown[] }).recipes;
+  assert.equal(recipesBefore.length, 0, 'pending traces are not recipes');
+  const [trace] = ((await (await signed('GET', '/api/browser/admin/traces?status=pending', owner)).json()) as { traces: TraceOut[] }).traces;
+  // A browser key can never approve.
+  assert.equal((await fetch(`${base}/api/browser/admin/traces/approve`, { method: 'POST', headers: { 'x-jarvis-browser-key': browserKey, 'content-type': 'application/json' }, body: JSON.stringify({ id: trace!.id }) })).status, 401);
+  assert.equal((await signed('POST', '/api/browser/admin/traces/approve', owner, { id: trace!.id })).status, 200);
+  assert.equal((await signed('POST', '/api/browser/admin/traces/reject', owner, { id: trace!.id })).status, 409, 'already decided');
+  assert.equal((await ext('POST', `traces/${trace!.id}/feedback`, { rating: 'bad' })).status, 400, 'feedback only while pending');
+  const recipes = ((await (await signed('GET', '/api/browser/admin/recipes', owner)).json()) as { recipes: Array<{ label: string; keywords: string[]; answerShape: { fromCorrection: boolean } }> }).recipes;
+  assert.equal(recipes.length, 1);
+  assert.ok(recipes[0]!.keywords.includes('frobnicator'));
+  assert.equal(recipes[0]!.answerShape.fromCorrection, true);
+  captured.length = 0;
+  const chat = await sseDone(await ext('POST', 'chat', { question: 'Which modes does the frobnicator have?', pages: [page(80)] }, assistKey));
+  assert.ok((chat.meta['used'] as string[]).includes(recipes[0]!.label), 'assist lists the approved recipe it used');
+  assert.ok(JSON.stringify(captured).includes('Approved recipes'));
+  // A rejected trace keeps no query, answer, quotes or correction and never becomes a recipe.
+  const again = await sseDone(await ext('POST', 'chat', { question: 'How do quokkas burrow?', pages: [page(81)] }));
+  const { id } = (await (await ext('POST', 'traces', { runId: again.done['runId'] })).json()) as { id: string };
+  assert.equal((await signed('POST', '/api/browser/admin/traces/reject', owner, { id })).status, 200);
+  const rejected = ((await (await signed('GET', '/api/browser/admin/traces?status=rejected', owner)).json()) as { traces: TraceOut[] }).traces.find((t) => t.id === id)!;
+  assert.equal(rejected.episode.query, '');
+  assert.equal(rejected.episode.response, '');
+  assert.equal(((await (await signed('GET', '/api/browser/admin/recipes', owner)).json()) as { recipes: unknown[] }).recipes.length, 1);
+  assert.equal((await signed('GET', '/api/browser/admin/traces?status=bogus', owner)).status, 400);
+});
+
+test('legacy browser keys without an edition load as read-only assist keys', () => {
+  const path = join(dir, 'legacy-keys.json');
+  const store = new BrowserKeyStore(path);
+  store.create('legacy-key', 5, 'learn');
+  const raw = JSON.parse(readFileSync(path, 'utf8')) as { keys: Array<Record<string, unknown>> };
+  delete raw.keys[0]!['edition'];
+  writeFileSync(path, JSON.stringify(raw));
+  assert.equal(new BrowserKeyStore(path).list()[0]!.edition, 'assist');
+  assert.throws(() => store.create('other-key', 5, 'teacher' as never), /edition/);
 });

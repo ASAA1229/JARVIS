@@ -1,4 +1,7 @@
-import { test, describe, beforeEach, afterEach } from 'node:test';
+import { test, describe, beforeEach, afterEach, after } from 'node:test';
+import { mkdtempSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { acquireDesktopLock } from './helpers/desktopLock.js';
 import { desktopSkip } from './helpers/desktopSession.js';
 import assert from 'node:assert';
@@ -8,7 +11,9 @@ import { CryptoUtil } from '../src/crypto/crypto.js';
 import { TaskState, Permission, VerificationOutcome } from '../src/core/types.js';
 import { rmSync, existsSync } from 'node:fs';
 
-const TEST_AUDIT_LOG = `./data/test_audit_${process.pid}.log`;
+const TMP_DIR = mkdtempSync(join(tmpdir(), 'jarvis-core-'));
+after(() => { rmSync(TMP_DIR, { recursive: true, force: true }); });
+const TEST_AUDIT_LOG = join(TMP_DIR, `test_audit_${process.pid}.log`);
 
 describe('JARVIS Core Security & Lifecycle Verification', { concurrency: false }, () => {
   let jarvis: JarvisCoreService;

@@ -11,12 +11,16 @@ import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from '
 import { dirname } from 'node:path';
 
 export const BROWSER_SCOPE = 'browser:use' as const;
+/** learn: may write research traces; assist: read-only (never records pages, traces or ratings). */
+export type BrowserEdition = 'learn' | 'assist';
+export const EDITIONS: readonly BrowserEdition[] = ['learn', 'assist'];
 
 export interface BrowserKeyRecord {
   id: string;
   name: string;
   keyHash: string;
   scope: typeof BROWSER_SCOPE;
+  edition: BrowserEdition;
   createdAt: string;
   revokedAt?: string;
   requestsPerMinute: number;
@@ -42,11 +46,12 @@ export class BrowserKeyStore {
     const parsed = JSON.parse(readFileSync(this.path, 'utf8')) as { schemaVersion?: number; keys?: BrowserKeyRecord[] };
     if (parsed.schemaVersion !== 1 || !Array.isArray(parsed.keys)) throw new Error('Browser key store has an unsupported schema.');
     for (const key of parsed.keys) {
-      if (!key || !/^[a-f0-9]{12}$/.test(key.id) || !NAME_PATTERN.test(key.name) || !/^[a-f0-9]{64}$/.test(key.keyHash) || key.scope !== BROWSER_SCOPE) {
+      if (!key || !/^[a-f0-9]{12}$/.test(key.id) || !NAME_PATTERN.test(key.name) || !/^[a-f0-9]{64}$/.test(key.keyHash) || key.scope !== BROWSER_SCOPE || (key.edition !== undefined && !EDITIONS.includes(key.edition))) {
         throw new Error('Browser key store contains an invalid record.');
       }
     }
-    this.keys = parsed.keys;
+    // Keys created before editions existed are read-only (assist).
+    this.keys = parsed.keys.map((key) => ({ ...key, edition: key.edition ?? 'assist' }));
   }
 
   private persist(): void {
@@ -58,9 +63,10 @@ export class BrowserKeyStore {
 
   list(): PublicBrowserKey[] { this.load(); return this.keys.map(toPublic); }
 
-  create(name: string, requestsPerMinute = 60): { key: PublicBrowserKey; browserKey: string } {
+  create(name: string, requestsPerMinute = 60, edition: BrowserEdition = 'assist'): { key: PublicBrowserKey; browserKey: string } {
     this.load();
     if (!NAME_PATTERN.test(name)) throw new Error('Key name must be 2-48 lowercase letters, digits or hyphens.');
+    if (!EDITIONS.includes(edition)) throw new Error('edition must be learn or assist.');
     if (!Number.isSafeInteger(requestsPerMinute) || requestsPerMinute < 1 || requestsPerMinute > 600) throw new Error('requestsPerMinute must be 1-600.');
     if (this.keys.some((key) => key.name === name && !key.revokedAt)) throw new Error(`An active browser key named "${name}" already exists.`);
     if (this.keys.length >= MAX_KEYS) throw new Error('Browser key limit reached; revoke unused keys.');
@@ -68,7 +74,7 @@ export class BrowserKeyStore {
     while (this.keys.some((key) => key.id === id)) id = randomBytes(6).toString('hex');
     const browserKey = `jbk_${id}_${randomBytes(32).toString('base64url')}`;
     const record: BrowserKeyRecord = {
-      id, name, keyHash: hashKey(browserKey), scope: BROWSER_SCOPE, createdAt: new Date().toISOString(),
+      id, name, keyHash: hashKey(browserKey), scope: BROWSER_SCOPE, edition, createdAt: new Date().toISOString(),
       requestsPerMinute, usage: { accepted: 0, rejected: 0 },
     };
     this.keys.push(record);

@@ -3,6 +3,9 @@
  * - only loopback http JARVIS URLs are used (JarvisPolicy.normalizeServerUrl); redirects are refused
  * - every payload is redacted (JarvisRedact) before it leaves the browser
  * - the browser key is sent only in the x-jarvis-browser-key header, never in a URL or a page
+ * - the edition (JarvisEdition, a build-time constant) gates writes: the assist edition may only ping and
+ *   ask; every trace/session/history/rating request is refused here before anything leaves the browser,
+ *   and its asks always carry save:false and no session (the server enforces the same rule with 403)
  */
 (function (root) {
   'use strict';
@@ -12,6 +15,18 @@
     e.name = 'JarvisApiError';
     e.status = status || 0;
     return e;
+  }
+
+  var EXT = '/api/browser/ext/';
+  var ASK_ACTIONS = ['chat', 'summarize', 'explain', 'extract', 'analyze-form'];
+
+  function edition() { return root.JarvisEdition || { id: 'assist', recordsTraces: false }; }
+
+  /** Whether this edition may call `method path` at all. Learn may call any extension route. */
+  function allows(method, path) {
+    if (edition().recordsTraces === true) return true;
+    if (method === 'GET' && path === EXT + 'ping') return true;
+    return method === 'POST' && ASK_ACTIONS.indexOf(path.slice(EXT.length)) !== -1;
   }
 
   /**
@@ -25,7 +40,12 @@
       var origin = root.JarvisPolicy.normalizeServerUrl(config && config.serverUrl);
       if (!origin) throw ApiError('Only a loopback JARVIS URL such as http://127.0.0.1:3000 is allowed.');
       if (!config.key) throw ApiError('No browser key is set. Create one with "npm run browser-key" and paste it in settings.');
-      if (path.indexOf('/api/browser/ext/') !== 0) throw ApiError('Unsupported API path.');
+      if (path.indexOf(EXT) !== 0) throw ApiError('Unsupported API path.');
+      if (!allows(method, path)) throw ApiError('This is the read-only JARVIS (Browser) edition: it never records traces, pages, sessions or ratings.', 403);
+      if (body !== undefined && edition().recordsTraces !== true) {
+        body = Object.assign({}, body, { save: false });
+        delete body.sessionId;
+      }
       var init = {
         method: method, redirect: 'error', credentials: 'omit', cache: 'no-store',
         headers: { 'x-jarvis-browser-key': config.key }
@@ -83,8 +103,8 @@
       }
     }
 
-    return { request: request, stream: stream };
+    return { request: request, stream: stream, edition: edition, allows: allows };
   }
 
-  root.JarvisApi = { create: create };
+  root.JarvisApi = { create: create, allows: allows, edition: edition };
 })(typeof self !== 'undefined' ? self : globalThis);

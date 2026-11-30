@@ -292,6 +292,26 @@ export class EpisodeStore {
     return structuredClone(found);
   }
 
+  /**
+   * Undo an approval or rejection (bulk-approval rollback). Approved -> pending drops the indexed-document
+   * link (the caller removes the document). Rejected -> pending needs the original episode from the caller's
+   * snapshot, because rejection discards the body.
+   */
+  revertDecision(id: string, snapshot?: { episode?: Episode }): StoredEpisode {
+    const found = this.payload.episodes.find((e) => e.id === id);
+    if (!found) throw new EpisodeValidationError('No episode with that id.');
+    if (found.status === 'pending') throw new EpisodeValidationError('Episode is still pending.');
+    if (found.status === 'rejected') {
+      if (!snapshot?.episode) throw new EpisodeValidationError('The rejected episode body is no longer available to restore.');
+      found.episode = structuredClone(snapshot.episode);
+    }
+    found.status = 'pending';
+    delete found.decidedAt;
+    delete found.documentId;
+    this.persist();
+    return structuredClone(found);
+  }
+
   /** Removes every episode (and returns indexed document ids so the caller can drop them). */
   deleteAll(): { removed: number; documentIds: string[] } {
     const documentIds = this.payload.episodes.flatMap((e) => (e.documentId ? [e.documentId] : []));
