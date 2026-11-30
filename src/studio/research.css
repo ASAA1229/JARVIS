@@ -1,0 +1,39 @@
+/* Research and Knowledge views. Uses the Studio theme variables so light and dark both work. */
+.rk-wrap { max-width: 1100px; margin: 0 auto; padding: 16px; display: flex; flex-direction: column; gap: 14px; }
+.rk-wrap h2 { margin: 0; }
+.rk-card { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: 14px 16px; }
+.rk-card h3 { margin: 0 0 8px; font-size: 16px; }
+.rk-card h4 { margin: 12px 0 4px; font-size: 14px; }
+.rk-form { display: flex; flex-direction: column; gap: 10px; }
+.rk-field { display: flex; flex-direction: column; gap: 4px; font-size: 13px; color: var(--muted); }
+.rk-field textarea, .rk-field input, .rk-form textarea, .rk-form input[type="text"] { font: inherit; color: var(--ink); background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 8px 10px; width: 100%; box-sizing: border-box; }
+.rk-check { display: flex; gap: 8px; align-items: flex-start; font-size: 13px; }
+.rk-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 4px; }
+.rk-table-wrap { overflow-x: auto; }
+.rk-table { border-collapse: collapse; width: 100%; font-size: 13px; }
+.rk-table th, .rk-table td { text-align: left; vertical-align: top; padding: 6px 8px; border-bottom: 1px solid var(--line); }
+.rk-mini { border-collapse: collapse; font-size: 12px; width: 100%; }
+.rk-mini th, .rk-mini td { text-align: left; padding: 2px 6px; border-bottom: 1px solid var(--line); }
+.rk-score { font: inherit; background: var(--panel-2); border: 1px solid var(--line); color: var(--ink); border-radius: 8px; padding: 2px 8px; cursor: pointer; }
+.rk-breakdown { margin-top: 6px; max-width: 520px; }
+.rk-badge { display: inline-block; font-size: 11px; padding: 1px 7px; border-radius: 999px; border: 1px solid var(--line); background: var(--panel-2); margin-right: 4px; }
+.rk-badge.ok { color: var(--ok); border-color: var(--ok); }
+.rk-badge.bad { color: var(--danger); border-color: var(--danger); }
+.rk-badge.warn { color: var(--accent); border-color: var(--accent); }
+.rk-badge.muted { color: var(--muted); }
+.rk-sentence { margin: 6px 0; }
+.rk-cite { color: var(--accent); text-decoration: none; margin-right: 4px; font-weight: 600; }
+.rk-list { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 6px; }
+.rk-link { font: inherit; background: none; border: 0; padding: 0; color: var(--accent); cursor: pointer; text-align: left; text-decoration: underline; }
+.rk-conflicts { padding-left: 18px; }
+.rk-proposal { border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; background: var(--panel-2); }
+.rk-props { display: grid; grid-template-columns: max-content 1fr; gap: 2px 12px; margin: 6px 0; font-size: 13px; }
+.rk-props dt { color: var(--muted); }
+.rk-props dd { margin: 0; overflow-wrap: anywhere; }
+.rk-graph { width: 100%; max-width: 640px; height: auto; background: var(--panel-2); border-radius: 10px; border: 1px solid var(--line); }
+.rk-edge { stroke: var(--muted); stroke-width: 1; opacity: .7; }
+.rk-node { cursor: pointer; }
+.rk-node circle { stroke: var(--panel); stroke-width: 2; }
+.rk-node text { fill: var(--ink); font-size: 10px; }
+.rk-node:focus-visible circle { stroke: var(--focus); stroke-width: 3; }
+@media (max-width: 640px) { .rk-wrap { padding: 10px; } }

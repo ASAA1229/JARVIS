@@ -41,13 +41,19 @@ import { handleApprovalRoute, APPROVALS_PREFIX } from './approvalRoutes.js';
 import { handleMemoryLayerRoute, MEMORY_LAYERS_PREFIX } from './memoryLayerRoutes.js';
 import { EpisodeStore } from '../learning/episodeStore.js';
 import { IngestKeyStore } from '../learning/ingestKeys.js';
+import { IdeKeyStore } from '../ide/ideKeys.js';
+import { IdeRoutes, defaultIdeProvider, isIdePath, type IdeRouteContext } from './ideRoutes.js';
 import { BrowserKeyStore } from '../browser/browserKeys.js';
 import { BrowserStore, BROWSING_COLLECTION } from '../browser/browserStore.js';
 import { BrowserRoutes, BROWSER_PREFIX } from './browserRoutes.js';
 import { handleWorkspaceRoute, isWorkspaceRoute } from './workspaceRoutes.js';
 import { handleModelRoute, isModelRoute } from './modelRoutes.js';
+import { handleLanguageRoute, isLanguageRoute } from './languageRoutes.js';
 import { isStudioApiPath, isStudioStaticPath, serveStudioStatic, StudioRoutes, type StudioDeps } from './studioRoutes.js';
 import { StudioStore } from '../studio/studioStore.js';
+import { createResearchKnowledge, type ResearchKnowledge } from './researchKnowledgeWiring.js';
+import { isResearchApiPath } from './researchRoutes.js';
+import { isKnowledgeApiPath } from './knowledgeRoutes.js';
 import { DuplicateMemoryError } from '../memory/memoryManager.js';
 import { AgentRequestLimiter } from '../conversation/agentRequestLimiter.js';
 import { resourceManager, type ProfileMode } from '../resources/resourceManager.js';
@@ -97,6 +103,9 @@ export class JarvisServer {
     return this.approvalRuntime;
   }
   private readonly ingestKeys: IngestKeyStore;
+  private readonly ideKeys: IdeKeyStore;
+  private ide?: IdeRoutes;
+  private ideProviderFactory?: IdeRouteContext['providerFactory'];
   /** JARVIS browser extension API (/api/browser/*): browser keys, pending pages, sessions. */
   private readonly browser: BrowserRoutes;
   /** Present only when JARVIS_KNOWLEDGE_SOURCES_ENFORCED=1: retrieval is limited to owner-approved collections. */
@@ -104,6 +113,10 @@ export class JarvisServer {
   private readonly documentParser = new DocumentParser();
   /** JARVIS Studio (/studio): owner-only chat, API keys and learning. */
   private studio?: StudioRoutes;
+  /** Research and Knowledge views (/api/research, /api/knowledge) and the chat graph snippet. */
+  private researchKnowledge?: ResearchKnowledge;
+  /** Base path of the encrypted state files (the language layer keeps its terms next to them). */
+  private languageStatePath?: string;
   // Advisory-agent budget follows the active resource profile (US-061).
   private readonly agentRequestLimiter = new AgentRequestLimiter(() => resourceManager.limits().agentRequestsPer5Min);
 
@@ -116,6 +129,7 @@ export class JarvisServer {
     const agentConfig = getAgentModelConfigStatus();
     console.info('[JARVIS] Advisory AI configuration:', agentConfig);
     this.ownerControlToken = readOwnerTokenConfig().ownerControlToken;
+    this.languageStatePath = statePath;
     this.conversationSessions = this.ownerControlToken
       ? new ConversationSessionStore(ConversationSessionStore.resolvePath(statePath), this.ownerControlToken)
       : new ConversationSessionStore();
@@ -132,6 +146,7 @@ export class JarvisServer {
       );
     }
     this.ingestKeys = new IngestKeyStore(process.env.JARVIS_INGEST_KEYS_PATH || (statePath ? statePath + '.ingest-keys.json' : './data/ingest-keys.json'));
+    this.ideKeys = new IdeKeyStore(process.env.JARVIS_IDE_KEYS_PATH || (statePath ? statePath + '.ide-keys.json' : './data/ide-keys.json'));
     if (this.ownerControlToken) this.episodeStore = new EpisodeStore(process.env.JARVIS_EPISODES_PATH || (statePath ? statePath + '.episodes' : './data/learning-episodes.enc'), this.ownerControlToken);
     this.browser = new BrowserRoutes({
       store: this.ownerControlToken ? new BrowserStore(process.env.JARVIS_BROWSER_STORE_PATH || (statePath ? statePath + '.browser' : './data/browser.enc'), this.ownerControlToken) : undefined,
@@ -170,14 +185,35 @@ export class JarvisServer {
         removeDocuments: (deviceId, ids) => { for (const id of ids) this.documentRag?.delete(deviceId, id); },
       });
     }
+    const studioStore = this.ownerControlToken ? new StudioStore(statePath ? statePath + '.studio' : './data/studio.enc', this.ownerControlToken) : undefined;
+    this.researchKnowledge = createResearchKnowledge({
+      jarvis: this.jarvis, ...(this.ownerControlToken ? { ownerControlToken: this.ownerControlToken } : {}), ...(statePath ? { statePath } : {}),
+      ...(this.documentRag ? { documentRag: this.documentRag } : {}), ...(this.knowledgeSources ? { knowledgeSources: this.knowledgeSources } : {}),
+      ...(this.episodeStore ? { episodeStore: this.episodeStore } : {}), ...(studioStore ? { studioStore } : {}),
+      readJsonBody: (request, maxBytes) => this.readJsonBody(request, maxBytes),
+      authorize: (request, sessionId, path, body) => this.authorizeSignedRequest(request, sessionId, path, body),
+      json: (response, status, data) => this.jsonResponse(response, status, data),
+    });
     this.studio = new StudioRoutes({
       jarvis: this.jarvis,
-      ...(this.ownerControlToken ? { store: new StudioStore(statePath ? statePath + '.studio' : './data/studio.enc', this.ownerControlToken) } : {}),
+      ...(studioStore ? { store: studioStore } : {}),
+      graphContext: (question) => this.researchKnowledge?.graphContext(question) ?? [],
       readJsonBody: (request, maxBytes) => this.readJsonBody(request, maxBytes),
       authorize: (request, sessionId, path, body) => this.authorizeSignedRequest(request, sessionId, path, body),
       json: (response, status, data) => this.jsonResponse(response, status, data),
       searchDocuments: async (deviceId, query, limit) => (this.documentRag ? await this.documentRag.search(deviceId, query, limit) : []),
       searchEpisodes: (query, limit) => this.episodeStore?.search(query, limit) ?? [],
+    });
+    this.ide = new IdeRoutes({
+      keys: this.ideKeys,
+      episodes: this.episodeStore,
+      audit: this.jarvis.audit,
+      readJsonBody: (request, maxBytes) => this.readJsonBody(request, maxBytes),
+      authorize: (request, sessionId, path, body) => this.authorizeSignedRequest(request, sessionId, path, body),
+      json: (response, status, data) => this.jsonResponse(response, status, data),
+      referenceContext: (deviceId, text) => this.studio?.referenceContext(deviceId, text) ?? Promise.resolve([]),
+      persona: () => this.studio?.personaText() ?? '',
+      providerFactory: (request) => (this.ideProviderFactory ? this.ideProviderFactory(request) : defaultIdeProvider(request)),
     });
     // Laptop-hub device sync (US-060/027); needs the owner token for encrypted sync state.
     if (this.ownerControlToken && this.personalMemory) {
@@ -345,6 +381,11 @@ export class JarvisServer {
     this.browser.setProviderFactory(factory ? () => factory() : undefined);
   }
 
+  /** Test seam: replace the IDE chat provider (the default is the router's local-first choice). */
+  public setIdeProviderFactory(factory: IdeRouteContext['providerFactory']): void {
+    this.ideProviderFactory = factory;
+  }
+
   public getService(): JarvisCoreService {
     return this.jarvis;
   }
@@ -371,6 +412,8 @@ export class JarvisServer {
     const url = new URL(req.url || '/', `http://${req.headers.host || '127.0.0.1'}`);
 
     try {
+      // JARVIS for VS Code: IDE-key chat/search/standards plus owner-session key management (E3:D4.20).
+      if (isIdePath(url.pathname) && this.ide) return await this.ide.handle(req, res, url);
       // Learning episodes from the VS Code extension: ingest-key POST plus owner-session management.
       if (url.pathname.startsWith(LEARNING_PREFIX)) {
         return handleLearningRoute(req, res, url, {
@@ -422,6 +465,8 @@ export class JarvisServer {
       // JARVIS Studio shell and API (owner-only; the API needs a signed DEVICE_MANAGE session).
       if (req.method === 'GET' && isStudioStaticPath(url.pathname)) return serveStudioStatic(url, res);
       if (isStudioApiPath(url.pathname) && this.studio) return await this.studio.handle(req, res, url);
+      if (isResearchApiPath(url.pathname) && this.researchKnowledge?.research) return await this.researchKnowledge.research.handle(req, res, url);
+      if (isKnowledgeApiPath(url.pathname) && this.researchKnowledge?.knowledge) return await this.researchKnowledge.knowledge.handle(req, res, url);
 
       // 1. Static UI routes (Companion & HUD)
       if (req.method === 'GET' && (url.pathname === '/' || url.pathname === '/index.html' || url.pathname === '/hud')) {
@@ -854,6 +899,19 @@ export class JarvisServer {
       if (isModelRoute(url.pathname)) {
         return handleModelRoute(req, res, url, {
           jarvis: this.jarvis,
+          readJsonBody: (request, maxBytes) => this.readJsonBody(request, maxBytes),
+          authorize: (request, sessionId, path, body) => this.authorizeSignedRequest(request, sessionId, path, body),
+          json: (response, status, data) => this.jsonResponse(response, status, data),
+        });
+      }
+
+      // Language layer (auto-correct, terminology, JSON <-> English): owner session only.
+      if (isLanguageRoute(url.pathname)) {
+        return handleLanguageRoute(req, res, url, {
+          jarvis: this.jarvis,
+          ownerControlToken: this.ownerControlToken,
+          statePath: this.languageStatePath,
+          episodes: () => this.episodeStore?.list('approved') ?? [],
           readJsonBody: (request, maxBytes) => this.readJsonBody(request, maxBytes),
           authorize: (request, sessionId, path, body) => this.authorizeSignedRequest(request, sessionId, path, body),
           json: (response, status, data) => this.jsonResponse(response, status, data),

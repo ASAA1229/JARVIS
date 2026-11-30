@@ -34,9 +34,12 @@
       <nav class="nav" aria-label="Sections">
         <button type="button" class="nav-item" data-view="chat" aria-current="page">Chat</button>
         <button type="button" class="nav-item" data-view="code">Code</button>
+        <button type="button" class="nav-item" data-view="research">Research</button>
+        <button type="button" class="nav-item" data-view="knowledge">Knowledge</button>
         <button type="button" class="nav-item" data-view="keys">API keys</button>
         <button type="button" class="nav-item" data-view="learning">Learning</button>
         <button type="button" class="nav-item" data-view="models">Models</button>
+        <button type="button" class="nav-item" data-view="tools">Tools</button>
       </nav>
       <div class="search-wrap">
         <label for="chat-search" class="sr-only">Search conversations</label>
@@ -87,10 +90,15 @@
       <!-- Mount point owned by the Code view (src/studio/code/code.js). -->
       <section id="code-view" class="view" aria-label="Code" hidden></section>
 
+      <!-- Mount points owned by src/studio/research.js. -->
+      <section id="research-view" class="view scroll" aria-label="Research" hidden></section>
+      <section id="knowledge-view" class="view scroll" aria-label="Knowledge" hidden></section>
+
       <section id="keys-view" class="view scroll" aria-label="API keys" hidden></section>
       <section id="learning-view" class="view scroll" aria-label="Learning" hidden></section>
       <!-- Mount point owned by the Models view (src/studio/models.js). -->
       <section id="models-view" class="view scroll" aria-label="Models" hidden></section>
+      <section id="tools-view" class="view scroll" aria-label="Tools" hidden></section>
     </main>
   </div>
 

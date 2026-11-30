@@ -38,6 +38,8 @@ export interface StudioDeps {
   readJsonBody(req: IncomingMessage, maxBytes?: number): Promise<unknown>;
   authorize(req: IncomingMessage, sessionId: string, path: string, body: unknown): { valid: boolean; device?: DeviceRecord; error?: string };
   json(res: ServerResponse, status: number, data: unknown): void;
+  /** Bounded knowledge-graph snippet for the question (labelled graph:...). */
+  graphContext?(question: string): Array<{ label: string; content: string }>;
   searchDocuments?(deviceId: string, query: string, limit: number): Promise<Array<{ content: string; source: { sourceName: string; chunk: number } }>>;
   /** Keyword search over owner-APPROVED development episodes (VS Code / JARVIS Learn). Pending or rejected ones never appear. */
   searchEpisodes?(query: string, limit: number): Array<{ id: string; score: number; text: string }>;
@@ -282,6 +284,15 @@ export class StudioRoutes {
     return json(res, 404, { error: 'Unknown Studio route' });
   }
 
+  /** Shared with the IDE chat (E3:D4.20): the same approved memory and document context and persona. */
+  async referenceContext(deviceId: string, text: string): Promise<Array<{ label: string; content: string }>> {
+    return this.buildContext(deviceId, text);
+  }
+
+  personaText(): string {
+    return this.deps.store?.persona() || DEFAULT_PERSONA;
+  }
+
   private baseModel(store: StudioStore): string {
     return store.baseModel() || providerRouter.localProvider()?.model || '';
   }
@@ -323,6 +334,7 @@ export class StudioRoutes {
           items.push({ label: `document:${match.source.sourceName}#chunk-${match.source.chunk}`, content: match.content.slice(0, 1200) });
         }
       }
+      for (const item of this.deps.graphContext?.(text) ?? []) items.push({ label: item.label, content: item.content.slice(0, 900) });
     } catch {
       // Context is best effort; a retrieval failure must not block the chat.
     }
