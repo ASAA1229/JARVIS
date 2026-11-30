@@ -1,9 +1,8 @@
 /**
  * CI provider boundary (Jenkins build-to-manifest handoff, JARVIS-GAP-023).
  *
- * No live Jenkins integration exists. The provider factory ALWAYS returns the disabled,
- * fail-closed provider: environment variables that look like Jenkins configuration
- * (JENKINS_URL, tokens) never enable it. Build identity is accepted only when it is complete
+ * Jenkins is disabled by default and fail-closed: only JARVIS_JENKINS_ENABLED=true plus complete
+ * explicit configuration enables it; Jenkins-looking variables alone never do. Build identity is accepted only when it is complete
  * and explicit; release coordinates (customer/product/version/release) are never inferred
  * from branch names or artifact paths, as the operations guide requires.
  */
@@ -70,11 +69,72 @@ export class MockCiProvider implements CiProvider {
 }
 
 /**
- * The real Jenkins provider can never be enabled from environment variables: Jenkins-looking
- * configuration is ignored. Only the explicit, local-only JARVIS_CI_PROVIDER=mock selects the mock.
+ * Real Jenkins REST provider (JARVIS-GAP-023). NOT_YET_AVAILABLE for live use: it needs an approved
+ * controller URL, user and API token. It is only constructed when JARVIS_JENKINS_ENABLED=true AND
+ * JENKINS_URL, JENKINS_USER, JENKINS_API_TOKEN and JENKINS_JOB are all present; the HTTP client is
+ * injectable so tests never touch the network. The token is never included in errors.
  */
-export function createCiProvider(env: Record<string, string | undefined> = process.env): CiProvider {
+export interface JenkinsConfig { baseUrl: string; user: string; apiToken: string; job: string; repository: string }
+export type JenkinsFetch = (url: string, init?: { method?: string; headers?: Record<string, string>; signal?: AbortSignal }) => Promise<{ ok: boolean; status: number; headers: { get(name: string): string | null }; json(): Promise<unknown> }>;
+
+const JOB = /^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$/;
+
+export class JenkinsCiProvider implements CiProvider {
+  readonly kind = 'jenkins' as const;
+  readonly enabled = true as const;
+  private readonly base: URL;
+  private readonly auth: string;
+  constructor(private readonly config: JenkinsConfig, private readonly fetchImpl: JenkinsFetch = fetch as unknown as JenkinsFetch, private readonly pollAttempts = 30, private readonly pollDelayMs = 1000) {
+    this.base = new URL(config.baseUrl);
+    const loopback = ['localhost', '127.0.0.1', '[::1]'].includes(this.base.hostname);
+    if (this.base.protocol !== 'https:' && !(this.base.protocol === 'http:' && loopback)) throw new Error('Jenkins URL must use HTTPS (HTTP only for loopback).');
+    if (this.base.username || this.base.password || this.base.search || this.base.hash) throw new Error('Jenkins URL must not contain credentials, query or fragment.');
+    if (!JOB.test(config.job)) throw new Error('Jenkins job name is invalid.');
+    if (!config.user || !config.apiToken) throw new Error('Jenkins user and API token are required.');
+    this.auth = 'Basic ' + Buffer.from(config.user + ':' + config.apiToken).toString('base64');
+  }
+
+  private url(path: string): string {
+    return new URL(path, this.base.toString().replace(/\/?$/, '/')).toString();
+  }
+
+  private async call(path: string, method = 'GET') {
+    const response = await this.fetchImpl(this.url(path), { method, headers: { Authorization: this.auth }, signal: AbortSignal.timeout(15000) });
+    if (!response.ok) throw new Error('Jenkins request failed with HTTP ' + response.status + '.');
+    return response;
+  }
+
+  async triggerBuild(parameters: Record<string, string>): Promise<{ buildNumber: string }> {
+    const query = new URLSearchParams(parameters).toString();
+    const queued = await this.call('job/' + this.config.job + '/buildWithParameters?' + query, 'POST');
+    const location = queued.headers.get('location');
+    const match = location ? /\/queue\/item\/(\d+)\/?$/.exec(new URL(location, this.base).pathname) : null;
+    if (!match) throw new Error('Jenkins did not return a queue item.');
+    for (let i = 0; i < this.pollAttempts; i += 1) {
+      const item = await (await this.call('queue/item/' + match[1] + '/api/json')).json() as { executable?: { number?: number }; cancelled?: boolean };
+      if (item.cancelled) throw new Error('Jenkins build was cancelled in the queue.');
+      if (item.executable?.number) return { buildNumber: String(item.executable.number) };
+      if (this.pollDelayMs > 0) await new Promise((r) => setTimeout(r, this.pollDelayMs));
+    }
+    throw new Error('Jenkins build did not start in time.');
+  }
+
+  async getBuildIdentity(buildNumber: string): Promise<CiBuildIdentity> {
+    if (!/^[1-9]\d{0,9}$/.test(buildNumber)) throw new Error('Build identity requires a positive numeric build number.');
+    const build = await (await this.call('job/' + this.config.job + '/' + buildNumber + '/api/json')).json() as { url?: string; building?: boolean; result?: string; actions?: Array<{ lastBuiltRevision?: { SHA1?: string } }> };
+    if (build.building || build.result !== 'SUCCESS') throw new Error('Jenkins build ' + buildNumber + ' is not a finished successful build.');
+    const gitCommit = build.actions?.find((a) => a.lastBuiltRevision?.SHA1)?.lastBuiltRevision?.SHA1;
+    return validateBuildIdentity({ gitCommit, buildNumber, runUrl: build.url, repository: this.config.repository });
+  }
+}
+
+/** Provider selection: disabled unless explicitly and completely configured (flag + all settings). */
+export function createCiProvider(env: Record<string, string | undefined> = process.env, fetchImpl?: JenkinsFetch): CiProvider {
   if (env['JARVIS_CI_PROVIDER'] === 'mock') return new MockCiProvider();
+  const { JENKINS_URL: url, JENKINS_USER: user, JENKINS_API_TOKEN: apiToken, JENKINS_JOB: job } = env;
+  if (env['JARVIS_JENKINS_ENABLED'] === 'true' && url && user && apiToken && job) {
+    try { return new JenkinsCiProvider({ baseUrl: url, user, apiToken, job, repository: env['JARVIS_JENKINS_REPOSITORY'] ?? '' }, fetchImpl); } catch { return new DisabledCiProvider(); }
+  }
   return new DisabledCiProvider();
 }
 
