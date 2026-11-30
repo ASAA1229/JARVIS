@@ -839,6 +839,7 @@ function registerView(name, mountFn) {
   registeredViews.set(name, mountFn);
   if ((name === 'code' || name === 'research' || name === 'knowledge') && state.view === name) mountRegistered(name);
   if (name === 'models' && state.view === 'models') mountRegistered('models');
+  if (name === 'tools' && state.view === 'tools') mountRegistered('tools');
 }
 
 async function mountRegistered(name) {
@@ -893,6 +894,19 @@ function loadModelsScript() {
   return undefined;
 }
 
+/** Load /studio/tools.js once (language tools); it calls JarvisStudio.registerView('tools', mountFn). */
+function loadToolsScript() {
+  if (registeredViews.has('tools')) return mountRegistered('tools');
+  const container = $('tools-view');
+  if (container.dataset.loading) return undefined;
+  container.dataset.loading = '1';
+  const script = document.createElement('script');
+  script.src = '/studio/tools.js';
+  script.onerror = () => { delete container.dataset.loading; container.replaceChildren(h('div', { class: 'notice' }, 'The Tools view could not be loaded.')); };
+  document.head.append(script);
+  return undefined;
+}
+
 function setView(name) {
   state.view = name;
   for (const view of ['chat', 'code', 'research', 'knowledge', 'keys', 'learning', 'models']) $(view + '-view').hidden = view !== name;
@@ -907,6 +921,7 @@ function setView(name) {
   else if (name === 'code') loadCodeScript();
   else if (name === 'research' || name === 'knowledge') loadResearchScript(name);
   else if (name === 'models') loadModelsScript();
+  else if (name === 'tools') loadToolsScript();
   closeSidebar();
 }
 

@@ -43,6 +43,7 @@ import { BrowserStore, BROWSING_COLLECTION } from '../browser/browserStore.js';
 import { BrowserRoutes, BROWSER_PREFIX } from './browserRoutes.js';
 import { handleWorkspaceRoute, isWorkspaceRoute } from './workspaceRoutes.js';
 import { handleModelRoute, isModelRoute } from './modelRoutes.js';
+import { handleLanguageRoute, isLanguageRoute } from './languageRoutes.js';
 import { isStudioApiPath, isStudioStaticPath, serveStudioStatic, StudioRoutes, type StudioDeps } from './studioRoutes.js';
 import { StudioStore } from '../studio/studioStore.js';
 import { createResearchKnowledge, type ResearchKnowledge } from './researchKnowledgeWiring.js';
@@ -99,6 +100,8 @@ export class JarvisServer {
   private studio?: StudioRoutes;
   /** Research and Knowledge views (/api/research, /api/knowledge) and the chat graph snippet. */
   private researchKnowledge?: ResearchKnowledge;
+  /** Base path of the encrypted state files (the language layer keeps its terms next to them). */
+  private languageStatePath?: string;
   // Advisory-agent budget follows the active resource profile (US-061).
   private readonly agentRequestLimiter = new AgentRequestLimiter(() => resourceManager.limits().agentRequestsPer5Min);
 
@@ -111,6 +114,7 @@ export class JarvisServer {
     const agentConfig = getAgentModelConfigStatus();
     console.info('[JARVIS] Advisory AI configuration:', agentConfig);
     this.ownerControlToken = readOwnerTokenConfig().ownerControlToken;
+    this.languageStatePath = statePath;
     this.conversationSessions = this.ownerControlToken
       ? new ConversationSessionStore(ConversationSessionStore.resolvePath(statePath), this.ownerControlToken)
       : new ConversationSessionStore();
@@ -832,6 +836,19 @@ export class JarvisServer {
       if (isModelRoute(url.pathname)) {
         return handleModelRoute(req, res, url, {
           jarvis: this.jarvis,
+          readJsonBody: (request, maxBytes) => this.readJsonBody(request, maxBytes),
+          authorize: (request, sessionId, path, body) => this.authorizeSignedRequest(request, sessionId, path, body),
+          json: (response, status, data) => this.jsonResponse(response, status, data),
+        });
+      }
+
+      // Language layer (auto-correct, terminology, JSON <-> English): owner session only.
+      if (isLanguageRoute(url.pathname)) {
+        return handleLanguageRoute(req, res, url, {
+          jarvis: this.jarvis,
+          ownerControlToken: this.ownerControlToken,
+          statePath: this.languageStatePath,
+          episodes: () => this.episodeStore?.list('approved') ?? [],
           readJsonBody: (request, maxBytes) => this.readJsonBody(request, maxBytes),
           authorize: (request, sessionId, path, body) => this.authorizeSignedRequest(request, sessionId, path, body),
           json: (response, status, data) => this.jsonResponse(response, status, data),
