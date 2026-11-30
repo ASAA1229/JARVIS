@@ -66,3 +66,21 @@ test('Jenkinsfile design contract: publication and signing are off by default, g
   assert.ok(!/(password|token|secret)\s*[:=]\s*['"][^'"$]{6,}['"]/i.test(file + publisher), 'no hard-coded secrets');
   for (const credential of file.match(/credentialsId: '([^']+)'/g) ?? []) assert.match(credential, /credentialsId: '(manifest-ignore-(private|public)-key|nexus-credentials)'/);
 });
+
+test('Jenkinsfile covers backend, Studio, VS Code extension, browser extension and Android, with live use and publishing off', () => {
+  const file = readFileSync(resolve(root, 'Jenkinsfile'), 'utf8');
+  assert.match(file, /NOT_YET_AVAILABLE/, 'states that live Jenkins use is not yet available');
+  for (const stage of ['Static analysis and build', 'Automated tests', 'Studio web chat tests', 'VS Code extension', 'Browser extension build', 'Android build (skipped without an Android SDK)']) {
+    assert.ok(file.includes(`stage('${stage}')`), `stage ${stage} exists`);
+  }
+  const vscode = file.slice(file.indexOf("stage('VS Code extension')"), file.indexOf("stage('Browser extension build')"));
+  assert.match(vscode, /dir\('vscode-extension'\)/);
+  assert.match(vscode, /npm test/);
+  assert.match(vscode, /npm run package/);
+  assert.match(file, /npm run build:browser-extension/);
+  const android = file.slice(file.indexOf("stage('Android build"), file.indexOf("stage('Release tooling tests"));
+  assert.match(android, /androidSdkAvailable\(\)/, 'the Android stage is skipped when no SDK is present');
+  assert.match(android, /gradle -p android-app :app:assembleDebug/);
+  assert.ok(!/nexus/i.test(vscode + android), 'new stages never publish');
+  assert.match(file, /ANDROID_HOME/);
+});
