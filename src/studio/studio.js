@@ -709,6 +709,29 @@ async function mountLearning() {
         } }),
       ]));
     }
+    // IDE keys (JARVIS for VS Code): chat, search and standards only; never the device API. Shown once.
+    const ideCard = section('JARVIS for VS Code (IDE keys)', h('p', { class: 'muted', text: 'An IDE key lets the VS Code extension chat with JARVIS and search approved knowledge. It cannot reach devices, approvals, gateway keys or this page.' }));
+    const ideOut = h('div', { role: 'status', 'aria-live': 'polite' });
+    const ideName = h('input', { type: 'text', id: 'ide-key-name', placeholder: 'vscode-laptop', 'aria-label': 'IDE key name' });
+    const ideCreate = h('button', { type: 'button', class: 'btn', text: 'Create IDE key', onclick: async () => {
+      try {
+        const done = await api('/api/ide-keys/create', { method: 'POST', body: { name: ideName.value.trim() } });
+        ideOut.replaceChildren(h('p', { text: 'Copy this key into VS Code ("JARVIS: Set IDE key"). It is shown once.' }), h('pre', {}, [h('code', { text: done.ideKey })]),
+          h('button', { type: 'button', class: 'btn small', text: 'Copy', onclick: () => navigator.clipboard?.writeText(done.ideKey).then(() => notice('Copied.', 'ok')) }));
+      } catch (error) { ideOut.replaceChildren(h('p', { class: 'muted', text: error.message })); }
+    } });
+    ideCard.append(h('label', { for: 'ide-key-name', text: 'New IDE key name (lowercase letters, digits, hyphens)' }), h('div', { class: 'row' }, [ideName, ideCreate]), ideOut);
+    const ideKeys = (await api('/api/ide-keys')).keys.filter((k) => !k.revokedAt);
+    for (const key of ideKeys) {
+      ideCard.append(h('div', { class: 'row' }, [
+        h('strong', { text: key.name }), h('span', { class: 'muted small', text: `created ${fmtDate(Date.parse(key.createdAt))} · ${key.usage.accepted} accepted${key.usage.lastUsedAt ? ' · last used ' + fmtDate(Date.parse(key.usage.lastUsedAt)) : ''}` }),
+        h('span', { class: 'topbar-spacer' }),
+        h('button', { type: 'button', class: 'btn small', text: 'Revoke', onclick: async () => {
+          if (!await confirmAction('Revoke IDE key?', `The extension using "${key.name}" stops working.`, 'Revoke')) return;
+          try { await api('/api/ide-keys/revoke', { method: 'POST', body: { id: key.id } }); mountLearning(); } catch (error) { notice(error.message, 'error'); }
+        } }),
+      ]));
+    }
   } catch (error) { failure(episodesCard, error); }
 
   // Browsing knowledge from the JARVIS browser extension (E3:D4.21)

@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128">
+  <title>JARVIS for VS Code</title>
+  <rect width="128" height="128" rx="26" fill="#0b1f2a"/>
+  <circle cx="64" cy="64" r="42" fill="none" stroke="#1fb8a8" stroke-opacity=".6" stroke-width="5"/>
+  <path d="M64 36h24M76 36v32a14 14 0 0 1-28 0" fill="none" stroke="#e8f6f4" stroke-width="9.6" stroke-linecap="round" stroke-linejoin="round" transform="translate(0 0)"/>
+  <circle cx="93.7" cy="34.3" r="7.5" fill="#f5b942"/>
+</svg>

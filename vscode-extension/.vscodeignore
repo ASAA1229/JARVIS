@@ -1,4 +1,6 @@
 **
 !out/src/**
+!media/**
+!templates/**
 !package.json
 !README.md
