@@ -2,11 +2,16 @@
  * JARVIS browser extension: side panel / sidebar UI (E3:D4.21).
  * All content is rendered with textContent only. The browser key lives only here and in
  * extension storage; it is never passed to a content script or shown in page context.
+ * Edition (build-time constant JarvisEdition): learn records a research trace per query (pending owner
+ * approval) and offers rating/correction; assist never records anything and shows the approved
+ * recipes/knowledge it used.
  */
 (function () {
   'use strict';
   var ext = globalThis.browser || globalThis.chrome;
   var Policy = self.JarvisPolicy;
+  var Edition = self.JarvisEdition || { id: 'assist', name: 'JARVIS (Browser)', recordsTraces: false };
+  var LEARN = Edition.recordsTraces === true;
   var $ = function (id) { return document.getElementById(id); };
   var KEY_SESSION = 'jarvisBrowserKey';
   var busy = false, controller = null, turns = [], currentPage = null;
@@ -66,8 +71,26 @@
   }
 
   async function testConnection() {
-    try { await api.request('GET', '/api/browser/ext/ping'); setStatus('Connected to JARVIS', true); notice(''); await loadSessions(); }
-    catch (e) { setStatus('Not connected', false); notice(e.message); }
+    try {
+      var ping = await api.request('GET', '/api/browser/ext/ping');
+      if (ping.edition && ping.edition !== Edition.id) {
+        setStatus('Wrong key edition', false);
+        notice('This browser key is for the ' + ping.edition + ' edition, but this is ' + Edition.name + '. Create a key with edition "' + Edition.id + '".');
+        return;
+      }
+      setStatus('Connected to JARVIS', true); notice('');
+      if (LEARN) await loadSessions();
+    } catch (e) { setStatus('Not connected', false); notice(e.message); }
+  }
+
+  function renderEdition() {
+    document.body.classList.add('edition-' + Edition.id);
+    document.title = Edition.name;
+    $('editionName').textContent = Edition.name;
+    $('editionBadge').textContent = LEARN ? 'Learn: records traces' : 'Assist: read-only';
+    $('editionNote').textContent = LEARN
+      ? 'Training edition: each answer is sent to JARVIS as a pending research trace (query, sources read, passages used, answer, your rating). Nothing is learned until you approve it in Studio.'
+      : 'Assistant edition: never records pages, traces or ratings. Answers use only knowledge and recipes you approved.';
   }
 
   // ---------------- chat log ----------------
@@ -87,6 +110,52 @@
     s.className = 'src';
     s.textContent = 'Sources: ' + sources.map(function (x) { return '[' + x.ref + '] ' + (x.title || x.url) + ' (' + x.url + ')'; }).join('; ');
     el.appendChild(s);
+  }
+
+  function addUsed(el, used) {
+    var s = document.createElement('span');
+    s.className = 'used';
+    s.textContent = used && used.length ? 'Approved knowledge used: ' + used.join('; ') : 'No approved recipes or knowledge matched.';
+    el.appendChild(s);
+  }
+
+  /** Learn edition only: record the run as a pending trace, then offer rating and correction. */
+  async function recordTrace(el, runId) {
+    if (!LEARN || !runId) return;
+    var box = document.createElement('div');
+    box.className = 'trace';
+    el.appendChild(box);
+    var status = document.createElement('span');
+    box.appendChild(status);
+    var trace;
+    try {
+      trace = await api.request('POST', '/api/browser/ext/traces', { runId: runId });
+      status.textContent = 'Trace recorded (' + trace.citations + ' cited passage' + (trace.citations === 1 ? '' : 's') + '); pending your approval in Studio.';
+    } catch (e) { status.textContent = 'Trace not recorded: ' + e.message; return; }
+    var row = document.createElement('div'); row.className = 'row';
+    var correction = document.createElement('textarea');
+    correction.maxLength = 8000; correction.rows = 2; correction.placeholder = 'Optional correction: what the right answer is';
+    correction.setAttribute('aria-label', 'Correction');
+    async function send(rating) {
+      var body = {};
+      if (rating) body.rating = rating;
+      if (correction.value.trim()) body.correction = correction.value.trim();
+      if (!body.rating && !body.correction) return;
+      try {
+        var r = await api.request('POST', '/api/browser/ext/traces/' + trace.id + '/feedback', body);
+        status.textContent = 'Feedback saved' + (r.rating ? ' (rated ' + r.rating + ')' : '') + (r.corrected ? ' with your correction' : '') + '; pending your approval in Studio.';
+      } catch (e) { status.textContent = 'Feedback not saved: ' + e.message; }
+    }
+    [['good', 'Good answer'], ['bad', 'Bad answer']].forEach(function (pair) {
+      var b = document.createElement('button'); b.type = 'button'; b.className = 'small'; b.textContent = pair[1];
+      b.addEventListener('click', function () { send(pair[0]); });
+      row.appendChild(b);
+    });
+    var sendCorrection = document.createElement('button'); sendCorrection.type = 'button'; sendCorrection.className = 'small'; sendCorrection.textContent = 'Send correction';
+    sendCorrection.addEventListener('click', function () { send(undefined); });
+    row.appendChild(sendCorrection);
+    box.appendChild(row);
+    box.appendChild(correction);
   }
 
   function setBusy(value) {
@@ -199,8 +268,8 @@
       var page = await readCurrent(include);
       if (!page) return;
       var cfg = await loadConfig();
-      var body = { page: pagePayload(page), save: cfg.saveVisited };
-      var sessionId = selectedSession();
+      var body = { page: pagePayload(page), save: LEARN && cfg.saveVisited };
+      var sessionId = LEARN ? selectedSession() : undefined;
       if (sessionId) body.sessionId = sessionId;
       if (question) body.question = question;
       if (action === 'explain') {
@@ -217,8 +286,10 @@
       var result = await api.request('POST', '/api/browser/ext/' + action, body);
       var el = addMessage('bot', result.result);
       addSources(el, result.sources);
+      addUsed(el, result.used);
       if (action === 'extract') attachRaw(el, body.structured);
       if (action === 'analyze-form') attachRaw(el, page.forms, 'Fields found (no values read)');
+      await recordTrace(el, result.runId);
       setStatus('Connected to JARVIS', true);
     } catch (e) {
       addMessage('err', e.message);
@@ -242,16 +313,17 @@
       var cfg = await loadConfig();
       addMessage('user', question);
       var bot = addMessage('bot', '');
-      var body = { question: question, pages: [pagePayload(page)], save: cfg.saveVisited, history: turns.slice(-8) };
-      var sessionId = selectedSession();
+      var body = { question: question, pages: [pagePayload(page)], save: LEARN && cfg.saveVisited, history: turns.slice(-8) };
+      var sessionId = LEARN ? selectedSession() : undefined;
       if (sessionId) body.sessionId = sessionId;
-      var reply = '', sources = [];
+      var reply = '', sources = [], used = [], runId = '';
       await api.stream('/api/browser/ext/chat', body, function (event, data) {
-        if (event === 'meta') sources = data.sources || [];
+        if (event === 'meta') { sources = data.sources || []; used = data.used || []; }
         else if (event === 'delta') { reply += data.text; bot.textContent = reply; bot.scrollIntoView({ block: 'end' }); }
         else if (event === 'error') { bot.classList.add('err'); bot.textContent = data.error; }
-        else if (event === 'done') addSources(bot, sources);
+        else if (event === 'done') { addSources(bot, sources); addUsed(bot, used); runId = data.runId || ''; }
       }, controller.signal);
+      if (runId) await recordTrace(bot, runId);
       if (reply) { turns.push({ role: 'user', content: question }, { role: 'assistant', content: reply }); }
       $('askInput').value = '';
     } catch (e) {
@@ -313,5 +385,6 @@
   $('blocklistReset').addEventListener('click', async function () { await ext.storage.local.remove('blocklist'); await renderSettings(); });
   ext.storage.onChanged.addListener(function (changes) { if (changes.jarvisQueued && changes.jarvisQueued.newValue) consumeQueued(); });
 
+  renderEdition();
   renderSettings().then(function () { return testConnection(); }).then(consumeQueued);
 })();

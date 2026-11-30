@@ -8,7 +8,7 @@
 </head>
 <body>
   <header class="top">
-    <div class="brand"><span class="mark" aria-hidden="true"></span><strong>JARVIS</strong><span class="sub">ASAA browsing assistant</span></div>
+    <div class="brand"><span class="mark" aria-hidden="true"></span><strong id="editionName">JARVIS</strong><span id="editionBadge" class="badge"></span></div>
     <span id="status" class="status" role="status" aria-live="polite">Not connected</span>
   </header>
 
@@ -16,7 +16,8 @@
     <div id="pageTitle" class="page-title">No page read yet</div>
     <div id="pageUrl" class="muted small"></div>
     <div id="notice" class="notice" hidden role="alert"></div>
-    <p class="muted small">JARVIS reads a page only when you press a button, use the context menu or the shortcut (Alt+Shift+S).</p>
+    <p class="muted small">JARVIS reads a page only when you press a button, use the context menu or the summarize shortcut.</p>
+    <p id="editionNote" class="muted small"></p>
   </section>
 
   <section class="actions" aria-label="Actions">
@@ -26,7 +27,7 @@
     <button type="button" data-action="analyze-form" title="Describes fields and purpose. JARVIS never fills or submits forms.">Analyze form</button>
   </section>
 
-  <section class="card" aria-label="Research session">
+  <section class="card learn-only" aria-label="Research session">
     <div class="row">
       <label for="sessionSelect" class="small">Research session</label>
       <select id="sessionSelect"><option value="">None</option></select>
@@ -69,7 +70,7 @@
       <button type="button" id="keyForget" class="danger">Forget key</button>
       <button type="button" id="testConn">Test connection</button>
     </div>
-    <label class="check small"><input id="saveVisited" type="checkbox" checked> Send pages I read to JARVIS as <em>pending</em> browsing knowledge (you approve or reject them in Studio; nothing is learned without approval)</label>
+    <label class="check small learn-only"><input id="saveVisited" type="checkbox" checked> Send pages I read to JARVIS as <em>pending</em> browsing knowledge (you approve or reject them in Studio; nothing is learned without approval)</label>
     <label for="blocklist" class="small">Never read these sites (one per line; defaults cover banking, mail and health)</label>
     <textarea id="blocklist" rows="6" spellcheck="false"></textarea>
     <div class="row">
@@ -77,13 +78,14 @@
       <button type="button" id="blocklistReset">Reset to defaults</button>
     </div>
     <p class="muted small">Private/incognito windows are disabled. Password and payment fields are never read. Text is redacted (keys, tokens, emails, phone and card numbers) before it is sent.</p>
-    <div class="row">
+    <div class="row learn-only">
       <button type="button" id="historyLoad" class="small">Show recent research</button>
       <button type="button" id="historyClear" class="small danger">Clear research history</button>
     </div>
-    <ul id="history" class="history small"></ul>
+    <ul id="history" class="history small learn-only"></ul>
   </details>
 
+  <script src="../lib/edition.js"></script>
   <script src="../lib/redact.js"></script>
   <script src="../lib/policy.js"></script>
   <script src="../lib/api.js"></script>

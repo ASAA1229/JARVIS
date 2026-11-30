@@ -13,15 +13,23 @@
  *   POST   /api/browser/ext/sessions/:id/tabs         {page}
  *   POST   /api/browser/ext/sessions/:id/tabs/remove  {url}
  *   GET|DELETE /api/browser/ext/history     (?limit, ?sessionId)
+ *   POST   /api/browser/ext/traces                    {runId, rating?, correction?}  learn edition only
+ *   POST   /api/browser/ext/traces/:id/feedback       {rating?, correction?}          learn edition only
+ * Editions: a browser key has an edition chosen at creation. `learn` may record research traces (pending);
+ * `assist` is read-only (chat/summarize/explain/extract/analyze-form with approved knowledge and recipes)
+ * and gets 403 on every other extension route; it never saves pages, traces, history or ratings.
  * Owner routes: signed DEVICE_MANAGE session (Studio Learning page).
  *   GET    /api/browser/admin/keys            POST .../keys/create {name}   POST .../keys/revoke {id}
  *   GET    /api/browser/admin/pages?status=   POST .../pages/approve|reject {id}   POST .../pages/delete-all
  *   GET    /api/browser/admin/sessions        POST .../sessions/delete {id}
+ *   GET    /api/browser/admin/traces?status=  POST .../traces/approve|reject {id}   POST .../traces/delete-all
+ *   GET    /api/browser/admin/recipes         (derived from approved traces only)
  *
  * A browser key is accepted ONLY by /api/browser/ext/*; owner session routes never accept it and it
  * never reaches any other API. Page content is passed to the local model as untrusted reference data.
  * Pages read through the extension are saved PENDING; only owner approval indexes them as knowledge.
  */
+import { randomBytes } from 'node:crypto';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { AuditLogger } from '../audit/audit.js';
 import { AIProviderError, type AIMessage } from '../ai/aiProvider.js';
@@ -29,7 +37,8 @@ import { OllamaProvider } from '../ai/ollamaProvider.js';
 import { providerRouter } from '../ai/providerRouter.js';
 import { AgentRequestLimiter } from '../conversation/agentRequestLimiter.js';
 import { Permission, type DeviceRecord } from '../core/types.js';
-import { BrowserKeyStore } from '../browser/browserKeys.js';
+import { BrowserKeyStore, EDITIONS, type BrowserEdition } from '../browser/browserKeys.js';
+import { buildTrace, matchRecipes, RunTracker, TraceValidationError, traceId, validateFeedback, type RunSource } from '../browser/traces.js';
 import {
   BrowserStore, BrowserValidationError, BROWSING_COLLECTION, pageToText, sanitizePage, sanitizeUrl, type HistoryKind, type PageInput, type StoredPage,
 } from '../browser/browserStore.js';
@@ -46,6 +55,7 @@ const MAX_QUESTION = 2000;
 const MAX_SELECTION = 6000;
 const MAX_HISTORY_TURNS = 10;
 const LLM_LIMIT_PER_5_MIN = 40;
+const ASSIST_PATHS = new Set(['chat', 'summarize', 'explain', 'extract', 'analyze-form']);
 const EXTENSION_ORIGIN = /^(?:chrome-extension|moz-extension|extension):\/\/[a-z0-9-]{1,64}$/i;
 const LOOPBACK_ADDRESSES = new Set(['127.0.0.1', '::1', '::ffff:127.0.0.1']);
 
@@ -101,6 +111,7 @@ export class BrowserRoutes {
   private readonly limiter = new AgentRequestLimiter(LLM_LIMIT_PER_5_MIN);
   private readonly active = new Map<string, AbortController>();
   private lastAuthFailureAudit = 0;
+  private readonly runs = new RunTracker();
 
   constructor(private deps: BrowserRoutesDeps) {}
 
@@ -165,7 +176,7 @@ export class BrowserRoutes {
     }
     const store = this.deps.store;
     const path = url.pathname.slice(EXT_PREFIX.length);
-    if (method === 'GET' && path === 'ping') { keys.recordUsage(key.id, true); return json(res, 200, { ok: true, scope: key.scope, storage: Boolean(store) }); }
+    if (method === 'GET' && path === 'ping') { keys.recordUsage(key.id, true); return json(res, 200, { ok: true, scope: key.scope, edition: key.edition, storage: Boolean(store) }); }
     if (!store) return json(res, 503, { error: 'Encrypted browser storage is unavailable; configure owner control first' });
 
     const hasBody = method === 'POST' || method === 'PATCH';
@@ -176,7 +187,7 @@ export class BrowserRoutes {
       body = raw;
     }
     try {
-      const done = await this.routeExtension(req, res, method, path, body, store, key.id, url);
+      const done = await this.routeExtension(req, res, method, path, body, store, key.id, key.edition, url);
       keys.recordUsage(key.id, done !== false);
     } catch (error) {
       keys.recordUsage(key.id, false);
@@ -186,11 +197,22 @@ export class BrowserRoutes {
   }
 
   /** Returns false when the request was rejected (counts against the key's rejected usage). */
-  private async routeExtension(req: IncomingMessage, res: ServerResponse, method: string, path: string, body: Record<string, unknown>, store: BrowserStore, keyId: string, url: URL): Promise<boolean> {
+  private async routeExtension(req: IncomingMessage, res: ServerResponse, method: string, path: string, body: Record<string, unknown>, store: BrowserStore, keyId: string, edition: BrowserEdition, url: URL): Promise<boolean> {
     const { json, audit } = this.deps;
+    // Assist keys are read-only: any route that records or reads learning data is refused outright.
+    if (edition === 'assist' && !(method === 'POST' && ASSIST_PATHS.has(path))) {
+      audit.record('BROWSER_ASSIST_WRITE_DENIED', { keyId, path: path.split('/')[0] });
+      json(res, 403, { error: 'This browser key is for the read-only assist edition; it cannot record traces, pages, sessions or ratings.' });
+      return false;
+    }
 
     if (method === 'POST' && (path === 'chat' || path === 'summarize' || path === 'explain' || path === 'extract' || path === 'analyze-form')) {
-      return this.ask(req, res, path as BrowserAction, body, store, keyId);
+      return this.ask(req, res, path as BrowserAction, body, store, keyId, edition);
+    }
+
+    if (method === 'POST' && (path === 'traces' || /^traces\/[a-f0-9]{32}\/feedback$/.test(path))) {
+      if (edition !== 'learn') { json(res, 403, { error: 'Only the learn edition can record traces.' }); return false; }
+      return this.recordTrace(res, path, body, store, keyId);
     }
 
     if (path === 'sessions') {
@@ -250,13 +272,16 @@ export class BrowserRoutes {
   }
 
   /** chat (SSE) and the one-shot actions share page handling, pending save and the local provider. */
-  private async ask(req: IncomingMessage, res: ServerResponse, action: BrowserAction, body: Record<string, unknown>, store: BrowserStore, keyId: string): Promise<boolean> {
+  private async ask(req: IncomingMessage, res: ServerResponse, action: BrowserAction, body: Record<string, unknown>, store: BrowserStore, keyId: string, edition: BrowserEdition): Promise<boolean> {
     const { json, audit } = this.deps;
+    const learn = edition === 'learn';
+    if (!learn && body['sessionId'] !== undefined) { json(res, 403, { error: 'The assist edition does not use research sessions.' }); return false; }
     const question = optionalText(body['question'], MAX_QUESTION, 'question');
     const selection = optionalText(body['selection'], MAX_SELECTION, 'selection');
     const rawPages = Array.isArray(body['pages']) ? body['pages'] : body['page'] !== undefined ? [body['page']] : [];
     if (rawPages.length > MAX_PAGES_PER_REQUEST) throw new BrowserValidationError(`At most ${MAX_PAGES_PER_REQUEST} pages per request`);
     const pages = rawPages.map(sanitizePage);
+    const fromClient = pages.length;
     const sessionId = body['sessionId'];
     if (sessionId !== undefined && !BrowserStore.isId(sessionId)) throw new BrowserValidationError('sessionId is invalid');
     if (typeof sessionId === 'string') {
@@ -267,6 +292,7 @@ export class BrowserRoutes {
     }
     if (!pages.length) throw new BrowserValidationError('Provide the page (or pages) to read; page content is only read on a user action in the browser.');
     const used = clampPages(pages);
+    const extractions = used.map((_, i) => (i < fromClient ? extractionTypes(action, body) : ['text']));
 
     const extra: Array<{ label: string; content: unknown }> = [];
     if (action === 'extract' || action === 'analyze-form') {
@@ -290,25 +316,43 @@ export class BrowserRoutes {
     if (!handle) { json(res, 503, { error: 'No local AI provider is available. Start Ollama and check OLLAMA_URL / OLLAMA_MODEL.' }); return false; }
 
     // Pages read on a user action are stored PENDING (best effort). They are not knowledge until approved.
-    const saveRequested = body['save'] !== false;
+    const saveRequested = learn && body['save'] !== false; // the assist edition never saves pages
     let savedPending = 0;
     if (saveRequested) for (const page of pages) { try { if (store.savePending(page, keyId)) savedPending += 1; } catch { /* storage is best effort */ } }
 
     // Approved browsing knowledge (owner-approved pages only) supplements the answer.
+    const usedLabels: string[] = [];
     const ownerDevice = store.ownerDeviceId;
-    if (this.deps.searchKnowledge && ownerDevice && (action === 'chat' || question)) {
+    if (this.deps.searchKnowledge && ownerDevice) {
       try {
         const hits = await this.deps.searchKnowledge(ownerDevice, question ?? used[0]!.title, 3);
-        if (hits.length) extra.push({ label: 'Approved browsing knowledge', content: hits.slice(0, 3).map((h) => ({ source: h.source.sourceName, content: h.content.slice(0, 1200) })) });
+        if (hits.length) {
+          extra.push({ label: 'Approved browsing knowledge', content: hits.slice(0, 3).map((h) => ({ source: h.source.sourceName, content: h.content.slice(0, 1200) })) });
+          for (const h of hits.slice(0, 3)) {
+            const pageId = /^page-([a-f0-9]+)\.txt$/.exec(h.source.sourceName)?.[1];
+            const known = pageId ? store.getPage(pageId) : undefined;
+            usedLabels.push(`knowledge:${known?.title || known?.url || h.source.sourceName}`);
+          }
+        }
       } catch { /* optional */ }
+    }
+    // Approved recipes (from approved traces) hint at which sections help and what shape the answer takes.
+    const recipes = matchRecipes(store.recipes(), question ?? used[0]!.title, action);
+    if (recipes.length) {
+      extra.push({ label: 'Approved recipes: how similar approved queries were answered (hints about useful sections and answer shape, not facts)', content: recipes.map((r) => ({ label: r.label, usefulSources: r.usefulSources, answerShape: r.answerShape })) });
+      usedLabels.push(...recipes.map((r) => r.label));
     }
 
     const messages = buildMessages({ action, pages: used, ...(question ? { question } : {}), ...(selection ? { selection } : {}), history, extra });
-    const sources = used.map((page, index) => ({ ref: index + 1, url: page.url, title: page.title }));
+    const sources = used.map((page, index) => ({ ref: index + 1, url: page.url, title: page.title, chars: page.text.length }));
     const kind: HistoryKind = action;
     const primary = used[0]!;
+    const runId = learn ? randomBytes(8).toString('hex') : undefined;
+    const startedAt = new Date().toISOString();
     const record = (answer: string) => {
-      if (!answer.trim()) return;
+      if (!answer.trim() || !learn) return; // the assist edition never records history or traces
+      const runSources: RunSource[] = used.map((p, i) => ({ url: p.url, title: p.title, text: p.text, headings: p.headings, extraction: extractions[i] ?? ['text'], fromSession: i >= fromClient }));
+      this.runs.put({ id: runId!, keyId, startedAt, action, query: question ?? defaultQuery(action), sources: runSources, response: answer });
       store.addHistory({ kind, url: primary.url, title: primary.title, ...(typeof sessionId === 'string' ? { sessionId } : {}), ...(question ? { question } : {}), answer });
     };
     audit.record('BROWSER_REQUEST', { action, keyId, pages: used.length, savedPending, requestChars: (question ?? '').length, sessionLinked: typeof sessionId === 'string' });
@@ -318,7 +362,7 @@ export class BrowserRoutes {
         const answer = redactBrowserText(await handle.provider.chat(messages, { temperature: 0.2 }));
         handle.report?.(true);
         record(answer);
-        json(res, 200, { action, result: answer, sources, savedPending, model: handle.model });
+        json(res, 200, { action, result: answer, sources, used: usedLabels, ...(runId ? { runId } : {}), savedPending, model: handle.model });
         return true;
       } catch (error) {
         handle.report?.(false);
@@ -329,16 +373,16 @@ export class BrowserRoutes {
     }
 
     if (this.active.has(keyId)) { json(res, 409, { error: 'A reply is already streaming for this browser key' }); return false; }
-    return this.streamChat(res, handle, messages, sources, savedPending, record, keyId);
+    return this.streamChat(res, handle, messages, sources, savedPending, record, keyId, usedLabels, runId);
   }
 
-  private async streamChat(res: ServerResponse, handle: StudioProviderHandle, messages: AIMessage[], sources: unknown[], savedPending: number, record: (answer: string) => void, keyId: string): Promise<boolean> {
+  private async streamChat(res: ServerResponse, handle: StudioProviderHandle, messages: AIMessage[], sources: unknown[], savedPending: number, record: (answer: string) => void, keyId: string, usedLabels: string[], runId: string | undefined): Promise<boolean> {
     const controller = new AbortController();
     this.active.set(keyId, controller);
     res.writeHead(200, { 'Content-Type': 'text/event-stream; charset=utf-8', 'Cache-Control': 'no-store, no-transform', Connection: 'keep-alive', 'X-Accel-Buffering': 'no' });
     const sse = (event: string, data: unknown) => { if (!res.writableEnded && !res.destroyed) res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`); };
     res.on('close', () => { if (!res.writableEnded) controller.abort(); });
-    sse('meta', { model: handle.model, sources, savedPending });
+    sse('meta', { model: handle.model, sources, savedPending, used: usedLabels });
     let reply = '';
     let failed = false;
     try {
@@ -361,9 +405,34 @@ export class BrowserRoutes {
     } finally {
       this.active.delete(keyId);
     }
-    if (!failed) { record(reply); sse('done', { stopped: controller.signal.aborted }); }
+    if (!failed) { record(reply); sse('done', { stopped: controller.signal.aborted, ...(runId ? { runId } : {}) }); }
     if (!res.writableEnded) res.end();
     return !failed;
+  }
+
+  private recordTrace(res: ServerResponse, path: string, body: Record<string, unknown>, store: BrowserStore, keyId: string): boolean {
+    const { json, audit } = this.deps;
+    try {
+      if (path === 'traces') {
+        const runId = body['runId'];
+        if (typeof runId !== 'string' || !/^[a-f0-9]{16}$/.test(runId)) throw new BrowserValidationError('runId is required');
+        const run = this.runs.get(runId, keyId);
+        if (!run) { json(res, 404, { error: 'That run is no longer available; ask again to record a trace.' }); return false; }
+        const id = traceId(runId);
+        const { trace, duplicate } = store.saveTrace(id, buildTrace(run), keyId);
+        if (!duplicate) audit.record('BROWSER_TRACE_RECEIVED', { traceId: id, keyId, sources: trace.episode.sources.length, citations: trace.episode.citations.length });
+        json(res, duplicate ? 200 : 201, { id, status: trace.status, duplicate, citations: trace.episode.citations.length });
+        return true;
+      }
+      const id = path.split('/')[1]!;
+      const trace = store.setTraceFeedback(id, validateFeedback(body));
+      audit.record('BROWSER_TRACE_FEEDBACK', { traceId: id, keyId, rating: trace.episode.rating ?? null, corrected: Boolean(trace.episode.correction) });
+      json(res, 200, { id, status: trace.status, rating: trace.episode.rating ?? null, corrected: Boolean(trace.episode.correction) });
+      return true;
+    } catch (error) {
+      if (error instanceof TraceValidationError) throw new BrowserValidationError(error.message);
+      throw error;
+    }
   }
 
   // =============================== owner routes (signed session) ===============================
@@ -386,8 +455,10 @@ export class BrowserRoutes {
     if (method === 'POST' && path === 'keys/create') {
       try {
         const rpm = input['requestsPerMinute'];
-        const { key, browserKey } = keys.create(String(input['name'] ?? ''), typeof rpm === 'number' ? rpm : undefined);
-        audit.record('BROWSER_KEY_CREATED', { keyId: key.id, name: key.name }, device.id);
+        const edition = input['edition'] ?? 'assist';
+        if (typeof edition !== 'string' || !(EDITIONS as readonly string[]).includes(edition)) return json(res, 400, { error: 'edition must be learn or assist' });
+        const { key, browserKey } = keys.create(String(input['name'] ?? ''), typeof rpm === 'number' ? rpm : undefined, edition as BrowserEdition);
+        audit.record('BROWSER_KEY_CREATED', { keyId: key.id, name: key.name, edition: key.edition }, device.id);
         return json(res, 201, { key, browserKey, notice: 'The key is shown once and is not stored in plaintext.' });
       } catch (error) {
         return json(res, 400, { error: error instanceof Error ? error.message : 'Key creation failed' });
@@ -438,6 +509,29 @@ export class BrowserRoutes {
       audit.record('BROWSER_PAGES_DELETED_ALL', { removed }, device.id);
       return json(res, 200, { removed });
     }
+    if (method === 'GET' && path === 'traces') {
+      const status = url.searchParams.get('status');
+      if (status !== null && !['pending', 'approved', 'rejected'].includes(status)) return json(res, 400, { error: 'status must be pending, approved or rejected' });
+      return json(res, 200, { traces: store.listTraces((status ?? undefined) as 'pending' | 'approved' | 'rejected' | undefined) });
+    }
+    if (method === 'POST' && (path === 'traces/approve' || path === 'traces/reject')) {
+      const id = input['id'];
+      if (typeof id !== 'string') return json(res, 400, { error: 'id is required' });
+      try {
+        const approve = path.endsWith('/approve');
+        const stored = approve ? store.approveTrace(id) : store.rejectTrace(id);
+        audit.record(approve ? 'BROWSER_TRACE_APPROVED' : 'BROWSER_TRACE_REJECTED', { traceId: id }, device.id);
+        return json(res, 200, { id, status: stored.status });
+      } catch (error) {
+        return json(res, 409, { error: error instanceof Error ? error.message : 'Decision failed' });
+      }
+    }
+    if (method === 'POST' && path === 'traces/delete-all') {
+      const removed = store.deleteAllTraces();
+      audit.record('BROWSER_TRACES_DELETED_ALL', { removed }, device.id);
+      return json(res, 200, { removed });
+    }
+    if (method === 'GET' && path === 'recipes') return json(res, 200, { recipes: store.recipes() });
     if (method === 'GET' && path === 'sessions') return json(res, 200, { sessions: store.listSessions() });
     if (method === 'POST' && path === 'sessions/delete') {
       const id = input['id'];
@@ -447,6 +541,23 @@ export class BrowserRoutes {
     }
     return json(res, 404, { error: 'Unknown browser route' });
   }
+}
+
+function defaultQuery(action: BrowserAction): string {
+  return action === 'chat' ? 'Say what this page is about.' : `${action} this page`;
+}
+
+/** Extraction types used for the page the extension read: summary, text, tables, jsonld, lists, key-value, microdata or forms. */
+function extractionTypes(action: BrowserAction, body: Record<string, unknown>): string[] {
+  if (action === 'summarize') return ['summary'];
+  if (action === 'analyze-form') return ['forms'];
+  if (action === 'extract') {
+    const structured = isObject(body['structured']) ? body['structured'] : {};
+    const names: Array<[string, string]> = [['tables', 'tables'], ['jsonld', 'jsonld'], ['lists', 'lists'], ['keyValue', 'key-value'], ['microdata', 'microdata']];
+    const found = names.filter(([k]) => Array.isArray(structured[k]) && (structured[k] as unknown[]).length > 0).map(([, label]) => label);
+    return found.length ? found : ['extract'];
+  }
+  return ['text'];
 }
 
 function optionalText(value: unknown, max: number, name: string): string | undefined {
