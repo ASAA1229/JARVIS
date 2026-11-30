@@ -46,6 +46,9 @@ import { handleModelRoute, isModelRoute } from './modelRoutes.js';
 import { handleLanguageRoute, isLanguageRoute } from './languageRoutes.js';
 import { isStudioApiPath, isStudioStaticPath, serveStudioStatic, StudioRoutes, type StudioDeps } from './studioRoutes.js';
 import { StudioStore } from '../studio/studioStore.js';
+import { createResearchKnowledge, type ResearchKnowledge } from './researchKnowledgeWiring.js';
+import { isResearchApiPath } from './researchRoutes.js';
+import { isKnowledgeApiPath } from './knowledgeRoutes.js';
 import { DuplicateMemoryError } from '../memory/memoryManager.js';
 import { AgentRequestLimiter } from '../conversation/agentRequestLimiter.js';
 import { resourceManager, type ProfileMode } from '../resources/resourceManager.js';
@@ -95,6 +98,8 @@ export class JarvisServer {
   private readonly documentParser = new DocumentParser();
   /** JARVIS Studio (/studio): owner-only chat, API keys and learning. */
   private studio?: StudioRoutes;
+  /** Research and Knowledge views (/api/research, /api/knowledge) and the chat graph snippet. */
+  private researchKnowledge?: ResearchKnowledge;
   /** Base path of the encrypted state files (the language layer keeps its terms next to them). */
   private languageStatePath?: string;
   // Advisory-agent budget follows the active resource profile (US-061).
@@ -150,9 +155,19 @@ export class JarvisServer {
       }
     });
     this.personalMemory = this.jarvis.personalMemory;
+    const studioStore = this.ownerControlToken ? new StudioStore(statePath ? statePath + '.studio' : './data/studio.enc', this.ownerControlToken) : undefined;
+    this.researchKnowledge = createResearchKnowledge({
+      jarvis: this.jarvis, ...(this.ownerControlToken ? { ownerControlToken: this.ownerControlToken } : {}), ...(statePath ? { statePath } : {}),
+      ...(this.documentRag ? { documentRag: this.documentRag } : {}), ...(this.knowledgeSources ? { knowledgeSources: this.knowledgeSources } : {}),
+      ...(this.episodeStore ? { episodeStore: this.episodeStore } : {}), ...(studioStore ? { studioStore } : {}),
+      readJsonBody: (request, maxBytes) => this.readJsonBody(request, maxBytes),
+      authorize: (request, sessionId, path, body) => this.authorizeSignedRequest(request, sessionId, path, body),
+      json: (response, status, data) => this.jsonResponse(response, status, data),
+    });
     this.studio = new StudioRoutes({
       jarvis: this.jarvis,
-      ...(this.ownerControlToken ? { store: new StudioStore(statePath ? statePath + '.studio' : './data/studio.enc', this.ownerControlToken) } : {}),
+      ...(studioStore ? { store: studioStore } : {}),
+      graphContext: (question) => this.researchKnowledge?.graphContext(question) ?? [],
       readJsonBody: (request, maxBytes) => this.readJsonBody(request, maxBytes),
       authorize: (request, sessionId, path, body) => this.authorizeSignedRequest(request, sessionId, path, body),
       json: (response, status, data) => this.jsonResponse(response, status, data),
@@ -387,6 +402,8 @@ export class JarvisServer {
       // JARVIS Studio shell and API (owner-only; the API needs a signed DEVICE_MANAGE session).
       if (req.method === 'GET' && isStudioStaticPath(url.pathname)) return serveStudioStatic(url, res);
       if (isStudioApiPath(url.pathname) && this.studio) return await this.studio.handle(req, res, url);
+      if (isResearchApiPath(url.pathname) && this.researchKnowledge?.research) return await this.researchKnowledge.research.handle(req, res, url);
+      if (isKnowledgeApiPath(url.pathname) && this.researchKnowledge?.knowledge) return await this.researchKnowledge.knowledge.handle(req, res, url);
 
       // 1. Static UI routes (Companion & HUD)
       if (req.method === 'GET' && (url.pathname === '/' || url.pathname === '/index.html' || url.pathname === '/hud')) {
