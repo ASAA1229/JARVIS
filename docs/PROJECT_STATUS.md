@@ -174,3 +174,13 @@ A passing CI run on `new` is limited to the checks in that workflow. Physical Wi
 Confirmed owner constraints: preserve existing JARVIS progress; support MSI Windows 11 and two Android phones; use existing/free Android Studio and SDK tooling plus command-line builds; retain hybrid local/cloud with no continuous cloud audio upload; use the specified wake phrase and ready response; keep per-device sessions, QR/authenticator preference, safeguards and payment apps excluded.
 
 Jenkins is in use. Nexus is paid and intentionally paused, not a blocker. This update changes the requirements baseline only. It does not claim physical-device acceptance or change implementation/test/CI status. Re-verify current exact branch SHA and test evidence before changing status.
+
+## Current monitoring snapshot — 2026-12-02
+
+**Progress estimate: 65.0%** (10 epics: 4 complete × 1.00, 5 partial × 0.50, 1 externally blocked × 0.00). This is weighted epic delivery progress, not device acceptance or release readiness.
+
+**GitHub evidence:** current new head `f5e26a6a5b5e277e0768d618ce3cfed8a26010f4`. JARVIS CI succeeded on [run 46727054347](https://github.com/ASAA1229/JARVIS/actions/runs/46727054347); Organization gates failed on the same SHA in [run 46727055043](https://github.com/ASAA1229/JARVIS/actions/runs/46727055043). Organization gates also failed on dev in run 46727175562.
+
+**Current posture: NO-GO.** Physical Windows voice acceptance, two Android-device acceptance, real-world cross-platform adapter validation and owner acceptance remain outstanding. Do not treat a green JARVIS CI run as a pass for the separate organization policy gate.
+
+**Next work:** diagnose Organization gates on new/dev; verify Windows voice and both Android devices; continue cross-platform adapter and DAG recovery acceptance. Jenkins remains in use; paid Nexus is intentionally paused and is not a blocker. No code or workflow files were changed in this monitoring update.
