@@ -52,3 +52,9 @@ A green `new` CI run must not be generalized to other branches or physical devic
 The owner decisions above are settled. Android tooling selection is also settled: use existing Android Studio/SDK, install missing free components locally, and support command-line builds.
 
 Do not classify Nexus as a blocker; it is intentionally paused due to cost. Jenkins remains in use. Physical-device acceptance on the MSI and two Android phones remains a validation activity to be performed when devices are available, not a reason to pause unrelated development. Preserve all existing epic status/evidence until a fresh exact-commit verification is recorded.
+
+## Monitoring recalculation — 2026-12-02
+
+**Weighted epic progress: 65.0%** = 4 complete × 1.00 + 5 partial × 0.50 + 1 externally blocked × 0.00, divided by 10 epics. This does not mean device or owner acceptance is complete.
+
+JARVIS CI passed on new `f5e26a6a` (run 46727054347); Organization gates failed on the same SHA (run 46727055043) and on dev (46727175562). Physical Windows voice, two Android devices, cross-platform acceptance and owner sign-off remain open. Release remains **NO-GO**.
