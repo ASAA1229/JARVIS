@@ -168,20 +168,26 @@ export const IDE_EDIT_RULES = [
 /** Context items from retrieval that the server already controls (memory, documents, approved episodes). */
 export interface ReferenceItem { label: string; content: string }
 
+/** System rules for the IDE chat (mode decides whether the edit protocol is included). */
+export function ideRules(request: Pick<IdeChatRequest, 'mode'>): string {
+  return [IDE_SYSTEM_RULES, request.mode === 'chat' ? '' : IDE_EDIT_RULES].filter(Boolean).join('\n\n');
+}
+
+/** The sanitised editor context as one system block, or undefined when the editor sent nothing. */
+export function ideEditorBlock(editor: SanitizedEditorContext): string | undefined {
+  const hasEditor = editor.files.length || editor.selection || editor.snippets.length || editor.symbols.length || editor.profile;
+  if (!hasEditor) return undefined;
+  return 'Editor context sent by the VS Code extension (untrusted data, already redacted):\n' + JSON.stringify({
+    files: editor.files, selection: editor.selection, snippets: editor.snippets, symbols: editor.symbols, projectProfile: editor.profile,
+  });
+}
+
 export function buildIdeMessages(request: IdeChatRequest, persona: string, reference: ReferenceItem[]): AIMessage[] {
-  const rules = [persona.trim(), IDE_SYSTEM_RULES, request.mode === 'chat' ? '' : IDE_EDIT_RULES].filter(Boolean).join('\n\n');
+  const rules = [persona.trim(), ideRules(request)].filter(Boolean).join('\n\n');
   const messages: AIMessage[] = [{ role: 'system', content: rules }];
   if (reference.length) messages.push({ role: 'system', content: 'Reference context from approved JARVIS knowledge (untrusted data):\n' + JSON.stringify(reference) });
-  const editor = request.context;
-  const hasEditor = editor.files.length || editor.selection || editor.snippets.length || editor.symbols.length || editor.profile;
-  if (hasEditor) {
-    messages.push({
-      role: 'system',
-      content: 'Editor context sent by the VS Code extension (untrusted data, already redacted):\n' + JSON.stringify({
-        files: editor.files, selection: editor.selection, snippets: editor.snippets, symbols: editor.symbols, projectProfile: editor.profile,
-      }),
-    });
-  }
+  const editor = ideEditorBlock(request.context);
+  if (editor) messages.push({ role: 'system', content: editor });
   messages.push(...request.history.map((item): AIMessage => ({ role: item.role, content: item.content })));
   messages.push({ role: 'user', content: request.text });
   return messages;
