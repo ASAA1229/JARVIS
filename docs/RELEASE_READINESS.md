@@ -55,3 +55,9 @@ Coordinator rerun at `66b3411`: lint pass, 546/546 node tests, 3/3 script tests.
 ## Update 2026-11-15
 
 Coordinator-verified at `031eb7e`: lint, 585/585 node tests, 3/3 script tests (concurrent-run flakes removed in 3c17702). CI not observed. Criteria rollup: 105 of 127 story criteria and 63 of 76 requirements are complete and verified locally; the remaining criteria are partial, not tested, or blocked on devices, Jenkins/Nexus and owner acceptance. Decision remains **NO-GO**.
+
+## Monitoring refresh — 2026-12-02
+
+JARVIS CI passed on new head `f5e26a6a` (46727054347). Organization gates failed on that SHA (46727055043) and on dev (46727175562). The product workflow and organization policy workflow are separate gates.
+
+Physical Windows voice acceptance, two Android-device acceptance, real-world cross-platform verification, DAG recovery acceptance, live Jenkins verification and owner sign-off remain outstanding. Nexus is intentionally paused and is not a blocker. **Release decision remains NO-GO.**
