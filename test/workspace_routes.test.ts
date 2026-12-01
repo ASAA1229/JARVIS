@@ -26,6 +26,11 @@ function enroll(service: JarvisCoreService, permissions: Permission[], name: str
   return session.sessionId!;
 }
 
+// Every request opens a fresh connection and asks the server to close it. Node's fetch pools keep-alive sockets, and
+// under load (the full suite) a pooled socket can be reset by the client's own idle-expiry/reuse race (ECONNRESET,
+// 'fetch failed') just as the next request is written on it. These tests check route behaviour, not connection reuse.
+const NO_REUSE = { connection: 'close' } as const;
+
 type Json = Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
 
 async function harness(model?: HelperModel) {
@@ -59,7 +64,7 @@ async function harness(model?: HelperModel) {
   const call = async (method: string, path: string, body?: unknown, session = ownerSession): Promise<{ status: number; json: Json }> => {
     const response = await fetch(`http://127.0.0.1:${port}${path}`, {
       method,
-      headers: { 'x-session-id': session, ...(body !== undefined ? { 'content-type': 'application/json' } : {}) },
+      headers: { ...NO_REUSE, 'x-session-id': session, ...(body !== undefined ? { 'content-type': 'application/json' } : {}) },
       ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
     });
     return { status: response.status, json: (await response.json()) as Json };
@@ -79,7 +84,7 @@ async function harness(model?: HelperModel) {
 test('routes need an owner session; unapproved roots are refused; adding a root needs approval', async () => {
   const h = await harness();
   try {
-    const anon = await fetch(`http://127.0.0.1:${h.port}/api/workspace/roots`);
+    const anon = await fetch(`http://127.0.0.1:${h.port}/api/workspace/roots`, { headers: NO_REUSE });
     assert.equal(anon.status, 401);
     assert.equal((await h.call('GET', '/api/workspace/roots', undefined, h.viewerSession)).status, 403);
 
@@ -193,7 +198,7 @@ const GOOD_ANSWER = [
 
 async function readSse(port: number, session: string, body: unknown): Promise<HelperEvent[]> {
   const response = await fetch(`http://127.0.0.1:${port}/api/workspace/helper`, {
-    method: 'POST', headers: { 'x-session-id': session, 'content-type': 'application/json' }, body: JSON.stringify(body),
+    method: 'POST', headers: { ...NO_REUSE, 'x-session-id': session, 'content-type': 'application/json' }, body: JSON.stringify(body),
   });
   assert.equal(response.status, 200);
   assert.match(response.headers.get('content-type') ?? '', /text\/event-stream/);

@@ -26,7 +26,7 @@ Master Requirements Baseline v1.0 remains unchanged. Documentation only: no code
 - Apply and verify branch protection and required checks on `main`, `dev`, `new`, `fix`, and `test`.
 - Complete physical Windows 11 laptop and Android-device testing for wake word, voice commands, pairing, QR/authenticator, session isolation, privacy, offline/local operation and recovery.
 - Validate hybrid local/cloud routing and confirm no continuous cloud audio upload under the approved privacy design.
-- Verify Jenkins integration with an approved live endpoint, and test artifact publishing, retrieval, integrity, rollback and recovery; mock/fake-server tests are not live integration evidence.
+- Verify Jenkins integration with an approved live endpoint, and test artifact publishing, retrieval, integrity, rollback and recovery; mock/fake-server tests are not live integration evidence. Status: Jenkins REST provider and a free local artifact repository are implemented and covered by simulated tests (test/jenkins_provider_and_local_artifacts.test.ts); live Jenkins use is NOT_YET_AVAILABLE (needs credentials); Nexus stays paused (paid), no dependency added.
 - Complete owner acceptance, security/privacy review and release operations evidence. Current state remains NO-GO / NOT ACCEPTED.
 
 No implementation, device test, deployment, merge or promotion was performed by this documentation refresh.

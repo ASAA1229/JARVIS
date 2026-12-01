@@ -1,19 +1,23 @@
-import { test, describe, beforeEach, afterEach } from 'node:test';
+import { test, describe, beforeEach, afterEach, after } from 'node:test';
 import { freePort } from './helpers/freePort.js';
 import { acquireDesktopLock } from './helpers/desktopLock.js';
-import { desktopSkip } from './helpers/desktopSession.js';
 import assert from 'node:assert';
 import { JarvisServer } from '../src/server/server.js';
 import { JarvisCoreService } from '../src/core/service.js';
 import { LocalHeuristicPlanner } from '../src/planner/planner.js';
 import { CryptoUtil } from '../src/crypto/crypto.js';
-import { TaskState, Permission } from '../src/core/types.js';
-import { rmSync, existsSync, writeFileSync } from 'node:fs';
+import { TaskState, Permission, VerificationOutcome } from '../src/core/types.js';
+import { rmSync, existsSync, writeFileSync, mkdtempSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
+const TMP_DIR = mkdtempSync(join(tmpdir(), 'jarvis-e2e-recovery-'));
+after(() => { rmSync(TMP_DIR, { recursive: true, force: true }); });
 
 process.env.JARVIS_OWNER_CONTROL_TOKEN = 'test-owner-control-token-0123456789abcdef';
 
-const TEST_AUDIT_LOG = `./data/test_audit_e2e_recovery_${process.pid}.log`;
-const TEST_STATE_FILE = `./data/test_state_e2e_recovery_${process.pid}.json`;
+const TEST_AUDIT_LOG = `${TMP_DIR}/test_audit_e2e_recovery_${process.pid}.log`;
+const TEST_STATE_FILE = `${TMP_DIR}/test_state_e2e_recovery_${process.pid}.json`;
 // Re-allocated for every test (see beforeEach): fetch() pools keep-alive sockets per host:port, and a socket
 // pooled against a previous test's (already stopped) server on the same port is reset by the next request.
 let TEST_PORT = await freePort();
@@ -77,7 +81,14 @@ describe('JARVIS Milestone 6: Live HTTP Runtime, Recovery & Persistence Verifica
     cleanFiles();
   });
 
-  test('E2E-LIVE-01: Full HTTP Lifecycle (Status -> Challenge -> Enroll -> Auth -> Request -> Approve -> Launch -> Revoke)', { skip: desktopSkip() }, async () => {
+  test('E2E-LIVE-01: Full HTTP Lifecycle (Status -> Challenge -> Enroll -> Auth -> Request -> Approve -> Launch -> Revoke)', async () => {
+    // The launcher adapter is faked: automated tests never open a real application on the desktop.
+    const launched: string[] = [];
+    server['jarvis'].appAdapter.launchApp = async (appId: string) => {
+      launched.push(appId);
+      return { success: true, outcome: VerificationOutcome.VERIFIED_SUCCESS, data: { name: 'Notepad', windowPid: 4242, windowProcess: 'notepad.exe' }, evidence: { verified: true } };
+    };
+
     // 1. Status Check
     const statusRes = await fetch(`http://127.0.0.1:${TEST_PORT}/api/status`);
     const statusData = await statusRes.json();
@@ -163,15 +174,11 @@ describe('JARVIS Milestone 6: Live HTTP Runtime, Recovery & Persistence Verifica
       body: JSON.stringify(approveBody),
     });
     const approveData = await approveRes.json();
-    assert.strictEqual(approveData.success, approveData.state === 'COMPLETED', JSON.stringify(approveData));
-    assert.ok(['COMPLETED', 'PARTIAL'].includes(approveData.state), JSON.stringify(approveData));
-    if (approveData.state === 'PARTIAL') {
-      assert.strictEqual(approveData.outcome, 'PARTIAL_SUCCESS');
-      assert.strictEqual(approveData.verified, false);
-    } else {
-      assert.strictEqual(approveData.outcome, 'VERIFIED_SUCCESS');
-      assert.strictEqual(approveData.verified, true);
-    }
+    assert.strictEqual(launched.length, 1, 'the approved launch reaches the (fake) adapter exactly once');
+    assert.strictEqual(approveData.success, true, JSON.stringify(approveData));
+    assert.strictEqual(approveData.state, 'COMPLETED', JSON.stringify(approveData));
+    assert.strictEqual(approveData.outcome, 'VERIFIED_SUCCESS');
+    assert.strictEqual(approveData.verified, true);
 
     // 8. Revoke Device
     const revokeBody = { deviceId: companionDeviceId };
@@ -212,8 +219,8 @@ describe('JARVIS Milestone 6: Live HTTP Runtime, Recovery & Persistence Verifica
 
   test('SEC-API-CONFIG-01: Placeholder owner token disables enrollment fail-closed', async () => {
     const previousToken = process.env.JARVIS_OWNER_CONTROL_TOKEN;
-    const placeholderAuditPath = `./data/test_placeholder_owner_audit_${process.pid}.log`;
-    const placeholderStatePath = `./data/test_placeholder_owner_state_${process.pid}.json`;
+    const placeholderAuditPath = `${TMP_DIR}/test_placeholder_owner_audit_${process.pid}.log`;
+    const placeholderStatePath = `${TMP_DIR}/test_placeholder_owner_state_${process.pid}.json`;
     let placeholderServer: JarvisServer | undefined;
     try {
       process.env.JARVIS_OWNER_CONTROL_TOKEN = 'REPLACE_WITH_A_RANDOM_SECRET';

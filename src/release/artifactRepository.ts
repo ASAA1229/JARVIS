@@ -7,6 +7,8 @@
  * authorization) can be tested without credentials or network access.
  */
 import { createHash } from 'node:crypto';
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { join, resolve } from 'node:path';
 
 export interface ArtifactIdentity {
   name: string;
@@ -79,10 +81,62 @@ export class MockArtifactRepository implements ArtifactRepository {
 }
 
 /**
+ * Free, local filesystem artifact repository (artifact lifecycle without Nexus, which is paused/paid).
+ * Same trust policy as the mock: identity validation, owner approval of the exact digest, immutable
+ * coordinates, and digest verification on retrieval. Names and versions are validated so no path can
+ * escape the root directory.
+ */
+export class LocalArtifactRepository implements ArtifactRepository {
+  readonly kind = 'local';
+  constructor(private readonly root: string) {}
+
+  private paths(name: string, version: string) {
+    if (!NAME.test(name) || !SEMVER.test(version)) throw new Error('Artifact name or version is invalid.');
+    const dir = join(this.root, name, version);
+    return { dir, data: join(dir, 'artifact.bin'), meta: join(dir, 'identity.json') };
+  }
+
+  async publish(identity: ArtifactIdentity, bytes: Buffer, authorization: PublishAuthorization | undefined): Promise<{ location: string }> {
+    validateIdentity(identity, bytes);
+    if (!authorization || authorization.ownerApprovedSha256 !== identity.sha256) throw new Error('Publication requires explicit owner authorization for this exact artifact digest.');
+    const p = this.paths(identity.name, identity.version);
+    if (existsSync(p.data)) throw new Error(`${identity.name}@${identity.version} is immutable and already published.`);
+    mkdirSync(p.dir, { recursive: true });
+    writeFileSync(p.data, bytes, { flag: 'wx' });
+    writeFileSync(p.meta, JSON.stringify(identity, null, 2), { flag: 'wx' });
+    if (sha256(readFileSync(p.data)) !== identity.sha256) throw new Error('Read-back verification failed after publish.');
+    return { location: `local://${identity.name}@${identity.version}` };
+  }
+
+  async retrieve(name: string, version: string, expectedSha256: string): Promise<Buffer> {
+    const p = this.paths(name, version);
+    if (!existsSync(p.data)) throw new Error('Artifact not found.');
+    const bytes = readFileSync(p.data);
+    if (sha256(bytes) !== expectedSha256) throw new Error('Retrieved artifact failed checksum verification; it was discarded.');
+    return bytes;
+  }
+
+  list(): Array<{ name: string; version: string }> {
+    if (!existsSync(this.root)) return [];
+    const out: Array<{ name: string; version: string }> = [];
+    for (const name of readdirSync(this.root)) {
+      if (!NAME.test(name)) continue;
+      for (const version of readdirSync(join(this.root, name))) {
+        if (SEMVER.test(version) && existsSync(join(this.root, name, version, 'artifact.bin'))) out.push({ name, version });
+      }
+    }
+    return out;
+  }
+}
+
+/**
  * Repository selection (D2.17). Nexus stays disabled; only the explicit, local-only
- * JARVIS_ARTIFACT_REPOSITORY=mock selects the in-memory repository. No endpoint or credential
+ * JARVIS_ARTIFACT_REPOSITORY=mock (memory) or =local with JARVIS_ARTIFACT_DIR (free filesystem store) select a repository. No endpoint or credential
  * variable can enable a live repository.
  */
 export function createArtifactRepository(env: Record<string, string | undefined> = process.env): ArtifactRepository {
-  return env['JARVIS_ARTIFACT_REPOSITORY'] === 'mock' ? new MockArtifactRepository() : new DisabledArtifactRepository('nexus');
+  const mode = env['JARVIS_ARTIFACT_REPOSITORY'];
+  if (mode === 'mock') return new MockArtifactRepository();
+  if (mode === 'local' && env['JARVIS_ARTIFACT_DIR']) return new LocalArtifactRepository(resolve(env['JARVIS_ARTIFACT_DIR']));
+  return new DisabledArtifactRepository('nexus');
 }

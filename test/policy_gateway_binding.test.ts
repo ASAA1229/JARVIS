@@ -1,12 +1,16 @@
 import assert from 'node:assert/strict';
-import { afterEach, test } from 'node:test';
-import { rmSync, existsSync } from 'node:fs';
+import { after, afterEach, test } from 'node:test';
+import { rmSync, existsSync, mkdtempSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { AuditLogger } from '../src/audit/audit.js';
 import { DeviceRecord, DeviceStatus, Permission, RiskTier } from '../src/core/types.js';
 import { PolicyGateway } from '../src/policy/gateway.js';
 
-const auditPath = `./data/test_policy_gateway_${process.pid}.log`;
-const grantPath = `./data/test_policy_gateway_grants_${process.pid}.json`;
+const TMP_DIR = mkdtempSync(join(tmpdir(), 'jarvis-policy-gateway-'));
+after(() => { rmSync(TMP_DIR, { recursive: true, force: true }); });
+const auditPath = join(TMP_DIR, `test_policy_gateway_${process.pid}.log`);
+const grantPath = join(TMP_DIR, `test_policy_gateway_grants_${process.pid}.json`);
 
 function makeDevice(id: string): DeviceRecord {
   return {

@@ -126,6 +126,18 @@ export class DeviceSecurityService {
     return { totpWasEnabled, cancelledEnrollments };
   }
 
+  /**
+   * Second factor for the Studio owner login. Callers must already have proven the owner control token.
+   * Returns required=false when no authenticator is enabled (token alone is then the owner proof, as for
+   * owner recovery); otherwise the 6-digit code must verify and is consumed (no replay, shared lockout).
+   */
+  verifyOwnerLogin(code: string | undefined): { required: boolean; ok: boolean } {
+    if (!this.enabledSecret) return { required: false, ok: true };
+    const ok = typeof code === 'string' && this.verifyCode(this.enabledSecret, code, true);
+    this.audit.record(ok ? 'OWNER_LOGIN_TOTP_SUCCEEDED' : 'OWNER_LOGIN_TOTP_FAILED', {});
+    return { required: true, ok };
+  }
+
   verifyStepUp(device: DeviceRecord, code: string): boolean {
     this.requireManage(device);
     if (!this.enabledSecret) return false;
