@@ -1,0 +1,191 @@
+import assert from 'node:assert/strict';
+import { after, test } from 'node:test';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { randomUUID } from 'node:crypto';
+import { createConnection } from 'node:net';
+import { freePort } from './helpers/freePort.js';
+import { JarvisServer } from '../src/server/server.js';
+import { CryptoUtil } from '../src/crypto/crypto.js';
+import { Permission } from '../src/core/types.js';
+import { loadLocalEnvironmentFile } from '../src/config/runtimeConfig.js';
+import { readPersistenceConfig, safeDbError } from '../src/persistence/config.js';
+import { isMirroredStateFile, PersistenceMirror, restoreMissingStateFiles } from '../src/persistence/mirror.js';
+import { MySqlStore } from '../src/persistence/mysqlStore.js';
+import { MongoDocStore } from '../src/persistence/mongoStore.js';
+import type { StudioConversation } from '../src/studio/studioStore.js';
+import type { StoredEpisode } from '../src/learning/episodeStore.js';
+
+const TOKEN = 'persistence-test-owner-token-0123456789abcdef';
+const dirs: string[] = [];
+const tmp = (prefix: string) => { const d = mkdtempSync(join(tmpdir(), prefix)); dirs.push(d); return d; };
+after(() => { for (const d of dirs) rmSync(d, { recursive: true, force: true }); });
+
+test('persistence config: validates names, keeps credentials out of error text', () => {
+  assert.deepEqual(readPersistenceConfig({}), { mongoDb: 'jarvis', syncIntervalMs: 15000 });
+  const cfg = readPersistenceConfig({ JARVIS_MYSQL_URL: 'mysql://u:pw@127.0.0.1:3306/jarvis', MONGODB_URI: 'mongodb://localhost:27017/' });
+  assert.equal(cfg.mysqlUrl, 'mysql://u:pw@127.0.0.1:3306/jarvis');
+  assert.throws(() => readPersistenceConfig({ JARVIS_MYSQL_URL: 'postgres://u:pw@h/db' }), /mysql:\/\//);
+  assert.throws(() => readPersistenceConfig({ JARVIS_MYSQL_URL: 'mysql://u:pw@h/db;drop' }), /database/);
+  assert.throws(() => readPersistenceConfig({ JARVIS_MONGODB_DB: 'a b' }), /JARVIS_MONGODB_DB/);
+  try { readPersistenceConfig({ JARVIS_MYSQL_URL: 'not a url with secret-pw' }); assert.fail('should throw'); }
+  catch (error) { assert.ok(!String((error as Error).message).includes('secret-pw')); }
+  const withCode = Object.assign(new Error('connect ECONNREFUSED mysql://root:secret@x'), { code: 'ECONNREFUSED' });
+  assert.equal(safeDbError(withCode), 'ECONNREFUSED');
+  assert.equal(safeDbError(new Error('mysql://root:secret@x')), 'Error');
+});
+
+test('mirrored state files: only this install, never temp, sqlite or path tricks', () => {
+  assert.equal(isMirroredStateFile('devices.json', 'devices.json', 'audit.log'), true);
+  assert.equal(isMirroredStateFile('devices.json.studio', 'devices.json', 'audit.log'), true);
+  assert.equal(isMirroredStateFile('audit.log', 'devices.json', 'audit.log'), true);
+  assert.equal(isMirroredStateFile('devices.json.sqlite', 'devices.json', 'audit.log'), false);
+  assert.equal(isMirroredStateFile('devices.json.studio.tmp-abc', 'devices.json', 'audit.log'), false);
+  assert.equal(isMirroredStateFile('other.json', 'devices.json', 'audit.log'), false);
+  assert.equal(isMirroredStateFile('../devices.json.x', 'devices.json', 'audit.log'), false);
+});
+
+async function reachable(port: number): Promise<boolean> {
+  return new Promise((resolve) => {
+    const socket = createConnection({ host: '127.0.0.1', port, timeout: 800 }, () => { socket.destroy(); resolve(true); });
+    socket.on('error', () => resolve(false));
+    socket.on('timeout', () => { socket.destroy(); resolve(false); });
+  });
+}
+
+test('unreachable databases never block or lose local data (fallback to files)', async () => {
+  const dir = tmp('jarvis-persist-down-');
+  const statePath = join(dir, 'devices.json');
+  writeFileSync(statePath + '.studio', 'local-chat-bytes');
+  const dead = await freePort();
+  const config = readPersistenceConfig({ JARVIS_MYSQL_URL: `mysql://root:pw@127.0.0.1:${dead}/jarvis_test_down`, MONGODB_URI: `mongodb://127.0.0.1:${dead}/` });
+  const logs: string[] = [];
+  const restored = await restoreMissingStateFiles({ config, ownerControlToken: TOKEN, statePath, auditPath: join(dir, 'audit.log'), log: (m) => logs.push(m) });
+  assert.deepEqual(restored, []);
+  const mirror = new PersistenceMirror({ config, ownerControlToken: TOKEN, statePath, auditPath: join(dir, 'audit.log'), log: (m) => logs.push(m) });
+  const status = await mirror.syncOnce();
+  assert.equal(status.mysql, 'down');
+  assert.equal(status.mongo, 'down');
+  assert.equal(readFileSync(statePath + '.studio', 'utf8'), 'local-chat-bytes');
+  assert.ok(!logs.join('\n').includes('pw@'), 'logs must not contain credentials');
+  assert.ok(!JSON.stringify(status).includes('pw@'));
+  await mirror.stop();
+});
+
+// Integration test uses the owner's local databases (credentials come from the gitignored .env, never from code);
+// it creates and drops a throwaway jarvis_test_* database and skips when they are not configured or not running.
+try { loadLocalEnvironmentFile(); } catch { /* no usable .env */ }
+const mysqlBase = process.env.JARVIS_MYSQL_URL ? new URL(process.env.JARVIS_MYSQL_URL) : undefined;
+const mongoBase = process.env.MONGODB_URI;
+const mysqlUp = Boolean(mysqlBase) && await reachable(Number(mysqlBase!.port || 3306));
+const mongoUp = Boolean(mongoBase) && await reachable(Number(new URL(mongoBase!).port || 27017));
+
+test('MySQL + MongoDB round trip: migrate, sync, lose local files, restore, read history back', { skip: !(mysqlUp && mongoUp) && 'local MySQL/MongoDB not configured or not running' }, async () => {
+  const suffix = randomUUID().replace(/-/g, '').slice(0, 10);
+  const database = `jarvis_test_${suffix}`;
+  const config = readPersistenceConfig({ JARVIS_MYSQL_URL: (() => { const u = new URL(mysqlBase!.href); u.pathname = '/' + database; return u.href; })(), MONGODB_URI: mongoBase!, JARVIS_MONGODB_DB: database });
+  const dir = tmp('jarvis-persist-up-');
+  const statePath = join(dir, 'devices.json');
+  const auditPath = join(dir, 'audit.log');
+  const studioBytes = Buffer.from('encrypted-studio-file-bytes');
+  writeFileSync(statePath, '{"devices":[]}');
+  writeFileSync(statePath + '.studio', studioBytes);
+  writeFileSync(auditPath, '{"index":0}\n');
+  const conversation: StudioConversation = {
+    id: randomUUID(), title: 'Secret plan', createdAt: 1, updatedAt: 2, useForTraining: false,
+    messages: [{ id: randomUUID(), role: 'user', content: 'pasted multi\nline code', createdAt: 1 }],
+  };
+  const episode = { id: 'ep-1', receivedAt: new Date(1000).toISOString(), status: 'approved', keyId: 'k1', episode: { id: 'ep-1', source: 'vscode', prompt: 'fix bug', steps: [] } } as unknown as StoredEpisode;
+  const mirror = new PersistenceMirror({
+    config, ownerControlToken: TOKEN, statePath, auditPath,
+    sources: {
+      studioConversations: () => [conversation], episodes: () => [episode],
+      repositoryExport: () => ({
+        format: 'jarvis-storage-export', version: 1, schemaVersion: 1, exportedAt: '', memoryItems: [], learningEvents: [], metrics: [], batches: [],
+        approvals: [{ id: 'a1', queue: 'learning', itemId: 'ep-1', status: 'approved', summary: 'approve ep-1', createdAt: 5 }],
+      }),
+    },
+  });
+  const mysql = new MySqlStore(config.mysqlUrl!, TOKEN);
+  const mongo = new MongoDocStore(config.mongoUri!, config.mongoDb, TOKEN);
+  try {
+    const status = await mirror.syncOnce();
+    assert.equal(status.mysql, 'up');
+    assert.equal(status.mongo, 'up');
+
+    await mysql.connect();
+    await mongo.connect();
+    assert.equal(await mysql.schemaVersion(), 1);
+    const conversations = await mysql.listConversations();
+    assert.equal(conversations[0]?.title, 'Secret plan');
+    assert.equal((await mysql.listMessages(conversation.id))[0]?.content, 'pasted multi\nline code');
+    assert.equal(await mysql.countApprovals(), 1);
+    assert.equal((await mysql.listCaptures())[0]?.prompt, 'fix bug');
+    assert.equal((await mongo.list('episodes'))[0]?.id, 'ep-1');
+
+    // A second pass with nothing changed uploads nothing new.
+    const again = await mirror.syncOnce();
+    assert.equal(again.synced.files, status.synced.files);
+
+    // Lose the local data folder files; the next start restores them from MySQL.
+    rmSync(statePath + '.studio'); rmSync(statePath); rmSync(auditPath);
+    const restored = await restoreMissingStateFiles({ config, ownerControlToken: TOKEN, statePath, auditPath });
+    assert.deepEqual(restored.sort(), ['audit.log', 'devices.json', 'devices.json.studio']);
+    assert.deepEqual(readFileSync(statePath + '.studio'), studioBytes);
+
+    // Restore never overwrites an existing local file.
+    writeFileSync(statePath + '.studio', 'newer-local');
+    assert.deepEqual(await restoreMissingStateFiles({ config, ownerControlToken: TOKEN, statePath, auditPath }), []);
+    assert.equal(readFileSync(statePath + '.studio', 'utf8'), 'newer-local');
+  } finally {
+    await mirror.stop();
+    await mysql.dropDatabaseForTests().catch(() => undefined);
+    await mongo.dropDatabaseForTests().catch(() => undefined);
+    await mysql.close().catch(() => undefined);
+    await mongo.close().catch(() => undefined);
+  }
+});
+
+test('Studio owner login: token (loopback) issues a single-use device challenge; wrong token and replay are refused', async () => {
+  const previous = process.env.JARVIS_OWNER_CONTROL_TOKEN;
+  process.env.JARVIS_OWNER_CONTROL_TOKEN = TOKEN;
+  const dir = tmp('jarvis-owner-login-');
+  const port = await freePort();
+  const server = new JarvisServer(port, join(dir, 'audit.log'), join(dir, 'devices.json'));
+  try {
+    await server.start();
+    const base = `http://127.0.0.1:${port}`;
+    const probe = await (await fetch(`${base}/api/owner/login`)).json() as { available: boolean; totpRequired: boolean };
+    assert.deepEqual(probe, { available: true, totpRequired: false });
+
+    const bad = await fetch(`${base}/api/owner/login`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ownerToken: 'x'.repeat(TOKEN.length) }) });
+    assert.equal(bad.status, 401);
+    const missing = await fetch(`${base}/api/owner/login`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({}) });
+    assert.equal(missing.status, 401);
+
+    const ok = await fetch(`${base}/api/owner/login`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ownerToken: TOKEN }) });
+    assert.equal(ok.status, 201);
+    const { challengeToken } = await ok.json() as { challengeToken: string };
+    const keys = CryptoUtil.generateEd25519KeyPair();
+    const enrolled = server.getService().identity.enrollDevice(challengeToken, 'Studio browser', keys.publicKey, 'Browser');
+    assert.equal(enrolled.success, true);
+    const device = server.getService().identity.getDevice(enrolled.deviceId!);
+    assert.ok(device?.permissions.includes(Permission.DEVICE_MANAGE));
+    // Single use: the same challenge cannot enroll a second device.
+    assert.equal(server.getService().identity.enrollDevice(challengeToken, 'Again', CryptoUtil.generateEd25519KeyPair().publicKey, 'Browser').success, false);
+    assert.equal(existsSync(join(dir, 'audit.log')), true);
+  } finally {
+    await server.stop().catch(() => undefined);
+    if (previous === undefined) delete process.env.JARVIS_OWNER_CONTROL_TOKEN; else process.env.JARVIS_OWNER_CONTROL_TOKEN = previous;
+    mkdirSync(dir, { recursive: true });
+  }
+});
+
+test('Studio page: owner sign-in form present and the composer no longer hard-truncates pasted text', () => {
+  const html = readFileSync(join(process.cwd(), 'src', 'studio', 'index.html'), 'utf8');
+  assert.match(html, /id="login-form"/);
+  assert.match(html, /id="login-token" type="password"/);
+  assert.doesNotMatch(html, /<textarea id="prompt"[^>]*maxlength/);
+  assert.match(readFileSync(join(process.cwd(), 'src', 'studio', 'studio.js'), 'utf8'), /addEventListener\('paste'/);
+});
