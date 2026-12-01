@@ -30,3 +30,18 @@ Master Requirements Baseline v1.0 remains unchanged. Documentation only: no code
 - Complete owner acceptance, security/privacy review and release operations evidence. Current state remains NO-GO / NOT ACCEPTED.
 
 No implementation, device test, deployment, merge or promotion was performed by this documentation refresh.
+
+## Monitoring refresh — 2026-12-02
+
+Current progress estimate: **65.0%**. JARVIS CI passed on new head `f5e26a6a` (46727054347), while Organization gates failed on the same SHA (46727055043) and on dev (46727175562).
+
+### Current priority order
+1. Diagnose Organization gates failures on new/dev; preserve the passing JARVIS CI evidence.
+2. Complete physical Windows voice/wake-word/microphone lifecycle acceptance.
+3. Complete enrollment, independent session, approval and revocation testing on both Android phones.
+4. Verify platform adapters on real supported platforms; mocks do not count as device acceptance.
+5. Complete DAG crash/restart/recovery acceptance and cross-tool integration validation.
+6. Verify Jenkins integration on the configured instance; Nexus remains intentionally paused and is not a blocker.
+7. Obtain owner acceptance before release; current posture remains **NO-GO**.
+
+Maintain local-first/no-paid-cloud defaults and explicit approval for sensitive actions.
