@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { createConnection } from 'node:net';
+import { spawnSync } from 'node:child_process';
 import { freePort } from './helpers/freePort.js';
 import { JarvisServer } from '../src/server/server.js';
 import { CryptoUtil } from '../src/crypto/crypto.js';
@@ -24,8 +25,15 @@ after(() => { for (const d of dirs) rmSync(d, { recursive: true, force: true });
 
 test('persistence config: validates names, keeps credentials out of error text', () => {
   assert.deepEqual(readPersistenceConfig({}), { mongoDb: 'jarvis', syncIntervalMs: 15000 });
-  const cfg = readPersistenceConfig({ JARVIS_MYSQL_URL: 'mysql://u:pw@127.0.0.1:3306/jarvis', MONGODB_URI: 'mongodb://localhost:27017/' });
+  const cfg = readPersistenceConfig({
+    JARVIS_POSTGRES_URL: 'postgresql://u:pw@127.0.0.1:5433/jarvis',
+    JARVIS_MYSQL_URL: 'mysql://u:pw@127.0.0.1:3306/jarvis',
+    MONGODB_URI: 'mongodb://localhost:27017/',
+  });
+  assert.equal(cfg.postgresUrl, 'postgresql://u:pw@127.0.0.1:5433/jarvis');
   assert.equal(cfg.mysqlUrl, 'mysql://u:pw@127.0.0.1:3306/jarvis');
+  assert.throws(() => readPersistenceConfig({ JARVIS_POSTGRES_URL: 'mysql://u:pw@h/db' }), /postgres:\/\//);
+  assert.throws(() => readPersistenceConfig({ JARVIS_POSTGRES_URL: 'postgres://u:pw@h/db;drop' }), /database/);
   assert.throws(() => readPersistenceConfig({ JARVIS_MYSQL_URL: 'postgres://u:pw@h/db' }), /mysql:\/\//);
   assert.throws(() => readPersistenceConfig({ JARVIS_MYSQL_URL: 'mysql://u:pw@h/db;drop' }), /database/);
   assert.throws(() => readPersistenceConfig({ JARVIS_MONGODB_DB: 'a b' }), /JARVIS_MONGODB_DB/);
@@ -34,6 +42,24 @@ test('persistence config: validates names, keeps credentials out of error text',
   const withCode = Object.assign(new Error('connect ECONNREFUSED mysql://root:secret@x'), { code: 'ECONNREFUSED' });
   assert.equal(safeDbError(withCode), 'ECONNREFUSED');
   assert.equal(safeDbError(new Error('mysql://root:secret@x')), 'Error');
+});
+
+test('database health probes run independently and redact failed connection details', () => {
+  const result = spawnSync(process.execPath, ['--import', 'tsx', 'scripts/db-health-check.mjs'], {
+    cwd: process.cwd(),
+    encoding: 'utf8',
+    env: {
+      ...process.env,
+      JARVIS_POSTGRES_URL: 'postgresql://health-probe:sentinel@127.0.0.1:1/jarvis',
+      JARVIS_MYSQL_URL: '',
+      MONGODB_URI: '',
+    },
+  });
+  assert.equal(result.status, 1, result.stderr);
+  assert.equal(JSON.parse(result.stdout).databases.postgres.startsWith('down:'), true);
+  assert.equal(JSON.parse(result.stdout).databases.mysql, 'not_configured');
+  assert.equal(JSON.parse(result.stdout).databases.mongodb, 'not_configured');
+  assert.doesNotMatch(result.stdout, /health-probe|sentinel|postgresql:\/\//);
 });
 
 test('mirrored state files: only this install, never temp, sqlite or path tricks', () => {
