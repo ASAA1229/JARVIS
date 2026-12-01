@@ -55,3 +55,5 @@ Map the confirmed owner decisions into existing epics; do not create duplicates 
 - CI/tooling: Jenkins in use; Nexus integration paused because it is paid.
 
 This is a requirements update only; existing development/test status requires current evidence before promotion.
+
+Current monitoring reference — 2026-12-02: project progress estimate 65.0%; JARVIS CI passed on new, Organization gates failed on new and dev. Physical Windows voice and two Android-device acceptance remain open. Epic statuses are not owner acceptance. See [EPIC_STATUS](EPIC_STATUS.md), [PROJECT_STATUS](PROJECT_STATUS.md), and the [organization monitoring report](https://github.com/ASAA1229/organization/blob/new/reports/ORGANIZATION_MONITORING_2026-12-02.md).
