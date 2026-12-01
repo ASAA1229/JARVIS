@@ -1,4 +1,8 @@
 // JARVIS CI/CD pipeline (Windows Jenkins agent). Windows PowerShell 5.1 and PowerShell 7 compatible helpers live in ci/jenkins.
+// Jenkins live use is NOT_YET_AVAILABLE: no Jenkins server is provisioned, this file is a tested definition only,
+// publication is disabled by default and no paid service or Nexus is required (see ENABLE_NEXUS_PUBLISH below).
+// It mirrors the GitHub workflow (.github/workflows/ci.yml): backend build and tests (which include the Studio web chat),
+// plus the VS Code extension, the browser extension build and the Android build (skipped when no Android SDK is present).
 // Standard stage order: checkout + source verification, agent prerequisites, install, SBOM + dependency audit,
 // static analysis + build, tests (JUnit), required browser E2E, package + integrity, archive, optional signing,
 // optional gated Nexus release. Ordinary new/dev/fix/test builds never publish; releases need main or release/*,
@@ -79,6 +83,50 @@ pipeline {
       post {
         always {
           junit testResults: 'test-results/junit-*.xml', allowEmptyResults: true
+        }
+      }
+    }
+    stage('Studio web chat tests') {
+      // The Studio chat and the shared reasoning pipeline are part of the backend suite above; this stage reports them
+      // separately so a Studio regression is visible on its own.
+      steps {
+        bat 'node --test --import tsx test/studio.test.ts test/pipeline.test.ts'
+      }
+    }
+    stage('VS Code extension') {
+      steps {
+        dir('vscode-extension') {
+          bat 'npm install --no-audit --no-fund'
+          bat 'npm test'
+          bat 'npm run package'
+        }
+      }
+      post {
+        success {
+          archiveArtifacts artifacts: 'vscode-extension/*.vsix', allowEmptyArchive: true
+        }
+      }
+    }
+    stage('Browser extension build') {
+      steps {
+        bat 'npm run build:browser-extension'
+      }
+      post {
+        success {
+          archiveArtifacts artifacts: 'browser-extension/dist/**', allowEmptyArchive: true
+        }
+      }
+    }
+    stage('Android build (skipped without an Android SDK)') {
+      when {
+        expression { return androidSdkAvailable() }
+      }
+      steps {
+        bat 'gradle -p android-app :app:assembleDebug'
+      }
+      post {
+        success {
+          archiveArtifacts artifacts: 'android-app/app/build/outputs/apk/debug/app-debug.apk', allowEmptyArchive: true
         }
       }
     }
@@ -226,4 +274,18 @@ def currentBranchName() {
 def isReleaseBranch() {
   def branch = currentBranchName()
   return branch == 'main' || branch.startsWith('release/')
+}
+
+// The Android build needs a local Android SDK and Gradle; without them the stage is skipped (not failed).
+def androidSdkAvailable() {
+  def sdk = env.ANDROID_HOME ?: env.ANDROID_SDK_ROOT ?: ''
+  if (sdk.trim().length() == 0) {
+    echo 'ANDROID_HOME / ANDROID_SDK_ROOT is not set: skipping the Android build.'
+    return false
+  }
+  def hasGradle = bat(returnStatus: true, script: '@where gradle >nul 2>&1') == 0
+  if (!hasGradle) {
+    echo 'Gradle was not found on PATH: skipping the Android build.'
+  }
+  return hasGradle
 }
