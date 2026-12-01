@@ -18,7 +18,7 @@
     "time": { "type": "string", "format": "date-time" },
     "orgId": { "type": "string", "minLength": 1, "maxLength": 128, "description": "ASAA org_id the event belongs to" },
     "project": { "enum": ["ASAA", "JARVIS", "TEMPLATES", "PORTFOLIO"] },
-    "subject": { "type": "string", "maxLength": 200, "description": "Resource the event is about, producer-scoped id, e.g. generation/<uuid>" },
+    "subject": { "type": "string", "maxLength": 200, "pattern": "^[A-Za-z0-9._:/-]{1,200}$", "description": "Resource the event is about, producer-scoped id, e.g. generation/<uuid>" },
     "correlationId": { "type": "string", "pattern": "^[A-Za-z0-9._-]{8,64}$" },
     "severity": { "enum": ["info", "warning", "critical"], "default": "info" },
     "data": {
