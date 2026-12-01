@@ -83,3 +83,7 @@ JARVIS is an evolving development project and is **not declared production-ready
 JARVIS is **NOT ACCEPTED / NO-GO**. The observed `new` CI run passed (44727781030); no current `dev`/`main` workflow runs were found. Physical Windows/Android verification and live Jenkins/artifact lifecycle evidence remain open.
 
 See [docs/PROJECT_STATUS.md](docs/PROJECT_STATUS.md) for the dated evidence, outstanding gates and next actions. Workflow results are specific to their recorded run and commit; missing runs are not passes.
+
+## Current monitoring
+
+**Progress estimate:** 65.0% (weighted epic progress; release remains NO-GO). JARVIS CI passed on new, but the separate Organization gates failed. Physical Windows voice and two Android-device acceptance remain outstanding. See [authoritative project status](docs/PROJECT_STATUS.md) and the [organization monitoring report](https://github.com/ASAA1229/organization/blob/new/reports/ORGANIZATION_MONITORING_2026-12-02.md).
