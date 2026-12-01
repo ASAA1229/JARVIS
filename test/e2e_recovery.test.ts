@@ -1,13 +1,12 @@
 import { test, describe, beforeEach, afterEach, after } from 'node:test';
 import { freePort } from './helpers/freePort.js';
 import { acquireDesktopLock } from './helpers/desktopLock.js';
-import { desktopSkip } from './helpers/desktopSession.js';
 import assert from 'node:assert';
 import { JarvisServer } from '../src/server/server.js';
 import { JarvisCoreService } from '../src/core/service.js';
 import { LocalHeuristicPlanner } from '../src/planner/planner.js';
 import { CryptoUtil } from '../src/crypto/crypto.js';
-import { TaskState, Permission } from '../src/core/types.js';
+import { TaskState, Permission, VerificationOutcome } from '../src/core/types.js';
 import { rmSync, existsSync, writeFileSync, mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -82,7 +81,14 @@ describe('JARVIS Milestone 6: Live HTTP Runtime, Recovery & Persistence Verifica
     cleanFiles();
   });
 
-  test('E2E-LIVE-01: Full HTTP Lifecycle (Status -> Challenge -> Enroll -> Auth -> Request -> Approve -> Launch -> Revoke)', { skip: desktopSkip() }, async () => {
+  test('E2E-LIVE-01: Full HTTP Lifecycle (Status -> Challenge -> Enroll -> Auth -> Request -> Approve -> Launch -> Revoke)', async () => {
+    // The launcher adapter is faked: automated tests never open a real application on the desktop.
+    const launched: string[] = [];
+    server['jarvis'].appAdapter.launchApp = async (appId: string) => {
+      launched.push(appId);
+      return { success: true, outcome: VerificationOutcome.VERIFIED_SUCCESS, data: { name: 'Notepad', windowPid: 4242, windowProcess: 'notepad.exe' }, evidence: { verified: true } };
+    };
+
     // 1. Status Check
     const statusRes = await fetch(`http://127.0.0.1:${TEST_PORT}/api/status`);
     const statusData = await statusRes.json();
@@ -168,15 +174,11 @@ describe('JARVIS Milestone 6: Live HTTP Runtime, Recovery & Persistence Verifica
       body: JSON.stringify(approveBody),
     });
     const approveData = await approveRes.json();
-    assert.strictEqual(approveData.success, approveData.state === 'COMPLETED', JSON.stringify(approveData));
-    assert.ok(['COMPLETED', 'PARTIAL'].includes(approveData.state), JSON.stringify(approveData));
-    if (approveData.state === 'PARTIAL') {
-      assert.strictEqual(approveData.outcome, 'PARTIAL_SUCCESS');
-      assert.strictEqual(approveData.verified, false);
-    } else {
-      assert.strictEqual(approveData.outcome, 'VERIFIED_SUCCESS');
-      assert.strictEqual(approveData.verified, true);
-    }
+    assert.strictEqual(launched.length, 1, 'the approved launch reaches the (fake) adapter exactly once');
+    assert.strictEqual(approveData.success, true, JSON.stringify(approveData));
+    assert.strictEqual(approveData.state, 'COMPLETED', JSON.stringify(approveData));
+    assert.strictEqual(approveData.outcome, 'VERIFIED_SUCCESS');
+    assert.strictEqual(approveData.verified, true);
 
     // 8. Revoke Device
     const revokeBody = { deviceId: companionDeviceId };
