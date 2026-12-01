@@ -22,6 +22,7 @@
     "export-episodes": "node --import tsx scripts/export-episodes.mjs",
     "test:ollama": "node scripts/test-ollama.mjs",
     "owner-recovery": "node scripts/owner-recovery.mjs",
+    "db:check": "node --env-file-if-exists=.env --import tsx scripts/db-health-check.mjs",
     "lint": "tsc --noEmit",
     "perf": "tsx scripts/perf-soak.ts",
     "eval": "tsx scripts/eval-offline.ts"
@@ -51,6 +52,7 @@
     "mongodb": "6.12.0",
     "mysql2": "3.26.0",
     "otpauth": "9.5.2",
+    "pg": "8.23.1",
     "qrcode": "1.5.4"
   }
 }
