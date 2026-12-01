@@ -193,6 +193,8 @@ export class JarvisCoreService {
     statePath?: string,
     ownerControlToken?: string
   ) {
+    // A caller that relocates the audit log but gives no state path must not fall back to the shared ./data defaults (tests leaked data/workflows.json this way).
+    if (statePath === undefined && logPath !== './data/audit.log') statePath = logPath + '.state';
     this.planner = planner;
     // Assigned first: the workflow store validates built-in steps against the planner.
     this.planner = planner;

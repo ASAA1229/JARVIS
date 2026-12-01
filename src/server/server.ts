@@ -36,11 +36,32 @@ import { PeerDiscoveryService } from '../peers/peerDiscovery.js';
 import { handlePeerRoute } from '../peers/peerRoutes.js';
 import { handleOwnerPanelRoute, OWNER_PANEL_PATHS } from './ownerPanelRoutes.js';
 import { handleLearningRoute, LEARNING_PREFIX, LEARNING_COLLECTION } from './learningIngestRoutes.js';
+import { createApprovalRuntime, type ApprovalRuntime } from '../approvals/runtime.js';
+import { handleApprovalRoute, APPROVALS_PREFIX } from './approvalRoutes.js';
+import { handleMemoryLayerRoute, MEMORY_LAYERS_PREFIX } from './memoryLayerRoutes.js';
 import { EpisodeStore } from '../learning/episodeStore.js';
 import { IngestKeyStore } from '../learning/ingestKeys.js';
+import { IdeKeyStore } from '../ide/ideKeys.js';
+import { IdeRoutes, defaultIdeProvider, isIdePath, type IdeRouteContext } from './ideRoutes.js';
+import { BrowserKeyStore } from '../browser/browserKeys.js';
+import { BrowserStore, BROWSING_COLLECTION, pageToText } from '../browser/browserStore.js';
+import { BrowserRoutes, BROWSER_PREFIX } from './browserRoutes.js';
 import { handleWorkspaceRoute, isWorkspaceRoute } from './workspaceRoutes.js';
+import { handleModelRoute, isModelRoute } from './modelRoutes.js';
+import { handleLanguageRoute, isLanguageRoute, languageServiceFor } from './languageRoutes.js';
+import { ChatPipeline } from '../pipeline/index.js';
+import type { RagService } from '../rag/index.js';
 import { isStudioApiPath, isStudioStaticPath, serveStudioStatic, StudioRoutes, type StudioDeps } from './studioRoutes.js';
 import { StudioStore } from '../studio/studioStore.js';
+import type { MirrorSources } from '../persistence/mirror.js';
+import { createRagService } from '../rag/index.js';
+import { isRagApiPath, RagRoutes } from './ragRoutes.js';
+import {
+  browserSource, episodesSource, legacyDocumentsSource, memorySource, orgRegistrySource, repositorySource, studioChatsSource, UnifiedIndexer, type IndexSource,
+} from '../rag/unifiedIndex.js';
+import { createResearchKnowledge, type ResearchKnowledge } from './researchKnowledgeWiring.js';
+import { isResearchApiPath } from './researchRoutes.js';
+import { isKnowledgeApiPath } from './knowledgeRoutes.js';
 import { DuplicateMemoryError } from '../memory/memoryManager.js';
 import { AgentRequestLimiter } from '../conversation/agentRequestLimiter.js';
 import { resourceManager, type ProfileMode } from '../resources/resourceManager.js';
@@ -77,17 +98,40 @@ export class JarvisServer {
   });
   /** Failed owner-recovery attempts (timestamps) for rate limiting. */
   private recoveryFailures: number[] = [];
+  private ownerLoginFailures: number[] = [];
   /** Failed owner-token attempts against bootstrap enrollment (separate from the recovery lockout). */
   private enrollmentTokenFailures: number[] = [];
   private readonly conversationSessions: ConversationSessionStore;
   private readonly documentRag?: DocumentRagStore;
   private readonly episodeStore?: EpisodeStore;
+  /** Structured storage, memory layers, learning loop and bulk approval (needs the owner token). */
+  private approvalRuntime?: ApprovalRuntime;
+  private studioStoreRef?: StudioStore;
+  private createApprovalRuntime?: () => ApprovalRuntime;
+  private getApprovalRuntime(): ApprovalRuntime | undefined {
+    if (!this.approvalRuntime && this.createApprovalRuntime) this.approvalRuntime = this.createApprovalRuntime();
+    return this.approvalRuntime;
+  }
   private readonly ingestKeys: IngestKeyStore;
+  private readonly ideKeys: IdeKeyStore;
+  private ide?: IdeRoutes;
+  private ideProviderFactory?: IdeRouteContext['providerFactory'];
+  /** JARVIS browser extension API (/api/browser/*): browser keys, pending pages, sessions. */
+  private readonly browser: BrowserRoutes;
   /** Present only when JARVIS_KNOWLEDGE_SOURCES_ENFORCED=1: retrieval is limited to owner-approved collections. */
   private readonly knowledgeSources?: KnowledgeSourceRegistry;
   private readonly documentParser = new DocumentParser();
   /** JARVIS Studio (/studio): owner-only chat, API keys and learning. */
   private studio?: StudioRoutes;
+  /** Advanced RAG knowledge base (/api/rag): owner-only, local-first. */
+  private rag?: RagRoutes;
+  private ragService?: RagService;
+  /** The shared reasoning pipeline (src/pipeline) used by Studio chat and the IDE chat. */
+  private chatPipeline!: ChatPipeline;
+  /** Research and Knowledge views (/api/research, /api/knowledge) and the chat graph snippet. */
+  private researchKnowledge?: ResearchKnowledge;
+  /** Base path of the encrypted state files (the language layer keeps its terms next to them). */
+  private languageStatePath?: string;
   // Advisory-agent budget follows the active resource profile (US-061).
   private readonly agentRequestLimiter = new AgentRequestLimiter(() => resourceManager.limits().agentRequestsPer5Min);
 
@@ -96,10 +140,13 @@ export class JarvisServer {
     logPath: string = './data/audit.log',
     statePath?: string
   ) {
+    // A caller that relocates the audit log but gives no state path must not fall back to the shared ./data defaults (tests leaked data/workflows.json this way).
+    if (statePath === undefined && logPath !== './data/audit.log') statePath = logPath + '.state';
     this.port = port;
     const agentConfig = getAgentModelConfigStatus();
     console.info('[JARVIS] Advisory AI configuration:', agentConfig);
     this.ownerControlToken = readOwnerTokenConfig().ownerControlToken;
+    this.languageStatePath = statePath;
     this.conversationSessions = this.ownerControlToken
       ? new ConversationSessionStore(ConversationSessionStore.resolvePath(statePath), this.ownerControlToken)
       : new ConversationSessionStore();
@@ -116,7 +163,23 @@ export class JarvisServer {
       );
     }
     this.ingestKeys = new IngestKeyStore(process.env.JARVIS_INGEST_KEYS_PATH || (statePath ? statePath + '.ingest-keys.json' : './data/ingest-keys.json'));
+    this.ideKeys = new IdeKeyStore(process.env.JARVIS_IDE_KEYS_PATH || (statePath ? statePath + '.ide-keys.json' : './data/ide-keys.json'));
     if (this.ownerControlToken) this.episodeStore = new EpisodeStore(process.env.JARVIS_EPISODES_PATH || (statePath ? statePath + '.episodes' : './data/learning-episodes.enc'), this.ownerControlToken);
+    const browserStore = this.ownerControlToken ? new BrowserStore(process.env.JARVIS_BROWSER_STORE_PATH || (statePath ? statePath + '.browser' : './data/browser.enc'), this.ownerControlToken) : undefined;
+    this.browser = new BrowserRoutes({
+      store: browserStore,
+      keys: new BrowserKeyStore(process.env.JARVIS_BROWSER_KEYS_PATH || (statePath ? statePath + '.browser-keys.json' : './data/browser-keys.json')),
+      audit: { record: (...args) => this.jarvis.audit.record(...args) },
+      readJsonBody: (request, maxBytes) => this.readJsonBody(request, maxBytes),
+      authorize: (request, sessionId, path, body) => this.authorizeSignedRequest(request, sessionId, path, body),
+      json: (response, status, data) => this.jsonResponse(response, status, data),
+      indexPage: (deviceId, stored, text) => this.documentRag?.ingest({
+        ownerDeviceId: deviceId, sourceName: `page-${stored.id}.txt`, title: (stored.title || stored.url).slice(0, 80),
+        collection: BROWSING_COLLECTION, replace: true, content: text,
+      }).documentId,
+      removeDocuments: (deviceId, ids) => { for (const id of ids) this.documentRag?.delete(deviceId, id); },
+      searchKnowledge: async (deviceId, query, limit) => (this.documentRag ? await this.documentRag.search(deviceId, query, limit, undefined, BROWSING_COLLECTION) : []),
+    });
     this.jarvis = new JarvisCoreService(new LocalHeuristicPlanner(), logPath, statePath, this.ownerControlToken);
     // Revocation isolates per-device voice state immediately (wake window, audio budget).
     this.jarvis.events.subscribe((event) => {
@@ -126,13 +189,106 @@ export class JarvisServer {
       }
     });
     this.personalMemory = this.jarvis.personalMemory;
-    this.studio = new StudioRoutes({
-      jarvis: this.jarvis,
-      ...(this.ownerControlToken ? { store: new StudioStore(statePath ? statePath + '.studio' : './data/studio.enc', this.ownerControlToken) } : {}),
+    if (this.ownerControlToken) {
+      const ownerControlToken = this.ownerControlToken;
+      // Opened lazily on the first authenticated approvals / memory-layer request, so a server that never
+      // uses structured storage never creates the database file.
+      this.createApprovalRuntime = () => createApprovalRuntime({
+        jarvis: this.jarvis, ownerControlToken, episodeStore: this.episodeStore,
+        dbPath: process.env.JARVIS_DB_PATH || (statePath ? statePath + '.sqlite' : './data/jarvis.sqlite'),
+        indexEpisode: (deviceId, stored, text) => this.documentRag?.ingest({
+          ownerDeviceId: deviceId, sourceName: `episode-${stored.id}`, title: (stored.episode.prompt ?? 'Episode').slice(0, 80),
+          collection: LEARNING_COLLECTION, replace: true, content: text,
+        }).documentId,
+        removeDocuments: (deviceId, ids) => { for (const id of ids) this.documentRag?.delete(deviceId, id); },
+      });
+    }
+    const studioStore = this.ownerControlToken ? new StudioStore(statePath ? statePath + '.studio' : './data/studio.enc', this.ownerControlToken) : undefined;
+    this.studioStoreRef = studioStore;
+    this.researchKnowledge = createResearchKnowledge({
+      jarvis: this.jarvis, ...(this.ownerControlToken ? { ownerControlToken: this.ownerControlToken } : {}), ...(statePath ? { statePath } : {}),
+      ...(this.documentRag ? { documentRag: this.documentRag } : {}), ...(this.knowledgeSources ? { knowledgeSources: this.knowledgeSources } : {}),
+      ...(this.episodeStore ? { episodeStore: this.episodeStore } : {}), ...(studioStore ? { studioStore } : {}),
       readJsonBody: (request, maxBytes) => this.readJsonBody(request, maxBytes),
       authorize: (request, sessionId, path, body) => this.authorizeSignedRequest(request, sessionId, path, body),
       json: (response, status, data) => this.jsonResponse(response, status, data),
-      searchDocuments: async (deviceId, query, limit) => (this.documentRag ? await this.documentRag.search(deviceId, query, limit) : []),
+    });
+    // One reasoning pipeline and one memory service for every chat access point (Studio and the VS Code IDE).
+    const server = this;
+    this.chatPipeline = new ChatPipeline({
+      get language() { return languageServiceFor({ ownerControlToken: server.ownerControlToken, statePath: server.languageStatePath } as Parameters<typeof languageServiceFor>[0]); },
+      get layers() { return server.getApprovalRuntime()?.layers; },
+      get learning() { return server.getApprovalRuntime()?.loop; },
+      get rag() { return server.ragService; },
+      legacyMemory: async (deviceId, query) => {
+        const jarvis = server.jarvis;
+        if (jarvis.memoryManager) {
+          const ranked = await jarvis.memoryManager.retrieveContextRanked({ deviceId, query, includeLongTerm: true, maxItems: 5, maxChars: 2500 });
+          return ranked.map((item) => ({ label: `memory:${item.label}`, content: item.content.slice(0, 500) }));
+        }
+        return (jarvis.personalMemory?.relevant(query, 5) ?? []).map((record) => ({ label: `memory:${record.category}`, content: record.content.slice(0, 500) }));
+      },
+      graph: (question) => this.researchKnowledge?.graphContext(question) ?? [],
+      documents: async (deviceId, query, limit) => (this.documentRag ? await this.documentRag.search(deviceId, query, limit) : []),
+      episodes: (query, limit) => this.episodeStore?.search(query, limit) ?? [],
+    });
+    this.studio = new StudioRoutes({
+      jarvis: this.jarvis,
+      ...(studioStore ? { store: studioStore } : {}),
+      pipeline: this.chatPipeline,
+      readJsonBody: (request, maxBytes) => this.readJsonBody(request, maxBytes),
+      authorize: (request, sessionId, path, body) => this.authorizeSignedRequest(request, sessionId, path, body),
+      json: (response, status, data) => this.jsonResponse(response, status, data),
+    });
+    if (this.ownerControlToken) {
+      try {
+        // Files sit next to the other state files (no extra directory) unless JARVIS_RAG_DIR is set.
+        const ragFiles = !process.env.JARVIS_RAG_DIR && statePath ? { storePath: statePath + '.rag.sqlite', controlPath: statePath + '.rag-control.enc' } : {};
+        const rag = createRagService({ ownerControlToken: this.ownerControlToken, dataDir: process.env.JARVIS_RAG_DIR || './data/rag', registry: this.knowledgeSources, ...ragFiles });
+        const legacyPath = statePath ? statePath + '.documents' : './data/documents.enc';
+        const sources: IndexSource[] = [];
+        if (this.episodeStore) sources.push(episodesSource(this.episodeStore));
+        if (browserStore) {
+          sources.push(browserSource({
+            listApproved: () => browserStore.listPages('approved').map((page) => ({
+              id: page.id, title: page.title, url: page.url, text: pageToText(page), capturedAt: Date.parse(page.decidedAt ?? page.receivedAt) || undefined,
+            })),
+          }));
+        }
+        const memory = this.personalMemory;
+        if (memory) sources.push(memorySource({ active: () => memory.active() }));
+        if (studioStore) sources.push(studioChatsSource(studioStore));
+        sources.push(legacyDocumentsSource({ path: legacyPath, ownerControlToken: this.ownerControlToken, registry: this.knowledgeSources }));
+        sources.push(repositorySource(() => this.jarvis.workspace.listRoots()));
+        if (process.env.JARVIS_ORG_REGISTRY_PATH) sources.push(orgRegistrySource(process.env.JARVIS_ORG_REGISTRY_PATH));
+        const indexer = new UnifiedIndexer(rag, sources);
+        const autoMinutes = Number(process.env.JARVIS_RAG_AUTO_INDEX_MINUTES ?? 0);
+        if (Number.isFinite(autoMinutes) && autoMinutes > 0) indexer.startPolling(autoMinutes * 60_000);
+        this.ragService = rag;
+        this.rag = new RagRoutes({
+          indexer,
+          service: rag, audit: this.jarvis.audit,
+          readJsonBody: (request, maxBytes) => this.readJsonBody(request, maxBytes),
+          authorize: (request, sessionId, path, body) => this.authorizeSignedRequest(request, sessionId, path, body),
+          json: (response, status, data) => this.jsonResponse(response, status, data),
+          episodes: this.episodeStore,
+          ...(studioStore ? { conversations: { get: (id: string) => studioStore.get(id) } } : {}),
+          legacy: { path: legacyPath, ownerControlToken: this.ownerControlToken, registry: this.knowledgeSources },
+        });
+      } catch (error) {
+        console.warn('[JARVIS] Knowledge base (RAG) disabled:', error instanceof Error ? error.message : 'initialisation failed');
+      }
+    }
+    this.ide = new IdeRoutes({
+      keys: this.ideKeys,
+      episodes: this.episodeStore,
+      audit: this.jarvis.audit,
+      readJsonBody: (request, maxBytes) => this.readJsonBody(request, maxBytes),
+      authorize: (request, sessionId, path, body) => this.authorizeSignedRequest(request, sessionId, path, body),
+      json: (response, status, data) => this.jsonResponse(response, status, data),
+      pipeline: this.chatPipeline,
+      persona: () => this.studio?.personaText() ?? '',
+      providerFactory: (request) => (this.ideProviderFactory ? this.ideProviderFactory(request) : defaultIdeProvider(request)),
     });
     // Laptop-hub device sync (US-060/027); needs the owner token for encrypted sync state.
     if (this.ownerControlToken && this.personalMemory) {
@@ -209,6 +365,9 @@ export class JarvisServer {
     this.jarvis.stopBackgroundServices();
     this.asaaEvents.stop();
     this.peerDiscovery?.stop();
+    void this.rag?.close();
+    this.approvalRuntime?.repo.close();
+    this.approvalRuntime = undefined;
     if (!this.server.listening) return Promise.resolve();
 
     return new Promise((resolve, reject) => {
@@ -295,6 +454,23 @@ export class JarvisServer {
   /** Test seam: replace the Studio chat provider (the default is the router's local Ollama). */
   public setStudioProviderFactory(factory: StudioDeps['providerFactory']): void {
     this.studio?.setProviderFactory(factory);
+    this.browser.setProviderFactory(factory ? () => factory() : undefined);
+  }
+
+  /** Test seam: replace the IDE chat provider (the default is the router's local-first choice). */
+  public setIdeProviderFactory(factory: IdeRouteContext['providerFactory']): void {
+    this.ideProviderFactory = factory;
+  }
+
+  /** Read-only views of the stores the database mirror copies (see src/persistence/mirror.ts). */
+  public getPersistenceSources(): MirrorSources {
+    return {
+      studioConversations: () => this.studioStoreRef?.all() ?? [],
+      episodes: () => this.episodeStore?.list() ?? [],
+      repositoryExport: () => {
+        try { return this.getApprovalRuntime()?.repo.exportAll(); } catch { return undefined; }
+      },
+    };
   }
 
   public getService(): JarvisCoreService {
@@ -323,6 +499,8 @@ export class JarvisServer {
     const url = new URL(req.url || '/', `http://${req.headers.host || '127.0.0.1'}`);
 
     try {
+      // JARVIS for VS Code: IDE-key chat/search/standards plus owner-session key management (E3:D4.20).
+      if (isIdePath(url.pathname) && this.ide) return await this.ide.handle(req, res, url);
       // Learning episodes from the VS Code extension: ingest-key POST plus owner-session management.
       if (url.pathname.startsWith(LEARNING_PREFIX)) {
         return handleLearningRoute(req, res, url, {
@@ -339,6 +517,21 @@ export class JarvisServer {
           removeDocuments: (deviceId, ids) => { for (const id of ids) this.documentRag?.delete(deviceId, id); },
         });
       }
+      // Bulk approval, memory layers, learning loop and storage (owner session required inside the handlers).
+      if (url.pathname.startsWith(APPROVALS_PREFIX) || url.pathname.startsWith(MEMORY_LAYERS_PREFIX)) {
+        const server = this;
+        const routeContext = {
+          jarvis: this.jarvis,
+          // Getter: the database opens only after the owner session is authenticated (see authenticateOwner).
+          get runtime() { return server.getApprovalRuntime(); },
+          readJsonBody: (request: IncomingMessage, maxBytes?: number) => this.readJsonBody(request, maxBytes),
+          authorize: (request: IncomingMessage, sessionId: string, path: string, body: unknown) => this.authorizeSignedRequest(request, sessionId, path, body),
+          json: (response: ServerResponse, status: number, data: unknown) => this.jsonResponse(response, status, data),
+        };
+        return url.pathname.startsWith(APPROVALS_PREFIX) ? handleApprovalRoute(req, res, url, routeContext) : handleMemoryLayerRoute(req, res, url, routeContext);
+      }
+      // Browser extension API: browser key (/ext) or owner session (/admin); loopback only.
+      if (url.pathname.startsWith(BROWSER_PREFIX)) return this.browser.handle(req, res, url);
       // Capability metadata is descriptive only; it does not grant action permissions.
       if (req.method === 'GET' && url.pathname === '/api/capabilities') {
         const requestedPlatform = url.searchParams.get('platform');
@@ -359,6 +552,9 @@ export class JarvisServer {
       // JARVIS Studio shell and API (owner-only; the API needs a signed DEVICE_MANAGE session).
       if (req.method === 'GET' && isStudioStaticPath(url.pathname)) return serveStudioStatic(url, res);
       if (isStudioApiPath(url.pathname) && this.studio) return await this.studio.handle(req, res, url);
+      if (isRagApiPath(url.pathname) && this.rag) return await this.rag.handle(req, res, url);
+      if (isResearchApiPath(url.pathname) && this.researchKnowledge?.research) return await this.researchKnowledge.research.handle(req, res, url);
+      if (isKnowledgeApiPath(url.pathname) && this.researchKnowledge?.knowledge) return await this.researchKnowledge.knowledge.handle(req, res, url);
 
       // 1. Static UI routes (Companion & HUD)
       if (req.method === 'GET' && (url.pathname === '/' || url.pathname === '/index.html' || url.pathname === '/hud')) {
@@ -569,6 +765,43 @@ export class JarvisServer {
       }
       if (req.method === 'GET' && url.pathname === SSO_LOGIN_PATH) return this.handleSsoLogin(res);
       if (req.method === 'GET' && url.pathname === SSO_CALLBACK_PATH) return this.handleSsoCallback(req, res, url);
+
+      // Studio owner login: proves the owner (control token from this machine, plus the authenticator code
+      // when one is enabled) and issues a single-use challenge so THIS browser enrolls its own device key.
+      // Existing devices stay valid; the Policy Gateway and signed-request model are untouched.
+      if (req.method === 'POST' && url.pathname === '/api/owner/login') {
+        if (!this.ownerControlToken || !this.jarvis.deviceSecurity) {
+          return this.jsonResponse(res, 503, { error: 'Owner login requires a configured owner control token', code: 'OWNER_CONTROL_NOT_CONFIGURED' });
+        }
+        const remote = req.socket.remoteAddress || '';
+        if (!['127.0.0.1', '::1', '::ffff:127.0.0.1'].includes(remote)) {
+          this.jarvis.audit.record('OWNER_LOGIN_REJECTED', { reason: 'non_loopback' });
+          return this.jsonResponse(res, 403, { error: 'Owner login is only available on the JARVIS host' });
+        }
+        const loginAt = Date.now();
+        this.ownerLoginFailures = this.ownerLoginFailures.filter((at) => loginAt - at < 15 * 60_000);
+        if (this.ownerLoginFailures.length >= 5) return this.jsonResponse(res, 429, { error: 'Too many failed sign-in attempts; wait 15 minutes' });
+        const loginBody = await this.readJsonBody(req);
+        const supplied = this.isJsonObject(loginBody) && typeof loginBody.ownerToken === 'string' ? loginBody.ownerToken : '';
+        const expectedBytes = Buffer.from(this.ownerControlToken, 'utf8');
+        const suppliedBytes = Buffer.from(supplied, 'utf8');
+        if (expectedBytes.length !== suppliedBytes.length || !timingSafeEqual(expectedBytes, suppliedBytes)) {
+          this.ownerLoginFailures.push(loginAt);
+          this.jarvis.audit.record('OWNER_LOGIN_REJECTED', { reason: 'invalid_owner_token' });
+          return this.jsonResponse(res, 401, { error: 'Owner sign-in failed' });
+        }
+        const factor = this.jarvis.deviceSecurity.verifyOwnerLogin(this.isJsonObject(loginBody) && typeof loginBody.totp === 'string' ? loginBody.totp.trim() : undefined);
+        if (!factor.ok) {
+          this.ownerLoginFailures.push(loginAt);
+          return this.jsonResponse(res, 401, { error: 'Authenticator code required or incorrect', totpRequired: true });
+        }
+        const loginChallenge = this.jarvis.identity.createEnrollmentChallenge([Permission.SYSTEM_INFO_READ, Permission.APP_LAUNCH, Permission.DEVICE_MANAGE]);
+        this.jarvis.audit.record('OWNER_LOGIN_CHALLENGE_ISSUED', { totpRequired: factor.required });
+        return this.jsonResponse(res, 201, { challengeToken: loginChallenge.challengeToken, expiresAt: loginChallenge.expiresAt, totpRequired: factor.required });
+      }
+      if (req.method === 'GET' && url.pathname === '/api/owner/login') {
+        return this.jsonResponse(res, 200, { available: Boolean(this.ownerControlToken), totpRequired: this.jarvis.deviceSecurity?.getTotpStatus() === 'ENABLED' });
+      }
 
       // Create enrollment challenge
       if (req.method === 'POST' && url.pathname === '/api/enrollment/challenge') {
@@ -782,6 +1015,29 @@ export class JarvisServer {
         return handleOwnerPanelRoute(req, res, url, {
           jarvis: this.jarvis,
           readJsonBody: (request) => this.readJsonBody(request),
+          authorize: (request, sessionId, path, body) => this.authorizeSignedRequest(request, sessionId, path, body),
+          json: (response, status, data) => this.jsonResponse(response, status, data),
+        });
+      }
+
+      // JARVIS Studio Models view: providers, catalog, routing config, metrics (owner session only).
+      if (isModelRoute(url.pathname)) {
+        return handleModelRoute(req, res, url, {
+          jarvis: this.jarvis,
+          readJsonBody: (request, maxBytes) => this.readJsonBody(request, maxBytes),
+          authorize: (request, sessionId, path, body) => this.authorizeSignedRequest(request, sessionId, path, body),
+          json: (response, status, data) => this.jsonResponse(response, status, data),
+        });
+      }
+
+      // Language layer (auto-correct, terminology, JSON <-> English): owner session only.
+      if (isLanguageRoute(url.pathname)) {
+        return handleLanguageRoute(req, res, url, {
+          jarvis: this.jarvis,
+          ownerControlToken: this.ownerControlToken,
+          statePath: this.languageStatePath,
+          episodes: () => this.episodeStore?.list('approved') ?? [],
+          readJsonBody: (request, maxBytes) => this.readJsonBody(request, maxBytes),
           authorize: (request, sessionId, path, body) => this.authorizeSignedRequest(request, sessionId, path, body),
           json: (response, status, data) => this.jsonResponse(response, status, data),
         });

@@ -175,3 +175,8 @@ pre.modelfile { background: var(--code-bg); color: var(--code-ink); padding: 12p
   .inline-check::after { content: "Train"; }
 }
 @media (prefers-reduced-motion: reduce) { .sidebar { transition: none; } }
+
+.login-form { display: grid; gap: 8px; text-align: left; margin: 16px 0 8px; }
+.login-form label { font-size: 0.85rem; color: var(--muted, inherit); }
+.login-form input { padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--panel); color: inherit; font: inherit; }
+.login-form button { margin-top: 6px; }

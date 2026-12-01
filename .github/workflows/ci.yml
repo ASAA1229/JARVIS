@@ -141,6 +141,44 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
+  vscode-extension:
+    # Independent of the root suite: its own install, compile and node:test run (JRV-D10 / JRV-T05).
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v5
+      - name: Set up Node.js 24
+        uses: actions/setup-node@v5
+        with:
+          node-version: 24
+      - name: Install extension dependencies
+        run: npm install --no-audit --no-fund
+        working-directory: vscode-extension
+      - name: Extension unit tests (extension.test.ts, ide.*.test.ts incl. ide.agent.test.ts)
+        run: npm test
+        working-directory: vscode-extension
+
+  vscode-extension-host:
+    # Real VS Code extension host via @vscode/test-electron. Manual only until the owner approves the dependency
+    # (Configuration approval request) and a runner policy for downloading VS Code is agreed.
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v5
+      - name: Set up Node.js 24
+        uses: actions/setup-node@v5
+        with:
+          node-version: 24
+      - name: Install extension dependencies
+        run: npm install --no-audit --no-fund
+        working-directory: vscode-extension
+      - name: Extension-host tests
+        run: npm run test:host
+        working-directory: vscode-extension
+
   android-build:
     runs-on: ubuntu-latest
     timeout-minutes: 20

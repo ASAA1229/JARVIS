@@ -1,6 +1,8 @@
-import { test, describe, beforeEach, afterEach } from 'node:test';
+import { test, describe, beforeEach, afterEach, after } from 'node:test';
+import { mkdtempSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { acquireDesktopLock } from './helpers/desktopLock.js';
-import { desktopSkip } from './helpers/desktopSession.js';
 import assert from 'node:assert';
 import { JarvisCoreService } from '../src/core/service.js';
 import { LocalHeuristicPlanner } from '../src/planner/planner.js';
@@ -8,7 +10,9 @@ import { CryptoUtil } from '../src/crypto/crypto.js';
 import { TaskState, Permission, VerificationOutcome } from '../src/core/types.js';
 import { rmSync, existsSync } from 'node:fs';
 
-const TEST_AUDIT_LOG = `./data/test_audit_${process.pid}.log`;
+const TMP_DIR = mkdtempSync(join(tmpdir(), 'jarvis-core-'));
+after(() => { rmSync(TMP_DIR, { recursive: true, force: true }); });
+const TEST_AUDIT_LOG = join(TMP_DIR, `test_audit_${process.pid}.log`);
 
 describe('JARVIS Core Security & Lifecycle Verification', { concurrency: false }, () => {
   let jarvis: JarvisCoreService;
@@ -183,10 +187,23 @@ describe('JARVIS Core Security & Lifecycle Verification', { concurrency: false }
     assert.strictEqual(record.approved, false);
   });
 
-  test('FLOW-02: approved app launch executes against a real desktop', { skip: desktopSkip() }, async () => {
+  test('FLOW-02: approved app launch executes through the adapter seam (no real application is started)', async () => {
+    // The launcher adapter is replaced with a fake so automated tests never open a real app on the desktop.
+    const launched: string[] = [];
+    jarvis.appAdapter.launchApp = async (appId: string) => {
+      launched.push(appId);
+      return {
+        success: true,
+        outcome: VerificationOutcome.VERIFIED_SUCCESS,
+        data: { name: 'Notepad', windowPid: 4242, windowProcess: 'notepad.exe' },
+        evidence: { verified: true },
+      };
+    };
+
     const res = await jarvis.submitRequest(companionSessionId, 'Please launch Notepad');
     assert.strictEqual(res.state, TaskState.AWAITING_APPROVAL);
     assert.ok(res.approvalId);
+    assert.deepStrictEqual(launched, [], 'nothing is launched before approval');
 
     // Verify approval record
     const approval = jarvis.policy.getApproval(res.approvalId!);
@@ -195,15 +212,12 @@ describe('JARVIS Core Security & Lifecycle Verification', { concurrency: false }
 
     // Approve the task
     const approveRes = await jarvis.approveTask(res.approvalId!, companionSessionId);
-    assert.strictEqual(approveRes.success, approveRes.state === TaskState.COMPLETED);
-    assert.ok([TaskState.COMPLETED, TaskState.PARTIAL].includes(approveRes.state));
-    if (approveRes.state === TaskState.PARTIAL) {
-      assert.strictEqual(approveRes.outcome, VerificationOutcome.PARTIAL_SUCCESS);
-      assert.strictEqual(approveRes.verified, false);
-    } else {
-      assert.strictEqual(approveRes.outcome, VerificationOutcome.VERIFIED_SUCCESS);
-      assert.strictEqual(approveRes.verified, true);
-    }
+    assert.strictEqual(launched.length, 1, 'the approved launch reaches the adapter exactly once');
+    assert.match(launched[0]!, /notepad/i);
+    assert.strictEqual(approveRes.success, true);
+    assert.strictEqual(approveRes.state, TaskState.COMPLETED);
+    assert.strictEqual(approveRes.outcome, VerificationOutcome.VERIFIED_SUCCESS);
+    assert.strictEqual(approveRes.verified, true);
     assert.ok(approveRes.data);
   });
 

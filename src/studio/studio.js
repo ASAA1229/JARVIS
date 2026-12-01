@@ -5,6 +5,7 @@
 // browser storage, the URL or the console.
 import { parseMarkdown } from '/studio/markdown.js';
 import { isValidTotpCode, withStepUp } from '/studio/stepup.js';
+import { attachBulkControls, mountBatchesPanel, mountMemoryPanel, mountTaskApprovals } from '/studio/bulk.js';
 
 const OWNER_PERMISSION = 'device:manage:execute';
 const $ = (id) => document.getElementById(id);
@@ -262,11 +263,36 @@ function messageActions(message) {
   if (message.model) meta.push(message.model);
   if (message.stopped) meta.push('stopped');
   if (message.sources?.length) meta.push(message.sources.length + ' context item' + (message.sources.length === 1 ? '' : 's'));
-  return h('div', { class: 'msg-actions' }, [
+  const form = h('form', { class: 'correction-form', hidden: true, style: 'margin-top:6px' });
+  const toggleForm = () => { form.hidden = !form.hidden; if (!form.hidden) form.querySelector('textarea')?.focus(); };
+  const area = h('textarea', { rows: '3', maxlength: '4000', 'aria-label': 'Your correction', placeholder: 'What is the correct answer? It is only a proposal until you approve it on the Knowledge page.', style: 'width:100%' });
+  form.append(area, h('div', { class: 'msg-actions' }, [
+    h('button', { type: 'submit', class: 'btn small primary', text: 'Submit correction' }),
+    h('button', { type: 'button', class: 'btn small', text: 'Cancel', onclick: toggleForm }),
+  ]));
+  form.addEventListener('submit', (event) => {
+    event.preventDefault();
+    if (!area.value.trim()) return;
+    proposeKnowledge('/api/knowledge/corrections', message, { correction: area.value.trim() }, 'Correction proposed')
+      .then((ok) => { if (ok) { area.value = ''; form.hidden = true; } });
+  });
+  const row = h('div', { class: 'msg-actions' }, [
     h('button', { type: 'button', class: 'btn small', text: 'Copy', onclick: (event) => copyText(message.content, event.currentTarget) }),
     up, down,
+    h('button', { type: 'button', class: 'btn small', text: 'Correct', 'aria-label': 'Correct this answer', onclick: toggleForm }),
+    h('button', { type: 'button', class: 'btn small', text: 'Save answer', 'aria-label': 'Propose this answer as knowledge', onclick: () => proposeKnowledge('/api/knowledge/answers', message, {}, 'Answer proposed') }),
     h('span', { class: 'msg-meta', text: meta.join(' - '), title: (message.sources || []).join('\n') }),
   ]);
+  return h('div', {}, [row, form]);
+}
+
+/** Corrections and approved answers become PENDING knowledge proposals; the owner approves them on the Knowledge page. */
+async function proposeKnowledge(path, message, extra, doneText) {
+  try {
+    await api(path, { method: 'POST', body: { conversationId: state.current.id, messageId: message.id, ...extra } });
+    notice(doneText + ' for approval. Nothing is learned until you approve it on the Knowledge page.', 'ok');
+    return true;
+  } catch (error) { notice(error.message, 'error'); return false; }
 }
 
 async function rateMessage(message, rating) {
@@ -603,6 +629,8 @@ async function mountLearning() {
   root.replaceChildren(inner);
   const section = (title, ...content) => { const card = h('div', { class: 'card stack' }, [h('h3', { text: title }), ...content]); inner.append(card); return card; };
   const failure = (card, error) => card.append(h('p', { class: 'muted', text: error.message }));
+  // Bulk approval hooks (src/studio/bulk.js): Approve all / Reject all with filters, confirmation and Undo.
+  const bulkCtx = { api, stepUpPost, confirmAction, askText, notice, h, stat, refresh: mountLearning };
 
   // Memory candidates
   const candidatesCard = section('Memory candidates');
@@ -614,6 +642,7 @@ async function mountLearning() {
     });
     candidatesCard.append(learning);
     if (!data.candidates.length) candidatesCard.append(h('p', { class: 'muted', text: 'No candidates waiting. Rate a reply Good or Bad in Chat to propose one.' }));
+    await attachBulkControls(bulkCtx, candidatesCard, { queueId: 'memory-candidates' });
     for (const candidate of data.candidates) {
       const decide = async (decision) => {
         try { await api('/api/memory/candidates/decide', { method: 'POST', body: { id: candidate.id, decision } }); mountLearning(); } catch (error) { notice(error.message, 'error'); }
@@ -643,6 +672,7 @@ async function mountLearning() {
     ]);
     episodesCard.append(h('div', { class: 'stat-grid' }, [stat('Pending episodes', String(episodes.length)), stat('Approved recipes', String(recipes.length)), stat('Active ingest keys', String(keys.filter((key) => !key.revokedAt).length))]));
     if (!episodes.length) episodesCard.append(h('p', { class: 'muted', text: 'Nothing waiting. Install the extension and set its ingest key to start capturing.' }));
+    await attachBulkControls(bulkCtx, episodesCard, { queueId: 'vscode-episodes' });
     for (const stored of episodes.slice(0, 25)) {
       const ep = stored.episode;
       const commands = ep.steps.filter((step) => step.kind === 'command').map((step) => `${step.command}${step.exitCode === undefined ? '' : ` (exit ${step.exitCode})`}`);
@@ -676,7 +706,7 @@ async function mountLearning() {
     episodesCard.append(h('label', { for: 'ingest-key-name', text: 'New ingest key name (lowercase letters, digits, hyphens)' }), h('div', { class: 'row' }, [keyName, create]), keyOut);
     for (const key of keys.filter((k) => !k.revokedAt)) {
       episodesCard.append(h('div', { class: 'row' }, [
-        h('strong', { text: key.name }), h('span', { class: 'muted small', text: `created ${fmtDate(Date.parse(key.createdAt))} · ${key.usage.accepted} accepted${key.usage.lastUsedAt ? ' · last used ' + fmtDate(Date.parse(key.usage.lastUsedAt)) : ''}` }),
+        h('strong', { text: key.name }), h('span', { class: 'muted small', text: `${key.edition} · created ${fmtDate(Date.parse(key.createdAt))} · ${key.usage.accepted} accepted${key.usage.lastUsedAt ? ' · last used ' + fmtDate(Date.parse(key.usage.lastUsedAt)) : ''}` }),
         h('span', { class: 'topbar-spacer' }),
         h('button', { type: 'button', class: 'btn small', text: 'Revoke', onclick: async () => {
           if (!await confirmAction('Revoke ingest key?', `The extension using "${key.name}" stops sending episodes.`, 'Revoke')) return;
@@ -684,7 +714,125 @@ async function mountLearning() {
         } }),
       ]));
     }
+    // IDE keys (JARVIS for VS Code): chat, search and standards only; never the device API. Shown once.
+    const ideCard = section('JARVIS for VS Code (IDE keys)', h('p', { class: 'muted', text: 'An IDE key lets the VS Code extension chat with JARVIS and search approved knowledge. It cannot reach devices, approvals, gateway keys or this page.' }));
+    const ideOut = h('div', { role: 'status', 'aria-live': 'polite' });
+    const ideName = h('input', { type: 'text', id: 'ide-key-name', placeholder: 'vscode-laptop', 'aria-label': 'IDE key name' });
+    const ideCreate = h('button', { type: 'button', class: 'btn', text: 'Create IDE key', onclick: async () => {
+      try {
+        const done = await api('/api/ide-keys/create', { method: 'POST', body: { name: ideName.value.trim() } });
+        ideOut.replaceChildren(h('p', { text: 'Copy this key into VS Code ("JARVIS: Set IDE key"). It is shown once.' }), h('pre', {}, [h('code', { text: done.ideKey })]),
+          h('button', { type: 'button', class: 'btn small', text: 'Copy', onclick: () => navigator.clipboard?.writeText(done.ideKey).then(() => notice('Copied.', 'ok')) }));
+      } catch (error) { ideOut.replaceChildren(h('p', { class: 'muted', text: error.message })); }
+    } });
+    ideCard.append(h('label', { for: 'ide-key-name', text: 'New IDE key name (lowercase letters, digits, hyphens)' }), h('div', { class: 'row' }, [ideName, ideCreate]), ideOut);
+    const ideKeys = (await api('/api/ide-keys')).keys.filter((k) => !k.revokedAt);
+    for (const key of ideKeys) {
+      ideCard.append(h('div', { class: 'row' }, [
+        h('strong', { text: key.name }), h('span', { class: 'muted small', text: `created ${fmtDate(Date.parse(key.createdAt))} · ${key.usage.accepted} accepted${key.usage.lastUsedAt ? ' · last used ' + fmtDate(Date.parse(key.usage.lastUsedAt)) : ''}` }),
+        h('span', { class: 'topbar-spacer' }),
+        h('button', { type: 'button', class: 'btn small', text: 'Revoke', onclick: async () => {
+          if (!await confirmAction('Revoke IDE key?', `The extension using "${key.name}" stops working.`, 'Revoke')) return;
+          try { await api('/api/ide-keys/revoke', { method: 'POST', body: { id: key.id } }); mountLearning(); } catch (error) { notice(error.message, 'error'); }
+        } }),
+      ]));
+    }
   } catch (error) { failure(episodesCard, error); }
+
+  // Browsing knowledge from the JARVIS browser extension (E3:D4.21)
+  const browserCard = section('From the browser (JARVIS Browser)', h('p', { class: 'muted', text: 'Pages you read with the browser extension arrive here redacted and pending. Only pages you approve become searchable knowledge (collection "browsing"). Sessions and research history stay in JARVIS.' }));
+  try {
+    const [{ pages }, { pages: approvedPages }, { keys: browserKeys }, { sessions }, { traces }, { recipes }] = await Promise.all([
+      api('/api/browser/admin/pages?status=pending'), api('/api/browser/admin/pages?status=approved'), api('/api/browser/admin/keys'), api('/api/browser/admin/sessions'),
+      api('/api/browser/admin/traces?status=pending'), api('/api/browser/admin/recipes'),
+    ]);
+    browserCard.append(h('div', { class: 'stat-grid' }, [stat('Pending pages', String(pages.length)), stat('Approved pages', String(approvedPages.length)), stat('Pending traces', String(traces.length)), stat('Recipes', String(recipes.length)), stat('Research sessions', String(sessions.length)), stat('Active browser keys', String(browserKeys.filter((key) => !key.revokedAt).length))]));
+    // Research trace episodes from JARVIS Learn (Browser): approve to turn them into recipes.
+    browserCard.append(h('h3', { text: 'Research traces (JARVIS Learn)' }));
+    if (!traces.length) browserCard.append(h('p', { class: 'muted', text: 'No pending traces. The Learn edition sends one per query you run in its panel.' }));
+    for (const trace of traces.slice(0, 25)) {
+      const e = trace.episode;
+      const decideTrace = async (decision) => {
+        try { await api(`/api/browser/admin/traces/${decision}`, { method: 'POST', body: { id: trace.id } }); mountLearning(); } catch (error) { notice(error.message, 'error'); }
+      };
+      browserCard.append(h('div', { class: 'stack' }, [
+        h('details', {}, [
+          h('summary', { text: `${e.query} · ${e.action} · ${e.rating ? 'rated ' + e.rating : 'unrated'}${e.correction ? ' · corrected' : ''} · ${fmtDate(Date.parse(trace.receivedAt))}` }),
+          h('p', { class: 'muted small', text: 'Sources read, in order:' }),
+          h('ol', {}, e.sources.map((src) => h('li', { class: 'small', text: `${src.title || src.url} (${src.url}) · ${src.extraction.join(', ')} · ${src.chars} chars${src.fromSession ? ' · from session' : ''}` }))),
+          h('p', { class: 'muted small', text: `Passages used (${e.citations.length}):` }),
+          h('ul', {}, e.citations.map((c) => h('li', { class: 'small', text: `[${c.source}]${c.section ? ' ' + c.section + ':' : ''} "${c.quote}"` }))),
+          h('p', { class: 'muted small', text: 'Answer:' }),
+          h('p', { text: e.response.slice(0, 1200) + (e.response.length > 1200 ? '…' : '') }),
+          ...(e.correction ? [h('p', { class: 'muted small', text: 'Your correction:' }), h('p', { text: e.correction })] : []),
+        ]),
+        h('div', { class: 'row' }, [
+          h('button', { type: 'button', class: 'btn small primary', text: 'Approve trace', onclick: () => decideTrace('approve') }),
+          h('button', { type: 'button', class: 'btn small', text: 'Reject trace', onclick: () => decideTrace('reject') }),
+        ]),
+      ]));
+    }
+    for (const recipe of recipes.slice(0, 10)) {
+      browserCard.append(h('p', { class: 'small', text: `${recipe.label} · ${recipe.traces} trace(s) · ${recipe.answerShape.format} answer · sources: ${recipe.usefulSources.map((u) => u.host + (u.sections.length ? ' (' + u.sections.join(', ') + ')' : '')).join('; ') || 'none cited'}` }));
+    }
+    if (!pages.length) browserCard.append(h('p', { class: 'muted', text: 'Nothing waiting. Install the browser extension and set its browser key to start.' }));
+    for (const page of pages.slice(0, 25)) {
+      const decide = async (decision) => {
+        try { await api(`/api/browser/admin/pages/${decision}`, { method: 'POST', body: { id: page.id } }); mountLearning(); } catch (error) { notice(error.message, 'error'); }
+      };
+      browserCard.append(h('div', { class: 'stack' }, [
+        h('details', {}, [
+          h('summary', { text: `${page.title || page.url} · ${fmtDate(Date.parse(page.receivedAt))}` }),
+          h('p', { class: 'muted small', text: page.url }),
+          h('p', { text: page.text.slice(0, 600) + (page.text.length > 600 ? '…' : '') }),
+        ]),
+        h('div', { class: 'row' }, [
+          h('button', { type: 'button', class: 'btn small primary', text: 'Approve', onclick: () => decide('approve') }),
+          h('button', { type: 'button', class: 'btn small', text: 'Reject', onclick: () => decide('reject') }),
+        ]),
+      ]));
+    }
+    for (const session of sessions) {
+      browserCard.append(h('div', { class: 'row' }, [
+        h('strong', { text: session.name }), h('span', { class: 'muted small', text: `${session.tabs.length} tab(s) · updated ${fmtDate(Date.parse(session.updatedAt))}` }),
+        h('span', { class: 'topbar-spacer' }),
+        h('button', { type: 'button', class: 'btn small', text: 'Delete session', onclick: async () => {
+          if (!await confirmAction('Delete research session?', `"${session.name}" and its tab links are removed.`, 'Delete')) return;
+          try { await api('/api/browser/admin/sessions/delete', { method: 'POST', body: { id: session.id } }); mountLearning(); } catch (error) { notice(error.message, 'error'); }
+        } }),
+      ]));
+    }
+    // Browser keys: scoped only to /api/browser/ext/*; shown once.
+    const browserKeyOut = h('div', { role: 'status', 'aria-live': 'polite' });
+    const browserKeyName = h('input', { type: 'text', id: 'browser-key-name', placeholder: 'chrome-laptop', 'aria-label': 'Browser key name' });
+    const browserKeyEdition = h('select', { id: 'browser-key-edition', 'aria-label': 'Browser key edition' }, [
+      h('option', { value: 'assist', text: 'JARVIS (Browser): assist, read-only' }),
+      h('option', { value: 'learn', text: 'JARVIS Learn (Browser): records traces' }),
+    ]);
+    const createBrowserKey = h('button', { type: 'button', class: 'btn', text: 'Create browser key', onclick: async () => {
+      try {
+        const done = await api('/api/browser/admin/keys/create', { method: 'POST', body: { name: browserKeyName.value.trim(), edition: browserKeyEdition.value } });
+        browserKeyOut.replaceChildren(h('p', { text: `Paste this ${done.key.edition} key into the ${done.key.edition === 'learn' ? 'JARVIS Learn (Browser)' : 'JARVIS (Browser)'} extension settings. It is shown once.` }), h('pre', {}, [h('code', { text: done.browserKey })]),
+          h('button', { type: 'button', class: 'btn small', text: 'Copy', onclick: () => navigator.clipboard?.writeText(done.browserKey).then(() => notice('Copied.', 'ok')) }));
+      } catch (error) { browserKeyOut.replaceChildren(h('p', { class: 'muted', text: error.message })); }
+    } });
+    browserCard.append(h('label', { for: 'browser-key-name', text: 'New browser key name (lowercase letters, digits, hyphens)' }), h('div', { class: 'row' }, [browserKeyName, browserKeyEdition, createBrowserKey]), browserKeyOut);
+    for (const key of browserKeys.filter((k) => !k.revokedAt)) {
+      browserCard.append(h('div', { class: 'row' }, [
+        h('strong', { text: key.name }), h('span', { class: 'muted small', text: `created ${fmtDate(Date.parse(key.createdAt))} · ${key.usage.accepted} accepted${key.usage.lastUsedAt ? ' · last used ' + fmtDate(Date.parse(key.usage.lastUsedAt)) : ''}` }),
+        h('span', { class: 'topbar-spacer' }),
+        h('button', { type: 'button', class: 'btn small', text: 'Revoke', onclick: async () => {
+          if (!await confirmAction('Revoke browser key?', `The extension using "${key.name}" stops working.`, 'Revoke')) return;
+          try { await api('/api/browser/admin/keys/revoke', { method: 'POST', body: { id: key.id } }); mountLearning(); } catch (error) { notice(error.message, 'error'); }
+        } }),
+      ]));
+    }
+  } catch (error) { failure(browserCard, error); }
+
+  // Pending actions, bulk batches (with Undo) and memory layers
+  await mountTaskApprovals(bulkCtx, inner);
+  await mountBatchesPanel(bulkCtx, inner);
+  await mountMemoryPanel(bulkCtx, inner);
 
   // Knowledge sources
   const sourcesCard = section('Approved knowledge sources', h('p', { class: 'muted', text: 'JARVIS learns new knowledge only from sources you approve. It never learns from the internet automatically.' }));
@@ -748,14 +896,17 @@ async function mountLearning() {
 }
 
 // ---------- views ----------
-const VIEW_TITLES = { chat: 'Chat', code: 'Code', keys: 'API keys', learning: 'Learning' };
+const VIEW_TITLES = { chat: 'Chat', code: 'Code', research: 'Research', knowledge: 'Knowledge', keys: 'API keys', learning: 'Learning', models: 'Models', rag: 'Knowledge base' };
 const registeredViews = new Map();
 const mountedViews = new Set();
 
 function registerView(name, mountFn) {
   if (typeof name !== 'string' || typeof mountFn !== 'function') throw new TypeError('registerView(name, mountFn) needs a name and a function');
   registeredViews.set(name, mountFn);
-  if (name === 'code' && state.view === 'code') mountRegistered('code');
+  if ((name === 'code' || name === 'research' || name === 'knowledge') && state.view === name) mountRegistered(name);
+  if (name === 'models' && state.view === 'models') mountRegistered('models');
+  if (name === 'tools' && state.view === 'tools') mountRegistered('tools');
+  if (name === 'rag' && state.view === 'rag') mountRegistered('rag');
 }
 
 async function mountRegistered(name) {
@@ -782,9 +933,63 @@ function loadCodeScript() {
   return undefined;
 }
 
+/** Load the Research and Knowledge views (one script registers both), if present. */
+function loadResearchScript(name) {
+  if (registeredViews.has(name)) return mountRegistered(name);
+  const container = $(name + '-view');
+  if (container.dataset.loading) return undefined;
+  container.dataset.loading = '1';
+  container.replaceChildren(h('p', { class: 'muted', text: 'Loading ' + VIEW_TITLES[name] + ' view...' }));
+  const script = document.createElement('script');
+  script.src = '/studio/research.js';
+  script.onload = () => { if (!registeredViews.has(name)) container.replaceChildren(h('div', { class: 'notice', text: 'The ' + VIEW_TITLES[name] + ' view script loaded but did not register itself.' })); };
+  script.onerror = () => { delete container.dataset.loading; container.replaceChildren(h('div', { class: 'notice', text: 'The ' + VIEW_TITLES[name] + ' view could not be loaded.' })); };
+  document.head.append(script);
+  return undefined;
+}
+
+/** Load /studio/models.js once; it calls JarvisStudio.registerView('models', mountFn). */
+function loadModelsScript() {
+  if (registeredViews.has('models')) return mountRegistered('models');
+  const container = $('models-view');
+  if (container.dataset.loading) return undefined;
+  container.dataset.loading = '1';
+  const script = document.createElement('script');
+  script.src = '/studio/models.js';
+  script.onerror = () => { delete container.dataset.loading; container.replaceChildren(h('div', { class: 'notice' }, 'The Models view could not be loaded.')); };
+  document.head.append(script);
+  return undefined;
+}
+
+/** Load /studio/knowledge-base.js once (RAG knowledge base); it calls JarvisStudio.registerView('rag', mountFn). */
+function loadRagScript() {
+  if (registeredViews.has('rag')) return mountRegistered('rag');
+  const container = $('rag-view');
+  if (container.dataset.loading) return undefined;
+  container.dataset.loading = '1';
+  const script = document.createElement('script');
+  script.src = '/studio/knowledge-base.js';
+  script.onerror = () => { delete container.dataset.loading; container.replaceChildren(h('div', { class: 'notice' }, 'The Knowledge base view could not be loaded.')); };
+  document.head.append(script);
+  return undefined;
+}
+
+/** Load /studio/tools.js once (language tools); it calls JarvisStudio.registerView('tools', mountFn). */
+function loadToolsScript() {
+  if (registeredViews.has('tools')) return mountRegistered('tools');
+  const container = $('tools-view');
+  if (container.dataset.loading) return undefined;
+  container.dataset.loading = '1';
+  const script = document.createElement('script');
+  script.src = '/studio/tools.js';
+  script.onerror = () => { delete container.dataset.loading; container.replaceChildren(h('div', { class: 'notice' }, 'The Tools view could not be loaded.')); };
+  document.head.append(script);
+  return undefined;
+}
+
 function setView(name) {
   state.view = name;
-  for (const view of ['chat', 'code', 'keys', 'learning']) $(view + '-view').hidden = view !== name;
+  for (const view of ['chat', 'code', 'research', 'knowledge', 'keys', 'learning', 'models', 'rag']) $(view + '-view').hidden = view !== name;
   document.querySelectorAll('.nav-item').forEach((button) => {
     if (button.dataset.view === name) button.setAttribute('aria-current', 'page'); else button.removeAttribute('aria-current');
   });
@@ -794,6 +999,10 @@ function setView(name) {
   if (name === 'keys') mountKeys();
   else if (name === 'learning') mountLearning();
   else if (name === 'code') loadCodeScript();
+  else if (name === 'research' || name === 'knowledge') loadResearchScript(name);
+  else if (name === 'models') loadModelsScript();
+  else if (name === 'tools') loadToolsScript();
+  else if (name === 'rag') loadRagScript();
   closeSidebar();
 }
 
@@ -805,6 +1014,8 @@ function applyTheme(theme) {
   $('theme-toggle').setAttribute('aria-pressed', String(theme === 'dark'));
   $('theme-toggle').textContent = theme === 'dark' ? 'Light theme' : 'Dark theme';
 }
+
+const MAX_PROMPT_CHARS = 8000;
 
 // ---------- sign-in gate ----------
 async function signIn() {
@@ -822,8 +1033,45 @@ async function signIn() {
     $('device-label').textContent = session.deviceName || '';
     await start();
   } catch (error) {
-    message.textContent = (error?.message || 'Sign-in failed') + '. Enroll this browser from the JARVIS companion first, then come back.';
+    message.textContent = 'No saved owner device in this browser. Sign in with the owner control token below.';
   }
+}
+
+async function ownerLogin(event) {
+  event.preventDefault();
+  const message = $('gate-message');
+  const submit = $('login-submit');
+  const token = $('login-token').value;
+  if (!token) return;
+  submit.disabled = true;
+  message.textContent = 'Signing in...';
+  try {
+    const response = await fetch('/api/owner/login', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, cache: 'no-store', redirect: 'error',
+      body: JSON.stringify({ ownerToken: token, ...($('login-totp').value ? { totp: $('login-totp').value.trim() } : {}) }),
+    });
+    const result = await response.json().catch(() => ({}));
+    if (!response.ok) {
+      if (result.totpRequired) { $('login-totp').hidden = false; $('login-totp-label').hidden = false; $('login-totp').focus(); }
+      throw new Error(result.error || 'Sign-in failed');
+    }
+    $('login-token').value = '';
+    $('login-totp').value = '';
+    await window.JarvisDeviceCrypto.enrollDevice(result.challengeToken, ($('login-name').value || 'Studio browser').trim());
+    await signIn();
+  } catch (error) {
+    message.textContent = error?.message || 'Sign-in failed';
+  } finally {
+    submit.disabled = false;
+  }
+}
+
+/** Show the authenticator field up front when the owner has one enabled. */
+async function probeLogin() {
+  try {
+    const info = await (await fetch('/api/owner/login', { cache: 'no-store' })).json();
+    if (info.totpRequired) { $('login-totp').hidden = false; $('login-totp-label').hidden = false; }
+  } catch { /* the gate still works without the hint */ }
 }
 
 async function start() {
@@ -836,6 +1084,8 @@ async function start() {
 
 function bind() {
   $('gate-retry').addEventListener('click', signIn);
+  $('login-form').addEventListener('submit', ownerLogin);
+  probeLogin();
   $('new-chat').addEventListener('click', newChat);
   $('sidebar-open').addEventListener('click', openSidebar);
   $('sidebar-close').addEventListener('click', closeSidebar);
@@ -860,6 +1110,18 @@ function bind() {
   });
   const prompt = $('prompt');
   prompt.addEventListener('input', autosize);
+  // Paste: insert the clipboard text at the caret explicitly so long text, code and multi-line pastes always land
+  // in the box (the old hard maxlength silently cut them). Oversized text is kept and reported when sending.
+  prompt.addEventListener('paste', (event) => {
+    const text = event.clipboardData?.getData('text/plain');
+    if (typeof text !== 'string' || !text) return;
+    event.preventDefault();
+    const start = prompt.selectionStart ?? prompt.value.length;
+    const end = prompt.selectionEnd ?? start;
+    prompt.setRangeText(text, start, end, 'end');
+    autosize();
+    if (prompt.value.length > MAX_PROMPT_CHARS) notice('That is ' + prompt.value.length + ' characters; a message can hold ' + MAX_PROMPT_CHARS + '. Shorten it or use Attach file.', 'error');
+  });
   prompt.addEventListener('keydown', (event) => {
     if (event.key === 'Enter' && !event.shiftKey && !event.isComposing) { event.preventDefault(); $('composer').requestSubmit(); }
   });
@@ -867,6 +1129,7 @@ function bind() {
     event.preventDefault();
     const text = prompt.value.trim();
     if (!text || state.streaming) return;
+    if (text.length > MAX_PROMPT_CHARS) { notice('Message is ' + text.length + ' characters; the limit is ' + MAX_PROMPT_CHARS + '. Shorten it or use Attach file.', 'error'); return; }
     prompt.value = '';
     autosize();
     sendMessage(text).catch((error) => notice(error.message, 'error'));
