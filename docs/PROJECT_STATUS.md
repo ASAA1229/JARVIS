@@ -184,3 +184,15 @@ Jenkins is in use. Nexus is paid and intentionally paused, not a blocker. This u
 **Current posture: NO-GO.** Physical Windows voice acceptance, two Android-device acceptance, real-world cross-platform adapter validation and owner acceptance remain outstanding. Do not treat a green JARVIS CI run as a pass for the separate organization policy gate.
 
 **Next work:** diagnose Organization gates on new/dev; verify Windows voice and both Android devices; continue cross-platform adapter and DAG recovery acceptance. Jenkins remains in use; paid Nexus is intentionally paused and is not a blocker. No code or workflow files were changed in this monitoring update.
+
+## Monitoring refresh — 2026-12-02 08:18 IST
+
+**Progress remains 65.0%** (4 complete × 1.00, 5 partial × 0.50, 1 externally blocked × 0.00, across 10 epics). No epic development classification changed in this evidence-only pass.
+
+**Current branch heads:** `main` `9874151b48865ea693b1d0aa80b7300efb3b42f8`; `dev` `35f2a195f86ba74c2ecc707d602ca3ddff40fe8e`; `new` `597ea7237c0602b52ba9fe6bbca693183e2d4884`; `fix` and `test` both `09f336896dcea929dcec0762fcb0e6157051dcaa`.
+
+**Exact-head CI:** JARVIS CI passed on current `new` head in run 46732068574. Organization gates failed on dev head `35f2a195f86ba74c2ecc707d602ca3ddff40fe8e` in run 46727175562; the failed jobs were Change control / Evaluate pull request and Organization policy / Cross-repository policy checks. Organization gates also failed on older `new` SHA `f5e26a6a5b5e277e0768d618ce3cfed8a26010f4` in run 46727055043, but no Organization gates run was observed for the current `new` head `597ea723...`: **NOT TESTED** for that separate gate.
+
+**Release remains NO-GO.** Physical Windows voice/microphone/wake-word acceptance, two Android-device session and authenticator acceptance, real-world cross-platform adapter validation, end-to-end DAG recovery/operations and owner acceptance remain open. A green JARVIS CI run does not satisfy the separate Organization gates or device/acceptance gates.
+
+Jenkins remains in use; paid Nexus is intentionally paused and is not a blocker. No implementation files were changed. Current organization snapshot: https://github.com/ASAA1229/organization/blob/new/reports/ORGANIZATION_MONITORING_2026-12-02_0818IST.md
