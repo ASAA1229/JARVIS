@@ -61,3 +61,9 @@ Coordinator-verified at `031eb7e`: lint, 585/585 node tests, 3/3 script tests (c
 JARVIS CI passed on new head `f5e26a6a` (46727054347). Organization gates failed on that SHA (46727055043) and on dev (46727175562). The product workflow and organization policy workflow are separate gates.
 
 Physical Windows voice acceptance, two Android-device acceptance, real-world cross-platform verification, DAG recovery acceptance, live Jenkins verification and owner sign-off remain outstanding. Nexus is intentionally paused and is not a blocker. **Release decision remains NO-GO.**
+
+## Monitoring refresh — 2026-12-02 08:18 IST
+
+**Decision: NO-GO.** JARVIS CI passed on current `new` head `597ea7237c0602b52ba9fe6bbca693183e2d4884` (run 46732068574). Organization gates failed on dev head `35f2a195f86ba74c2ecc707d602ca3ddff40fe8e` (run 46727175562); the same gate failed on older `new` SHA `f5e26a6a5b5e277e0768d618ce3cfed8a26010f4` (run 46727055043). Organization gates on the current `new` head are NOT TESTED.
+
+Physical Windows voice and desktop acceptance, two Android-device acceptance, real-world cross-platform verification, DAG recovery acceptance, live Jenkins verification and owner sign-off remain outstanding. Nexus is intentionally paused and is not a blocker. Product CI success is not device or release acceptance.
