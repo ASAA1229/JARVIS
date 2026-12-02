@@ -58,3 +58,13 @@ Do not classify Nexus as a blocker; it is intentionally paused due to cost. Jenk
 **Weighted epic progress: 65.0%** = 4 complete × 1.00 + 5 partial × 0.50 + 1 externally blocked × 0.00, divided by 10 epics. This does not mean device or owner acceptance is complete.
 
 JARVIS CI passed on new `f5e26a6a` (run 46727054347); Organization gates failed on the same SHA (run 46727055043) and on dev (46727175562). Physical Windows voice, two Android devices, cross-platform acceptance and owner sign-off remain open. Release remains **NO-GO**.
+
+## Monitoring evidence — 2026-12-02 08:18 IST
+
+Weighted epic progress remains **65.0%**. Epic classifications remain unchanged; current CI is evidence for the product pipeline only.
+
+- Current `new` head `597ea7237c0602b52ba9fe6bbca693183e2d4884`: JARVIS CI passed (run 46732068574).
+- Current `dev` head `35f2a195f86ba74c2ecc707d602ca3ddff40fe8e`: Organization gates failed (run 46727175562) in change-control evaluation and cross-repository policy checks.
+- Older `new` SHA `f5e26a6a5b5e277e0768d618ce3cfed8a26010f4` had Organization gates failure 46727055043; current-head Organization gates are NOT TESTED.
+
+Physical Windows and Android validation, real-platform adapters, DAG recovery acceptance and owner acceptance remain outstanding. Release remains **NO-GO**.
