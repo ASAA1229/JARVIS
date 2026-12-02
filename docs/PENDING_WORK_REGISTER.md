@@ -45,3 +45,15 @@ Current progress estimate: **65.0%**. JARVIS CI passed on new head `f5e26a6a` (4
 7. Obtain owner acceptance before release; current posture remains **NO-GO**.
 
 Maintain local-first/no-paid-cloud defaults and explicit approval for sensitive actions.
+
+## Monitoring refresh — 2026-12-02 08:18 IST
+
+1. Diagnose Organization gates failure on dev head `35f2a195f86ba74c2ecc707d602ca3ddff40fe8e` (run 46727175562): change-control evaluation and cross-repository policy checks failed. Exact policy findings remain NOT VERIFIED because job logs were unavailable to this audit.
+2. Run or record the Organization gates result on current `new` head `597ea7237c0602b52ba9fe6bbca693183e2d4884`; no current-head run was observed. Preserve the passing JARVIS CI run 46732068574 separately.
+3. Complete physical Windows 11 microphone, STT, wake-word, voice interruption and Notepad acceptance.
+4. Complete enrollment, authenticator/QR, independent session, approval, revocation and recovery testing on both Android phones.
+5. Validate cross-platform adapters and DAG crash/restart/recovery on real supported environments; mocks and local-only evidence are not device acceptance.
+6. Verify live Jenkins integration and artifact lifecycle only with authorized infrastructure. Nexus remains intentionally paused and is not a blocker.
+7. Obtain owner acceptance before release; current posture remains **NO-GO**.
+
+Keep local-first/no-paid-cloud defaults and explicit approval for sensitive actions. No source, configuration, script, workflow or test files were changed.
