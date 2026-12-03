@@ -57,3 +57,13 @@ Maintain local-first/no-paid-cloud defaults and explicit approval for sensitive 
 7. Obtain owner acceptance before release; current posture remains **NO-GO**.
 
 Keep local-first/no-paid-cloud defaults and explicit approval for sensitive actions. No source, configuration, script, workflow or test files were changed.
+
+## Monitoring pending-work update — 2026-12-03
+
+1. Complete physical MSI Windows 11 microphone, wake-word, voice interruption and desktop-action acceptance.
+2. Verify both physical Android phones: enrollment, per-device identity/session, authenticator approval, recovery and revocation.
+3. Validate macOS/Linux adapters on real supported hardware and complete DAG crash/restart, checkpoint and approval-resume acceptance.
+4. Obtain separate Organization Policy/Governance evidence on the exact `new` head `b9642ec96869e72ecd73d2258725ccd845e6b40d`; the JARVIS CI pass is not a substitute.
+5. Record owner acceptance only after the applicable evidence is attached.
+
+Jenkins remains in use. Paid Nexus is intentionally paused and is not a blocker. No code, workflow, test, dependency or configuration changes were made.

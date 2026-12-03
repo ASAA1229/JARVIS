@@ -67,3 +67,9 @@ Physical Windows voice acceptance, two Android-device acceptance, real-world cro
 **Decision: NO-GO.** JARVIS CI passed on current `new` head `597ea7237c0602b52ba9fe6bbca693183e2d4884` (run 46732068574). Organization gates failed on dev head `35f2a195f86ba74c2ecc707d602ca3ddff40fe8e` (run 46727175562); the same gate failed on older `new` SHA `f5e26a6a5b5e277e0768d618ce3cfed8a26010f4` (run 46727055043). Organization gates on the current `new` head are NOT TESTED.
 
 Physical Windows voice and desktop acceptance, two Android-device acceptance, real-world cross-platform verification, DAG recovery acceptance, live Jenkins verification and owner sign-off remain outstanding. Nexus is intentionally paused and is not a blocker. Product CI success is not device or release acceptance.
+
+## Monitoring release-gate reconciliation — 2026-12-03
+
+**Decision: NO-GO.** JARVIS CI passed on exact `new` head `b9642ec96869e72ecd73d2258725ccd845e6b40d` in [run 46798481767](https://github.com/ASAA1229/JARVIS/actions/runs/46798481767). Separate Organization Policy/Governance CI on this exact SHA is **NOT TESTED**. A green JARVIS CI run does not satisfy physical-device, live integration, operational recovery or owner-acceptance gates.
+
+Release remains withheld pending Windows and two-Android physical acceptance, cross-platform adapter validation, DAG recovery/operations evidence and owner approval. Jenkins is in use; paid Nexus remains intentionally paused, not a blocker.

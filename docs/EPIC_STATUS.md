@@ -68,3 +68,7 @@ Weighted epic progress remains **65.0%**. Epic classifications remain unchanged;
 - Older `new` SHA `f5e26a6a5b5e277e0768d618ce3cfed8a26010f4` had Organization gates failure 46727055043; current-head Organization gates are NOT TESTED.
 
 Physical Windows and Android validation, real-platform adapters, DAG recovery acceptance and owner acceptance remain outstanding. Release remains **NO-GO**.
+
+## Epic scoring reconciliation — 2026-12-03
+
+The 10-epic weighted score remains **65.0%**: JAR-E02/E03/E07/E08 complete (4 × 1.00), five partial (5 × 0.50), and JAR-E05 externally blocked (0.00). The exact-head JARVIS CI pass (run 46798481767 on `b9642ec96869e72ecd73d2258725ccd845e6b40d`) improves CI evidence only; it does not promote device, integration or owner-acceptance classifications. The Organization policy gate on this exact SHA is **NOT TESTED**.
