@@ -73,3 +73,11 @@ Physical Windows voice and desktop acceptance, two Android-device acceptance, re
 **Decision: NO-GO.** JARVIS CI passed on exact `new` head `b9642ec96869e72ecd73d2258725ccd845e6b40d` in [run 46798481767](https://github.com/ASAA1229/JARVIS/actions/runs/46798481767). Separate Organization Policy/Governance CI on this exact SHA is **NOT TESTED**. A green JARVIS CI run does not satisfy physical-device, live integration, operational recovery or owner-acceptance gates.
 
 Release remains withheld pending Windows and two-Android physical acceptance, cross-platform adapter validation, DAG recovery/operations evidence and owner approval. Jenkins is in use; paid Nexus remains intentionally paused, not a blocker.
+
+
+
+## Monitoring release-gate reconciliation — 2026-12-04 08:38 IST
+
+**Decision: NO-GO.** JARVIS CI run [47025612957](https://github.com/ASAA1229/JARVIS/actions/runs/47025612957) passed on exact `new` head `aee3d168338b6cecdcf8ff5999d123d9501964d1`. Android build, validate (including dependency audit, tests, browser security smoke, Python release tooling and SHA-256 manifest/provenance upload) and VS Code extension tests passed; the extension-host job was skipped.
+
+Release remains withheld pending physical Windows voice/desktop acceptance, two-Android-device enrollment/session/authenticator/recovery acceptance, real-platform adapter validation, DAG crash/recovery evidence, live Jenkins/artifact integration, privacy/operations review and explicit owner acceptance. Nexus is intentionally paused and is not a blocker.
