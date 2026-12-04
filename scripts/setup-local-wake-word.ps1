@@ -54,6 +54,16 @@ foreach ($item in $downloads) {
     Remove-Item $target -Force
     throw "Downloaded asset failed pinned Git blob integrity verification: $($item.Name)"
   }
+  if ($item.Name -eq 'wakeword.js') {
+    $source = [System.IO.File]::ReadAllText($target)
+    $audioContextSetup = 'audioCtx = new (window.AudioContext || window.webkitAudioContext)();'
+    if (-not $source.Contains($audioContextSetup)) {
+      throw 'The pinned wake-word engine no longer has the expected audio-context setup.'
+    }
+    $resumeAudioContext = $audioContextSetup + "`n            await audioCtx.resume();`n            if (audioCtx.state !== 'running') throw new Error('Wake-word audio processing could not be started.');"
+    $encoding = New-Object System.Text.UTF8Encoding($false)
+    [System.IO.File]::WriteAllText($target, $source.Replace($audioContextSetup, $resumeAudioContext), $encoding)
+  }
 }
 $zipPath = Join-Path $assetRoot 'multi_jarvis_v9.3.zip'
 $bytes = [System.IO.File]::ReadAllBytes($zipPath)

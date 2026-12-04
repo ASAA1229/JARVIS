@@ -12,6 +12,17 @@
 - Local wake-word runtime/model setup.
 - Optional Piper executable and compatible voice model.
 - Wake detection, STT and TTS are separate capabilities; one does not prove the others are local.
+- On Windows, run `powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\setup-local-wake-word.ps1` to install the pinned local wake runtime. JARVIS resumes the wake engine's audio context and ignores wake scores without microphone energy.
+- Local Whisper is discovered under `%LOCALAPPDATA%\JARVIS\tools\whisper`; set both `JARVIS_WHISPER_CLI` and `JARVIS_WHISPER_MODEL` to use a custom install.
+
+Run the local synthetic voice chain on an interactive Windows workstation with Whisper, its model, and Edge or Chrome installed:
+
+~~~powershell
+node test/voice-e2e.mjs both
+node test/voice-e2e.mjs neg
+~~~
+
+The positive test requires explicit on-screen approval before it launches Notepad. Physical microphone behavior still needs device acceptance.
 
 ### Android
 - Android Studio and JDK 17.
@@ -56,6 +67,31 @@ JARVIS_EMBED_MODEL=nomic-embed-text
 
 Timeout is seconds, range 1–600. Embeddings are optional and separate from chat. Lexical memory retrieval remains the fallback. Process environment variables override .env values.
 
+## Standalone JARVIS Studio and Android testing
+
+The standalone Studio runs as its own service and does not require the JARVIS HUD or JARVIS core process. It uses the PC's local Ollama installation, has a separate one-owner password, and issues separate text-generation-only API keys. Keys cannot call HUD actions, device APIs or personal memory.
+
+Start Ollama and then run:
+
+~~~powershell
+npm run studio
+~~~
+
+Open `http://localhost:54403/studio/`. On first launch, enter the one-time setup code printed by the Studio process and create a unique password of at least 12 characters. The password verifier is stored in `data/studio-owner.json`; API key hashes are stored separately in `data/studio-site-clients.json`. Full API keys are shown only once. Studio chat is sent directly to local Ollama and is not persisted.
+
+Build and install the separate debug APK (system Gradle and Android SDK required):
+
+~~~powershell
+gradle -p android-app :studio:assembleDebug
+adb install -r .\android-app\studio\build\outputs\apk\debug\studio-debug.apk
+adb reverse tcp:54403 tcp:54403
+adb reverse tcp:54404 tcp:54404
+~~~
+
+Connect the app to `http://localhost:54403` while the phone is USB-connected. The debug APK restricts cleartext HTTP to localhost for this reverse-forwarded test path. Release APKs require HTTPS.
+
+For Wi-Fi testing or giving another device access, bind both Studio listeners to the PC's private-LAN address, add that address to `JARVIS_STUDIO_ALLOWED_HOSTS`, and configure `JARVIS_STUDIO_TLS_CERT` and `JARVIS_STUDIO_TLS_KEY` with a certificate trusted by the phone and client devices. Non-loopback listeners refuse to start without TLS. Do not expose the test service to the public internet; use a properly managed HTTPS deployment before doing so. The existing `/studio` page served by `npm start` remains the older HUD-session-bound Studio; use `npm run studio` for the separate login and key service.
+
 ## 4. Core commands
 
 | Command | Purpose |
@@ -66,6 +102,7 @@ Timeout is seconds, range 1–600. Embeddings are optional and separate from cha
 | `npm run test:browser` | Browser smoke/security tests |
 | `npm run test:ollama` | Ollama connectivity and chat smoke test |
 | `npm start` | Start JARVIS |
+| `npm run studio` | Start the standalone Studio service |
 | `npm run site-key -- create <site>` | Create per-site gateway key |
 | `npm run site-key -- list` | List gateway key metadata |
 | `npm run site-key -- revoke <site>` | Revoke site key |

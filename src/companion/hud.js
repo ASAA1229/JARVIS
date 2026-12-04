@@ -371,8 +371,10 @@ async function startLocalWakeEngine() {
       engine.setL1(true);
       engine.setL3(true);
       localWakeEngine = engine;
-      await engine.start((word, probability) => {
+      await engine.start((word, probability, info) => {
         if (lifecycleGeneration !== localWakeLifecycleGeneration || localWakeEngine !== engine || !handsFreeEnabled || !handsFreeStandby || isSubmitting || isListening) return;
+        // The model can score silence as a wake phrase; reject detections without microphone energy.
+        if (!Number.isFinite(Number(info?.rms)) || Number(info.rms) < 80) return;
         // Never let JARVIS's own voice (or its echo) trigger a new wake event.
         if (isSpeaking || Date.now() < speechGuardUntil) return;
         if (String(word || '').toLowerCase().includes('jarvis')) {
@@ -889,7 +891,9 @@ async function acknowledgeWakeAndSubmit(command) {
 function normalizeRecognizedCommand(value) {
   return String(value || '')
     .trim()
-    .replace(/^(?:(?:(?:hey|hello|hi|ok|okay)\s+)?jarvis\b[,.!:]?\s*)+/i, '')
+    .replace(/^[\s"'`“”]+/, '')
+    .replace(/^(?:(?:(?:hey|hello|hi|ok|okay|hage|page)[\s-]+)?(?:jarvis|arvis)\b)["'`“”]*[,.!:]?\s*["'`“”]*/i, '')
+    .replace(/^["'`“”]+|["'`“”]+$/g, '')
     .replace(/^(?:(?:can|could|would)\s+you\s+(?:please\s+)?)/i, '')
     .replace(/^(?:please\s+)/i, '')
     .replace(/^(open|launch|start|run)\s+up\s+/i, '$1 ')
@@ -2462,7 +2466,7 @@ function updateSpeechEngineNotes() {
     if (sttProvider === 'local') {
       note.textContent = localSttAvailable
         ? 'Local Whisper is installed: speech is transcribed on this laptop and never uploaded. No browser-speech consent is needed.'
-        : 'Local Whisper is not installed (set JARVIS_WHISPER_CLI and JARVIS_WHISPER_MODEL, then restart JARVIS). Voice commands are unavailable with this setting; switch to browser recognition or type.';
+        : 'Local Whisper is not available in the standard per-user install or configured paths (JARVIS_WHISPER_CLI and JARVIS_WHISPER_MODEL). Restart JARVIS after installing or configuring it; otherwise switch to browser recognition or type.';
     } else if (!browserSpeechAllowed) {
       note.textContent = 'Browser speech recognition is disabled: the routing mode is local-only/offline (or not yet confirmed), so audio is never sent to a vendor. Use local Whisper or type.';
     } else {
@@ -2586,9 +2590,15 @@ async function startLocalSttCapture(mode, windowMs) {
   };
   localSttCapture = controller;
   try {
+    // Start the audio context while this call still has the user's activation.
+    // Browsers may leave a newly-created context suspended otherwise, leaving
+    // the script processor connected but never receiving microphone samples.
+    context = new AudioContext();
+    await context.resume();
+    if (finished) { release(); return; }
+    if (context.state !== 'running') throw new Error('Browser audio processing could not be started.');
     stream = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true } });
     if (finished) { release(); return; }
-    context = new AudioContext();
     const source = context.createMediaStreamSource(stream);
     processor = context.createScriptProcessor(4096, 1, 1);
     processor.onaudioprocess = (event) => {

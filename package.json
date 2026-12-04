@@ -7,6 +7,7 @@
   "scripts": {
     "build": "tsc",
     "start": "tsx src/index.ts",
+    "studio": "tsx src/studio/standalone.ts",
     "test": "node --test --import tsx test/**/*.test.ts && node --test scripts/on-site-change-detection.test.mjs",
     "test:desktop": "node scripts/run-desktop-acceptance.mjs",
     "test:browser": "node test/browser-smoke.mjs",

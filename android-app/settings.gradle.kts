@@ -6,4 +6,4 @@ dependencyResolutionManagement {
     repositories { google(); mavenCentral() }
 }
 rootProject.name = "JarvisCompanion"
-include(":app")
+include(":app", ":studio")

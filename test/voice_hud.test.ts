@@ -121,6 +121,10 @@ describe('JARVIS Milestone 7: Voice Privacy, Push-to-Talk Lifecycle & HUD Routin
     assert.match(setupScript, /a3a60354eebe5fa4c7c9534851e4cb0bd7b0d06c/);
     assert.match(setupScript, /12d92a59869d7a1228761eb7127b930e5f568a6e/);
     assert.match(setupScript, /pinned Git blob integrity verification/);
+    assert.match(setupScript, /resumeAudioContext/);
+    const wakewordSource = readFileSync('src/companion/local-wakeword/wakeword.js', 'utf8');
+    assert.match(wakewordSource, /await audioCtx\.resume\(\)/);
+    assert.match(wakewordSource, /audioCtx\.state !== 'running'/);
     assert.doesNotMatch(setupScript, /raw\.githubusercontent\.com\/voicute\/onnx-wakeword\/main\//);
     const unapprovedWakeAsset = await fetch(`http://127.0.0.1:${TEST_PORT}/hud/local-wakeword/private.env`);
     assert.strictEqual(unapprovedWakeAsset.status, 404);
@@ -149,6 +153,13 @@ describe('JARVIS Milestone 7: Voice Privacy, Push-to-Talk Lifecycle & HUD Routin
     const wakeWindowStart = jsText.indexOf('watchdog = setInterval', audioGraphReady);
     assert.ok(audioGraphReady >= 0 && wakeWindowStart > audioGraphReady,
       'local wake capture timeout starts only after the microphone audio graph is ready');
+    const localCaptureStart = jsText.indexOf('async function startLocalSttCapture');
+    const microphoneRequest = jsText.indexOf('navigator.mediaDevices.getUserMedia', localCaptureStart);
+    const audioContextResume = jsText.indexOf('await context.resume()', localCaptureStart);
+    assert.ok(audioContextResume >= 0 && microphoneRequest > audioContextResume,
+      'local capture resumes the browser audio context before requesting microphone input');
+    assert.match(jsText.slice(localCaptureStart, microphoneRequest), /context\.state !== 'running'/,
+      'local capture fails clearly if browser audio processing remains suspended');
     assert.match(jsText, /MICROPHONE UNAVAILABLE/);
     assert.match(jsText, /SPEECH SERVICE UNAVAILABLE/);
     assert.match(jsText, /describeSpeechRecognitionError/);

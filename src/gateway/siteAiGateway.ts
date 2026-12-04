@@ -15,6 +15,7 @@
  * public tunnel can expose /v1 without exposing the owner/device API.
  */
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
+import { createServer as createHttpsServer, type Server as HttpsServer } from 'node:https';
 import { randomUUID } from 'node:crypto';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import type { AuditLogger } from '../audit/audit.js';
@@ -37,6 +38,7 @@ export interface SiteAiGatewayOptions {
   modelEndpoint: () => ModelEndpoint | null;
   fetchImpl?: typeof fetch;
   host?: string;
+  tls?: { key: Buffer; cert: Buffer };
   /** Max wait for the model's first output (prompt processing on CPU can be slow). Default 120 s. */
   firstTokenTimeoutMs?: number;
   /** Max silence between streamed chunks once output has started. Default 45 s. */
@@ -217,7 +219,7 @@ function sendError(res: ServerResponse, error: HttpError): void {
 }
 
 export class SiteAiGateway {
-  private server: Server | null = null;
+  private server: Server | HttpsServer | null = null;
   private readonly limiter = new MinuteLimiter();
   private readonly inFlight = new Map<string, number>();
   private inFlightTotal = 0;
@@ -228,14 +230,17 @@ export class SiteAiGateway {
   }
 
   start(port: number): Promise<number> {
-    this.server = createServer((req, res) => {
+    const handler = (req: IncomingMessage, res: ServerResponse) => {
       // Every response (success, error, stream) echoes the correlation id; audit entries record it.
       const requestId = resolveRequestId(req.headers[REQUEST_ID_HEADER]);
       res.setHeader('X-Request-ID', requestId);
       void requestContext.run({ requestId }, () => this.handle(req, res)).catch((error: unknown) => {
         sendError(res, error instanceof HttpError ? error : new HttpError(500, 'Internal gateway error.', 'server_error'));
       });
-    });
+    };
+    this.server = this.options.tls
+      ? createHttpsServer(this.options.tls, handler)
+      : createServer(handler);
     return new Promise((resolve, reject) => {
       this.server!.once('error', reject);
       this.server!.listen(port, this.options.host ?? '127.0.0.1', () => {
