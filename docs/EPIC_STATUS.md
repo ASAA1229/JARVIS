@@ -72,3 +72,9 @@ Physical Windows and Android validation, real-platform adapters, DAG recovery ac
 ## Epic scoring reconciliation — 2026-12-03
 
 The 10-epic weighted score remains **65.0%**: JAR-E02/E03/E07/E08 complete (4 × 1.00), five partial (5 × 0.50), and JAR-E05 externally blocked (0.00). The exact-head JARVIS CI pass (run 46798481767 on `b9642ec96869e72ecd73d2258725ccd845e6b40d`) improves CI evidence only; it does not promote device, integration or owner-acceptance classifications. The Organization policy gate on this exact SHA is **NOT TESTED**.
+
+
+
+## Epic scoring reconciliation — 2026-12-04 08:38 IST
+
+The weighted epic score remains **65.0%**: JAR-E02/E03/E07/E08 complete (4 × 1.00), five partial (5 × 0.50), and JAR-E05 externally blocked (0.00), divided by 10. Exact `new` head `aee3d168338b6cecdcf8ff5999d123d9501964d1` passed JARVIS CI run 47025612957. The VS Code extension-host job was skipped. This improves product-pipeline evidence only; no device, live-integration, DAG recovery or owner-acceptance epic state is promoted. Release remains NO-GO.
