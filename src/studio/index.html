@@ -17,10 +17,19 @@
       <h1 id="gate-title">JARVIS Studio</h1>
       <p id="gate-message" role="status">Checking for your owner session...</p>
       <div class="gate-actions">
-        <button id="gate-retry" type="button" class="btn primary">Sign in with this device</button>
-        <a class="btn" href="/companion">Enroll this browser</a>
+        <button id="gate-retry" type="button" class="btn">Use this browser's saved device</button>
       </div>
-      <p class="muted small">Owner only. This uses the same device-bound session as the JARVIS HUD; no password is typed here.</p>
+      <form id="login-form" class="login-form" autocomplete="off">
+        <h2 class="small">Owner sign-in</h2>
+        <label for="login-token">Owner control token</label>
+        <input id="login-token" type="password" autocomplete="off" spellcheck="false" required placeholder="JARVIS_OWNER_CONTROL_TOKEN from your .env">
+        <label for="login-totp" id="login-totp-label" hidden>Authenticator code</label>
+        <input id="login-totp" type="text" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" autocomplete="one-time-code" spellcheck="false" hidden placeholder="6-digit code">
+        <label for="login-name">Name this browser</label>
+        <input id="login-name" type="text" maxlength="60" value="Studio browser" autocomplete="off">
+        <button id="login-submit" type="submit" class="btn primary">Sign in</button>
+      </form>
+      <p class="muted small">Owner only, from this machine. Signing in enrolls this browser as a device-bound owner device; the token is sent once to JARVIS on this computer and is never stored in the page.</p>
     </div>
   </section>
 
@@ -34,8 +43,13 @@
       <nav class="nav" aria-label="Sections">
         <button type="button" class="nav-item" data-view="chat" aria-current="page">Chat</button>
         <button type="button" class="nav-item" data-view="code">Code</button>
+        <button type="button" class="nav-item" data-view="research">Research</button>
+        <button type="button" class="nav-item" data-view="knowledge">Knowledge</button>
         <button type="button" class="nav-item" data-view="keys">API keys</button>
         <button type="button" class="nav-item" data-view="learning">Learning</button>
+        <button type="button" class="nav-item" data-view="models">Models</button>
+        <button type="button" class="nav-item" data-view="tools">Tools</button>
+        <button type="button" class="nav-item" data-view="rag">Knowledge base</button>
       </nav>
       <div class="search-wrap">
         <label for="chat-search" class="sr-only">Search conversations</label>
@@ -70,7 +84,7 @@
         <form id="composer" class="composer" autocomplete="off">
           <div id="attachments" class="attachments" aria-live="polite"></div>
           <label for="prompt" class="sr-only">Message JARVIS</label>
-          <textarea id="prompt" rows="1" maxlength="8000" placeholder="Message JARVIS (Enter to send, Shift+Enter for a new line)"></textarea>
+          <textarea id="prompt" rows="1" placeholder="Message JARVIS (Enter to send, Shift+Enter for a new line)"></textarea>
           <div class="composer-row">
             <input id="file-input" type="file" class="sr-only" tabindex="-1" aria-hidden="true">
             <button id="attach" type="button" class="btn small" aria-label="Attach a file for JARVIS to read">Attach file</button>
@@ -86,8 +100,17 @@
       <!-- Mount point owned by the Code view (src/studio/code/code.js). -->
       <section id="code-view" class="view" aria-label="Code" hidden></section>
 
+      <!-- Mount points owned by src/studio/research.js. -->
+      <section id="research-view" class="view scroll" aria-label="Research" hidden></section>
+      <section id="knowledge-view" class="view scroll" aria-label="Knowledge" hidden></section>
+
       <section id="keys-view" class="view scroll" aria-label="API keys" hidden></section>
       <section id="learning-view" class="view scroll" aria-label="Learning" hidden></section>
+      <!-- Mount point owned by the Models view (src/studio/models.js). -->
+      <section id="models-view" class="view scroll" aria-label="Models" hidden></section>
+      <section id="tools-view" class="view scroll" aria-label="Tools" hidden></section>
+      <!-- Mount point owned by the Knowledge base view (src/studio/knowledge-base.js). -->
+      <section id="rag-view" class="view scroll" aria-label="Knowledge base" hidden></section>
     </main>
   </div>
 

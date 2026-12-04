@@ -3,6 +3,15 @@ import { loadLocalEnvironmentFile, ownerEnrollmentStatusMessage, readRuntimeConf
 async function main() {
   loadLocalEnvironmentFile();
   const config = readRuntimeConfig();
+  // Database persistence (MySQL + MongoDB, optional): rebuild any state file missing locally BEFORE the
+  // server opens its stores. Local files stay the working copy and the fallback if a database is down.
+  const { readPersistenceConfig } = await import('./persistence/config.js');
+  const persistenceConfig = readPersistenceConfig();
+  const persistenceLog = (message: string) => console.log(`[persistence] ${message}`);
+  if ((persistenceConfig.mysqlUrl || persistenceConfig.mongoUri) && config.ownerControlToken) {
+    const { restoreMissingStateFiles } = await import('./persistence/mirror.js');
+    await restoreMissingStateFiles({ config: persistenceConfig, ownerControlToken: config.ownerControlToken, statePath: config.deviceStatePath, auditPath: config.auditPath, log: persistenceLog });
+  }
   const { JarvisServer } = await import('./server/server.js');
   const server = new JarvisServer(config.port, config.auditPath, config.deviceStatePath);
 
@@ -21,6 +30,27 @@ async function main() {
 
   await server.start();
   console.log(`✅ JARVIS Core service is listening on http://127.0.0.1:${config.port}`);
+
+  if ((persistenceConfig.mysqlUrl || persistenceConfig.mongoUri) && config.ownerControlToken) {
+    const { PersistenceMirror } = await import('./persistence/mirror.js');
+    const mirror = new PersistenceMirror({
+      config: persistenceConfig, ownerControlToken: config.ownerControlToken, statePath: config.deviceStatePath, auditPath: config.auditPath,
+      sources: server.getPersistenceSources(), log: persistenceLog,
+    });
+    await mirror.start();
+    const status = mirror.getStatus();
+    persistenceLog(`MySQL ${status.mysql}, MongoDB ${status.mongo} (local files remain the fallback)`);
+    let stopping = false;
+    const shutdown = () => {
+      if (stopping) return;
+      stopping = true;
+      void mirror.stop().finally(() => process.exit(0));
+    };
+    process.once('SIGINT', shutdown);
+    process.once('SIGTERM', shutdown);
+  } else if (persistenceConfig.mysqlUrl || persistenceConfig.mongoUri) {
+    persistenceLog('Database persistence needs JARVIS_OWNER_CONTROL_TOKEN; it is disabled');
+  }
 
   // Adaptive resource profiles (US-061): sample CPU/RAM/battery and let the
   // profile defer recurring background jobs when the laptop is constrained.

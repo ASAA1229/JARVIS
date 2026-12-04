@@ -1,5 +1,5 @@
 /**
- * ASAA ecosystem event producer (contracts/asaa-ecosystem/v1/event-envelope.schema.json).
+ * ASAA ecosystem event producer (contracts/ecosystem/v1/event-envelope.schema.json).
  *
  * Disabled by default: it is active only when ASAA_EVENTS_URL, ASAA_EVENTS_TOKEN and
  * ASAA_ORG_ID are all set. Otherwise every call is a no-op and JARVIS runs standalone.

@@ -1,4 +1,7 @@
-import { test, describe, beforeEach, afterEach } from 'node:test';
+import { test, describe, beforeEach, afterEach, after } from 'node:test';
+import { mkdtempSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { acquireDesktopLock } from './helpers/desktopLock.js';
 import { freePort } from './helpers/freePort.js';
 
@@ -11,7 +14,9 @@ import { TaskState, Permission, RiskTier, VerificationOutcome } from '../src/cor
 import { JarvisServer } from '../src/server/server.js';
 import { rmSync, existsSync, readFileSync, writeFileSync } from 'node:fs';
 
-const TEST_AUDIT_LOG = `./data/test_audit_hardening_${process.pid}.log`;
+const TMP_DIR = mkdtempSync(join(tmpdir(), 'jarvis-hardening-'));
+after(() => { rmSync(TMP_DIR, { recursive: true, force: true }); });
+const TEST_AUDIT_LOG = join(TMP_DIR, `test_audit_hardening_${process.pid}.log`);
 
 describe('JARVIS Milestone 5: Security Hardening, Multi-Device & Negative Verification', { concurrency: false }, () => {
   let jarvis: JarvisCoreService;
@@ -88,12 +93,12 @@ describe('JARVIS Milestone 5: Security Hardening, Multi-Device & Negative Verifi
   });
 
   test('SEC-HARD-02: Single-use approval consumption prevents approval reuse/replay attack', async () => {
+    // Fake launcher: automated tests never open a real application on the desktop.
+    jarvis.appAdapter.launchApp = async () => ({ success: true, outcome: VerificationOutcome.VERIFIED_SUCCESS, data: { name: 'Notepad' }, evidence: { verified: true } });
     const res = await jarvis.submitRequest(phoneASessionId, 'Launch Notepad');
     assert.strictEqual(res.state, TaskState.AWAITING_APPROVAL);
     const approvalId = res.approvalId!;
 
-    // Approval consumption is independent of whether this runner can launch a
-    // Windows desktop application and verify its process afterward.
     const approveRes = await jarvis.approveTask(approvalId, phoneASessionId);
     const resolvedApproval = jarvis.policy.getApproval(approvalId);
     assert.strictEqual(resolvedApproval?.approved, true);

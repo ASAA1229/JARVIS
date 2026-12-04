@@ -1,6 +1,7 @@
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import * as vscode from 'vscode';
+import { activateIde } from './ide/activate';
 import { startDiagnosticsCapture, startGitCapture, startSaveCapture, startTerminalCapture, type CaptureDeps } from './capture';
 import { isLoopbackUrl, requireLoopbackBase } from './loopback';
 import { Pipeline, type Status } from './pipeline';
@@ -10,6 +11,16 @@ import type { FileCursor } from './transcripts/tail';
 import { TranscriptWatcher } from './transcripts/watcher';
 
 const KEY_SECRET = 'jarvisLearn.ingestKey';
+const DEFAULT_URL = 'http://127.0.0.1:3000';
+
+/** `jarvis.url` wins when the user set it; otherwise the older `jarvisLearn.jarvisUrl` (kept for upgrades); otherwise the default. */
+export function configuredJarvisUrl(): string {
+  const explicit = (inspected: ReturnType<ReturnType<typeof vscode.workspace.getConfiguration>['inspect']>) =>
+    (inspected?.workspaceFolderValue ?? inspected?.workspaceValue ?? inspected?.globalValue) as string | undefined;
+  return explicit(vscode.workspace.getConfiguration('jarvis').inspect<string>('url'))
+    ?? explicit(vscode.workspace.getConfiguration('jarvisLearn').inspect<string>('jarvisUrl'))
+    ?? DEFAULT_URL;
+}
 const KEY_FORMAT = /^jli_[a-f0-9]{12}_[A-Za-z0-9_-]{43}$/;
 
 export function activate(context: vscode.ExtensionContext): void {
@@ -19,7 +30,7 @@ export function activate(context: vscode.ExtensionContext): void {
   const paused = () => context.globalState.get<boolean>('paused', false);
 
   const queue = new OfflineQueue(join(context.globalStorageUri.fsPath, 'offline-queue.json'), config().get<number>('queue.maxMegabytes', 5) * 1024 * 1024);
-  const baseUrl = () => requireLoopbackBase(config().get<string>('jarvisUrl', 'http://127.0.0.1:3000'));
+  const baseUrl = () => requireLoopbackBase(configuredJarvisUrl());
   const pipeline = new Pipeline(queue, {
     baseUrl,
     ingestKey: async () => context.secrets.get(KEY_SECRET),
@@ -38,7 +49,7 @@ export function activate(context: vscode.ExtensionContext): void {
     'no-key': '$(key) JARVIS: needs ingest key', 'auth-failed': '$(warning) JARVIS: key rejected',
   };
   const refreshBar = () => {
-    if (!isLoopbackUrl(config().get<string>('jarvisUrl', ''))) { bar.text = '$(error) JARVIS: URL must be loopback'; }
+    if (!isLoopbackUrl(configuredJarvisUrl())) { bar.text = '$(error) JARVIS: URL must be loopback'; }
     else bar.text = `${labels[paused() ? 'paused' : pipeline.status]}${queue.length ? ` (${queue.length} queued)` : ''}`;
     bar.tooltip = 'JARVIS Learn: click to preview pending episodes';
     bar.show();
@@ -104,6 +115,9 @@ export function activate(context: vscode.ExtensionContext): void {
   );
   refreshBar();
   if (queue.length && !paused()) void pipeline.flush();
+
+  // JARVIS for VS Code: chat panel, slash commands, agent mode, workspace index and project profile.
+  activateIde({ context, baseUrl, excludePaths: () => config().get<string[]>('excludePaths', []), log, submitEpisode: (episode) => pipeline.submit(episode) });
 }
 
 export function deactivate(): void { /* disposables are registered on the context */ }

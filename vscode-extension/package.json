@@ -1,50 +1,128 @@
 {
   "name": "jarvis-learn",
-  "displayName": "JARVIS Learn",
-  "description": "Sends redacted, owner-approved learning episodes from your VS Code sessions to your local JARVIS.",
-  "version": "0.1.0",
+  "displayName": "JARVIS for VS Code",
+  "description": "ASAA's JARVIS coding assistant: chat, slash commands, reviewed multi-file agent changes and organization standards from your own local JARVIS, plus owner-approved learning capture.",
+  "version": "0.2.0",
   "publisher": "jarvis-local",
   "private": true,
   "license": "Apache-2.0",
+  "icon": "media/icon.png",
   "engines": { "vscode": "^1.95.0" },
-  "categories": ["Other"],
+  "categories": ["AI", "Chat", "Programming Languages", "Other"],
+  "keywords": ["jarvis", "asaa", "assistant", "local"],
   "main": "./out/src/extension.js",
   "activationEvents": ["onStartupFinished"],
   "scripts": {
     "build": "tsc -p .",
-    "test": "tsc -p . && node --test out/test/extension.test.js",
+    "test": "tsc -p . && node --test \"out/test/*.test.js\"",
+    "test:host": "tsc -p . && node out/test/host/runTest.js",
     "package": "npm run build && vsce package --no-dependencies --skip-license --allow-missing-repository",
     "clean": "node -e \"require('node:fs').rmSync('out',{recursive:true,force:true})\""
   },
   "devDependencies": {
     "@types/node": "20.17.10",
     "@types/vscode": "1.95.0",
+    "@vscode/test-electron": "2.5.2",
     "@vscode/vsce": "3.2.1",
     "typescript": "5.7.2"
   },
   "contributes": {
+    "viewsContainers": {
+      "activitybar": [
+        { "id": "jarvis", "title": "JARVIS", "icon": "media/jarvis-activity.svg" }
+      ]
+    },
+    "views": {
+      "jarvis": [
+        { "type": "webview", "id": "jarvis.chat", "name": "Chat", "icon": "media/jarvis-activity.svg", "contextualTitle": "JARVIS" }
+      ]
+    },
     "commands": [
-      { "command": "jarvisLearn.togglePause", "title": "JARVIS: Pause/Resume capture" },
-      { "command": "jarvisLearn.setIngestKey", "title": "JARVIS: Set ingest key" },
-      { "command": "jarvisLearn.showPending", "title": "JARVIS: Show pending episodes" }
+      { "command": "jarvisLearn.togglePause", "title": "Pause/Resume capture", "category": "JARVIS" },
+      { "command": "jarvisLearn.setIngestKey", "title": "Set ingest key", "category": "JARVIS" },
+      { "command": "jarvisLearn.showPending", "title": "Show pending episodes", "category": "JARVIS" },
+      { "command": "jarvis.openChat", "title": "Open chat", "category": "JARVIS", "icon": "$(comment-discussion)" },
+      { "command": "jarvis.newChat", "title": "New chat", "category": "JARVIS", "icon": "$(add)" },
+      { "command": "jarvis.slashCommands", "title": "Slash commands...", "category": "JARVIS" },
+      { "command": "jarvis.explainSelection", "title": "Explain", "category": "JARVIS" },
+      { "command": "jarvis.fixSelection", "title": "Fix", "category": "JARVIS" },
+      { "command": "jarvis.generateTests", "title": "Generate tests", "category": "JARVIS" },
+      { "command": "jarvis.reviewFile", "title": "Review", "category": "JARVIS" },
+      { "command": "jarvis.agentTask", "title": "Agent task...", "category": "JARVIS" },
+      { "command": "jarvis.setIdeKey", "title": "Set IDE key", "category": "JARVIS" },
+      { "command": "jarvis.clearIdeKey", "title": "Remove IDE key", "category": "JARVIS" },
+      { "command": "jarvis.rebuildIndex", "title": "Rebuild workspace index", "category": "JARVIS" },
+      { "command": "jarvis.reloadCommands", "title": "Reload custom slash commands", "category": "JARVIS" },
+      { "command": "jarvis.addCustomCommand", "title": "New custom slash command...", "category": "JARVIS" },
+      { "command": "jarvis.buildProfile", "title": "Build project profile", "category": "JARVIS" },
+      { "command": "jarvis.sendProfile", "title": "Send project profile to JARVIS (pending approval)", "category": "JARVIS" },
+      { "command": "jarvis.openWalkthrough", "title": "Getting started", "category": "JARVIS" }
     ],
-    "configuration": {
-      "title": "JARVIS Learn",
-      "properties": {
-        "jarvisLearn.jarvisUrl": { "type": "string", "default": "http://127.0.0.1:3000", "description": "JARVIS base URL. Must be http on loopback (127.0.0.1, localhost or [::1]); anything else is refused." },
-        "jarvisLearn.capture.transcripts": { "type": "boolean", "default": true, "description": "Read AI assistant session transcripts already stored locally (Claude Code)." },
-        "jarvisLearn.capture.git": { "type": "boolean", "default": true, "description": "Capture commits (message, changed files, diff stats and a size-limited diff)." },
-        "jarvisLearn.capture.terminal": { "type": "boolean", "default": true, "description": "Capture terminal commands run with shell integration (command, cwd, exit code, output tail)." },
-        "jarvisLearn.capture.diagnostics": { "type": "boolean", "default": true, "description": "Capture error-to-fix pairs from editor diagnostics." },
-        "jarvisLearn.capture.saves": { "type": "boolean", "default": true, "description": "Capture file saves (path and diff statistics only)." },
-        "jarvisLearn.transcripts.projects": { "type": "array", "items": { "type": "string" }, "default": [], "description": "Claude Code project folders to capture (folder names under ~/.claude/projects, or workspace paths). Empty means the current workspace folders only." },
-        "jarvisLearn.transcripts.backfill": { "type": "boolean", "default": false, "description": "Also read transcripts that existed before the extension was first run." },
-        "jarvisLearn.redaction.emails": { "type": "boolean", "default": true, "description": "Redact email addresses." },
-        "jarvisLearn.redaction.phones": { "type": "boolean", "default": true, "description": "Redact phone numbers." },
-        "jarvisLearn.excludePaths": { "type": "array", "items": { "type": "string" }, "default": ["node_modules", ".git"], "description": "Extra path segments or globs to drop entirely. Secret files (.env*, *.pem, *.key, id_*, Token.txt, credentials*) are always excluded and cannot be re-enabled." },
-        "jarvisLearn.queue.maxMegabytes": { "type": "number", "default": 5, "minimum": 1, "maximum": 100, "description": "Cap for the offline queue; the oldest episodes are dropped first." },
-        "jarvisLearn.git.maxDiffBytes": { "type": "number", "default": 20000, "minimum": 0, "maximum": 20000, "description": "Maximum diff size captured per commit." }
+    "submenus": [
+      { "id": "jarvis.editor", "label": "JARVIS" }
+    ],
+    "menus": {
+      "editor/context": [
+        { "submenu": "jarvis.editor", "group": "navigation@90" }
+      ],
+      "jarvis.editor": [
+        { "command": "jarvis.explainSelection", "group": "1_ask@1" },
+        { "command": "jarvis.fixSelection", "group": "1_ask@2" },
+        { "command": "jarvis.reviewFile", "group": "1_ask@3" },
+        { "command": "jarvis.generateTests", "group": "2_change@1" }
+      ],
+      "view/title": [
+        { "command": "jarvis.newChat", "when": "view == jarvis.chat", "group": "navigation" }
+      ]
+    },
+    "keybindings": [
+      { "command": "jarvis.openChat", "key": "ctrl+alt+j", "mac": "cmd+alt+j" }
+    ],
+    "walkthroughs": [
+      {
+        "id": "jarvis.welcome",
+        "title": "Get started with JARVIS for VS Code",
+        "description": "Connect to your local JARVIS, chat about code, review agent changes and teach JARVIS your project.",
+        "steps": [
+          { "id": "start", "title": "Start JARVIS and add an IDE key", "description": "JARVIS for VS Code only talks to the JARVIS on this computer.\n[Set IDE key](command:jarvis.setIdeKey)", "media": { "markdown": "media/walkthrough/01-start.md" } },
+          { "id": "chat", "title": "Chat about your code", "description": "Context chips, code-block actions and slash commands.\n[Open chat](command:jarvis.openChat)", "media": { "markdown": "media/walkthrough/02-chat.md" } },
+          { "id": "agent", "title": "Agent mode", "description": "A plan, then file diffs you accept one by one.\n[Start an agent task](command:jarvis.agentTask)", "media": { "markdown": "media/walkthrough/03-agent.md" } },
+          { "id": "project", "title": "Project awareness and learning", "description": "Local index, project profile and custom commands.\n[Build project profile](command:jarvis.buildProfile)", "media": { "markdown": "media/walkthrough/04-project.md" } }
+        ]
       }
-    }
+    ],
+    "configuration": [
+      {
+        "title": "JARVIS for VS Code",
+        "properties": {
+          "jarvis.url": { "type": "string", "default": "http://127.0.0.1:3000", "pattern": "^http://(127\\.0\\.0\\.1|localhost|\\[::1\\])(:\\d+)?/?$", "patternErrorMessage": "Must be http on loopback: 127.0.0.1, localhost or [::1].", "description": "Your local JARVIS. Must be http on loopback (127.0.0.1, localhost or [::1]); anything else is refused. Used by chat and by learning capture." },
+          "jarvis.model": { "type": "string", "default": "", "description": "Optional model name to request. Empty lets JARVIS choose (local provider by default)." },
+          "jarvis.index.enabled": { "type": "boolean", "default": true, "description": "Keep a local keyword index of the workspace (stored in the extension's global storage, never uploaded)." },
+          "jarvis.index.useForChat": { "type": "boolean", "default": true, "description": "Add the best-matching workspace snippets to chat requests." },
+          "jarvis.index.excludePaths": { "type": "array", "items": { "type": "string" }, "default": [], "description": "Extra path segments or globs to keep out of the index and out of every JARVIS request. .gitignore and the secret-file denylist always apply." },
+          "jarvis.agent.maxFixIterations": { "type": "number", "default": 3, "minimum": 1, "maximum": 5, "description": "How many times the agent may try to fix a failing test or build command (each command still needs your approval)." },
+          "jarvis.org.organizationPath": { "type": "string", "default": "", "description": "Path to the organization governance repository. Empty means: look for an 'organization' folder in or next to the workspace folders." },
+          "jarvis.org.configurationPath": { "type": "string", "default": "", "description": "Path to the Configuration policies folder. Empty means: look for a 'Configuration' folder in or next to the workspace folders." }
+        }
+      },
+      {
+        "title": "JARVIS Learn (capture)",
+        "properties": {
+          "jarvisLearn.jarvisUrl": { "type": "string", "default": "http://127.0.0.1:3000", "markdownDeprecationMessage": "Use `#jarvis.url#`. This older setting is still read when `jarvis.url` is not set.", "description": "JARVIS base URL (older setting)." },
+          "jarvisLearn.capture.transcripts": { "type": "boolean", "default": true, "description": "Read AI assistant session transcripts already stored locally (Claude Code)." },
+          "jarvisLearn.capture.git": { "type": "boolean", "default": true, "description": "Capture commits (message, changed files, diff stats and a size-limited diff)." },
+          "jarvisLearn.capture.terminal": { "type": "boolean", "default": true, "description": "Capture terminal commands run with shell integration (command, cwd, exit code, output tail)." },
+          "jarvisLearn.capture.diagnostics": { "type": "boolean", "default": true, "description": "Capture error-to-fix pairs from editor diagnostics." },
+          "jarvisLearn.capture.saves": { "type": "boolean", "default": true, "description": "Capture file saves (path and diff statistics only)." },
+          "jarvisLearn.transcripts.projects": { "type": "array", "items": { "type": "string" }, "default": [], "description": "Claude Code project folders to capture (folder names under ~/.claude/projects, or workspace paths). Empty means the current workspace folders only." },
+          "jarvisLearn.transcripts.backfill": { "type": "boolean", "default": false, "description": "Also read transcripts that existed before the extension was first run." },
+          "jarvisLearn.redaction.emails": { "type": "boolean", "default": true, "description": "Redact email addresses." },
+          "jarvisLearn.redaction.phones": { "type": "boolean", "default": true, "description": "Redact phone numbers." },
+          "jarvisLearn.excludePaths": { "type": "array", "items": { "type": "string" }, "default": ["node_modules", ".git"], "description": "Extra path segments or globs to drop entirely (capture, index and chat). Secret files (.env*, *.pem, *.key, id_*, Token.txt, credentials*) are always excluded and cannot be re-enabled." },
+          "jarvisLearn.queue.maxMegabytes": { "type": "number", "default": 5, "minimum": 1, "maximum": 100, "description": "Cap for the offline queue; the oldest episodes are dropped first." },
+          "jarvisLearn.git.maxDiffBytes": { "type": "number", "default": 20000, "minimum": 0, "maximum": 20000, "description": "Maximum diff size captured per commit." }
+        }
+      }
+    ]
   }
 }

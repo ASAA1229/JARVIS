@@ -1,11 +1,16 @@
-import { test, describe, beforeEach, afterEach } from 'node:test';
+import { test, describe, beforeEach, afterEach, after } from 'node:test';
+import { mkdtempSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { freePort } from './helpers/freePort.js';
 import assert from 'node:assert';
 import { VoiceManager, SpeechState } from '../src/voice/voiceManager.ts';
 import { JarvisServer } from '../src/server/server.ts';
 import { rmSync, existsSync, readFileSync } from 'node:fs';
 
-const TEST_AUDIT_LOG = `./data/test_voice_audit_${process.pid}.log`;
+const TMP_DIR = mkdtempSync(join(tmpdir(), 'jarvis-voice-hud-'));
+after(() => { rmSync(TMP_DIR, { recursive: true, force: true }); });
+const TEST_AUDIT_LOG = join(TMP_DIR, `test_voice_audit_${process.pid}.log`);
 const TEST_PORT = await freePort();
 
 describe('JARVIS Milestone 7: Voice Privacy, Push-to-Talk Lifecycle & HUD Routing', () => {
