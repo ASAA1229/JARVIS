@@ -67,3 +67,17 @@ Keep local-first/no-paid-cloud defaults and explicit approval for sensitive acti
 5. Record owner acceptance only after the applicable evidence is attached.
 
 Jenkins remains in use. Paid Nexus is intentionally paused and is not a blocker. No code, workflow, test, dependency or configuration changes were made.
+
+
+
+## Monitoring pending-work update — 2026-12-04 08:38 IST
+
+1. Complete physical MSI Windows 11 microphone, wake-word, STT, voice interruption and desktop-action acceptance.
+2. Verify both physical Android phones: enrollment, per-device identity/session isolation, authenticator approval, recovery and revocation.
+3. Validate macOS/Linux adapters on real supported environments; mocks do not count as device acceptance.
+4. Complete DAG crash/restart/checkpoint/approval-resume and operational recovery acceptance.
+5. Resolve the skipped VS Code extension-host coverage and record a full required CI matrix on the exact release candidate.
+6. Verify live Jenkins integration and artifact lifecycle on the configured instance; paid Nexus remains intentionally paused and is not a blocker.
+7. Obtain owner acceptance after evidence is attached.
+
+Exact `new` head `aee3d168338b6cecdcf8ff5999d123d9501964d1` passed JARVIS CI run 47025612957. This does not close physical-device or owner gates. No source, configuration, script, workflow, test, dependency or secret was changed.
