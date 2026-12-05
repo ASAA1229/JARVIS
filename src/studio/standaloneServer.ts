@@ -3,6 +3,8 @@ import { existsSync, readFileSync } from 'node:fs';
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import { createServer as createHttpsServer, type Server as HttpsServer } from 'node:https';
 import { join, resolve, sep } from 'node:path';
+import { AIProviderError } from '../ai/aiProvider.js';
+import { OllamaProvider } from '../ai/ollamaProvider.js';
 import { AuditLogger } from '../audit/audit.js';
 import { SiteAiGateway } from '../gateway/siteAiGateway.js';
 import { SiteClientStore } from '../gateway/siteClientStore.js';
@@ -398,24 +400,18 @@ export class StandaloneStudioServer {
         const model = typeof body['model'] === 'string' && CHAT_MODEL_PATTERN.test(body['model'])
           ? body['model']
           : this.options.ollamaModel;
-        const controller = new AbortController();
-        const timeout = setTimeout(() => controller.abort(), 120_000);
         try {
-          const response = await fetch(this.options.ollamaUrl + '/api/chat', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ model, messages, stream: false }),
-            signal: controller.signal,
-            redirect: 'error',
-          });
-          if (!response.ok) return json(res, 502, { error: `Local model request failed with HTTP ${response.status}.` });
-          const result = await response.json() as { message?: { content?: unknown } };
-          if (typeof result.message?.content !== 'string') return json(res, 502, { error: 'Local model returned an invalid response.' });
-          return json(res, 200, { reply: result.message.content, model });
+          const provider = new OllamaProvider({ baseUrl: this.options.ollamaUrl, model });
+          const reply = await provider.chat(messages);
+          return json(res, 200, { reply, model });
         } catch (error) {
-          return json(res, 502, { error: error instanceof Error && error.name === 'AbortError' ? 'Local model request timed out.' : 'Local model service is unavailable.' });
-        } finally {
-          clearTimeout(timeout);
+          if (!(error instanceof AIProviderError)) throw error;
+          if (error.kind === 'timeout') return json(res, 502, { error: 'Local model request timed out.' });
+          if (error.kind === 'http_error' || error.kind === 'rate_limited') {
+            return json(res, 502, { error: `Local model request failed with HTTP ${error.status ?? 502}.` });
+          }
+          if (error.kind === 'invalid_response') return json(res, 502, { error: 'Local model returned an invalid response.' });
+          return json(res, 502, { error: 'Local model service is unavailable.' });
         }
       }
       return json(res, 404, { error: 'Studio API route not found.' });

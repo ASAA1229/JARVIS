@@ -39,8 +39,8 @@ export interface SupportedAppEntry {
 }
 
 const LAUNCH_OPERATIONS = ['app:launch'] as const;
-const UI_OPERATIONS = ['app:launch', 'desktop:focus_window', 'desktop:inspect_window', 'desktop:type_text', 'desktop:hotkey'] as const;
-const BROWSER_OPERATIONS = ['app:launch', 'desktop:focus_window', 'desktop:browser_search'] as const;
+const UI_OPERATIONS = ['app:launch', 'app:close', 'desktop:focus_window', 'desktop:close_window', 'desktop:inspect_window', 'desktop:type_text', 'desktop:hotkey'] as const;
+const BROWSER_OPERATIONS = ['app:launch', 'app:close', 'desktop:focus_window', 'desktop:close_window', 'desktop:browser_search'] as const;
 
 const INBOX_APPS: ReadonlyArray<{ name: string; aliases: string[]; category: SupportedAppEntry['category'] }> = [
   { name: 'Settings', aliases: ['settings', 'windows settings'], category: 'inbox-app' },

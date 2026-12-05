@@ -24,7 +24,8 @@ export type DesktopAction =
   | { operation: 'desktop:set_value'; parameters: { name?: string; automationId?: string; text: string; expectProcess?: string } }
   | { operation: 'desktop:set_toggle'; parameters: { name?: string; automationId?: string; state: boolean; expectProcess?: string } }
   | { operation: 'desktop:list_windows'; parameters: Record<string, never> }
-  | { operation: 'desktop:focus_window'; parameters: WindowTarget };
+  | { operation: 'desktop:focus_window'; parameters: WindowTarget }
+  | { operation: 'desktop:close_window'; parameters: WindowTarget };
 
 const HOTKEYS: Record<string, string> = {
   CTRL: '^', ALT: '%', SHIFT: '+', ENTER: '{ENTER}', TAB: '{TAB}',
@@ -357,6 +358,7 @@ export class WindowsDesktopAgent {
   public async execute(action: DesktopAction, signal?: AbortSignal): Promise<ExecutionResult> {
     if (action.operation === 'desktop:list_windows') return this.windows.listWindows(signal);
     if (action.operation === 'desktop:focus_window') return this.windows.focusWindow(action.parameters, signal);
+    if (action.operation === 'desktop:close_window') return this.windows.closeWindow(action.parameters, signal);
     const rawExpect = (action.parameters as { expectProcess?: unknown } | undefined)?.expectProcess;
     let expect: string | undefined;
     if (rawExpect !== undefined) {

@@ -68,6 +68,16 @@ export const TOOL_REGISTRY: ReadonlyMap<string, PolicyRule> = new Map<string, Po
       allowedParameters: ['appId'],
     },
   ],
+  [
+    'app:close',
+    {
+      operation: 'app:close',
+      requiredPermission: Permission.APP_LAUNCH,
+      riskTier: RiskTier.HIGH,
+      requiresApproval: true,
+      allowedParameters: ['appId'],
+    },
+  ],
   ...[
     ['memory:save', ['category', 'content', 'ttlDays']],
     ['memory:update', ['id', 'content', 'expectedUpdatedAt']],
@@ -101,6 +111,7 @@ export const TOOL_REGISTRY: ReadonlyMap<string, PolicyRule> = new Map<string, Po
   ...([
     ['desktop:list_windows', Permission.APP_LAUNCH, RiskTier.LOW, false, []],
     ['desktop:focus_window', Permission.APP_LAUNCH, RiskTier.MEDIUM, true, ['processName', 'titleContains']],
+    ['desktop:close_window', Permission.APP_LAUNCH, RiskTier.HIGH, true, ['pid', 'processName', 'titleContains']],
     ['file:list', Permission.APP_LAUNCH, RiskTier.LOW, false, ['path']],
     ['file:search', Permission.APP_LAUNCH, RiskTier.LOW, false, ['query', 'path']],
     ['file:read', Permission.APP_LAUNCH, RiskTier.MEDIUM, true, ['path']],
@@ -115,6 +126,7 @@ export const TOOL_REGISTRY: ReadonlyMap<string, PolicyRule> = new Map<string, Po
     ['schedule:cancel', Permission.DEVICE_MANAGE, RiskTier.MEDIUM, true, ['id']],
     ['app:inventory', Permission.APP_LAUNCH, RiskTier.LOW, false, []],
     ['comms:handoff_email', Permission.APP_LAUNCH, RiskTier.HIGH, true, ['to', 'cc', 'subject', 'body']],
+    ['comms:handoff_whatsapp', Permission.APP_LAUNCH, RiskTier.HIGH, true, ['recipientAlias', 'message']],
     ['comms:unsupported', Permission.SYSTEM_INFO_READ, RiskTier.LOW, false, ['channel', 'reason']],
   ] as Array<[string, Permission, RiskTier, boolean, string[]]>).map(([operation, requiredPermission, riskTier, requiresApproval, allowedParameters]) => [operation, {
     operation,

@@ -6,7 +6,7 @@ import { selectPlatformAdapter, platformFromNode, UnsupportedPlatformAdapter, ty
 import { DisabledArtifactRepository, MockArtifactRepository, ExternalIntegrationDisabledError, type ArtifactIdentity } from '../src/release/artifactRepository.js';
 
 /** JARVIS-GAP-019/020 (fail-closed contracts only) and GAP-023/024 (disabled providers + local trust policy). */
-const OPERATIONS: PlatformOperation[] = ['app:launch', 'desktop:list_windows', 'desktop:focus_window', 'system:get_info'];
+const OPERATIONS: PlatformOperation[] = ['app:launch', 'desktop:list_windows', 'desktop:focus_window', 'desktop:close_window', 'system:get_info'];
 
 test('macOS and Linux adapters fail closed for every operation and list what native work remains', async () => {
   for (const nodePlatform of ['darwin', 'linux']) {
@@ -33,8 +33,9 @@ test('Windows delegates to its executor only for declared operations; unknown ho
   const adapter = selectPlatformAdapter('win32', async (operation) => { calls.push(operation); return { success: true, outcome: VerificationOutcome.VERIFIED_SUCCESS }; });
   assert.equal(adapter.describe().implemented, true);
   assert.equal((await adapter.execute('app:launch', { appId: 'notepad' })).success, true);
+  assert.equal((await adapter.execute('desktop:close_window', { processName: 'notepad' })).success, true);
   assert.equal((await adapter.execute('terminal:run' as PlatformOperation, {})).success, false);
-  assert.deepEqual(calls, ['app:launch']);
+  assert.deepEqual(calls, ['app:launch', 'desktop:close_window']);
   assert.throws(() => selectPlatformAdapter('freebsd', async () => ({ success: true, outcome: VerificationOutcome.VERIFIED_SUCCESS })), /Unsupported host platform/);
   assert.equal(platformFromNode('aix'), undefined);
 });

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { CommunicationsAdapter, parseEmailDraft } from '../src/adapters/communications.js';
@@ -38,12 +38,81 @@ test('planner requires a complete email draft and refuses silent send', async ()
 test('unsupported communications channels are explicit failures', async () => {
   const planner = new LocalHeuristicPlanner();
   const plan = await planner.generatePlan('send a WhatsApp message to Alice', { requesterName: 'owner', timestamp: Date.now() });
-  assert.equal(plan.operations[0]?.operation, 'comms:unsupported');
+  assert.equal(plan.operations.length, 0);
+  assert.match(plan.uncertainty ?? '', /exact recipient alias and message text/i);
   const adapter = new CommunicationsAdapter();
   const result = adapter.unsupported('whatsapp');
   assert.equal(result.success, false);
   assert.equal(result.failureKind, 'unsupported');
   assert.equal(result.evidence.deliveryVerified, false);
+});
+
+test('opening WhatsApp launches the installed application instead of the communications fallback', async () => {
+  const planner = new LocalHeuristicPlanner();
+  const plan = await planner.generatePlan('open WhatsApp', { requesterName: 'owner', timestamp: Date.now() });
+  assert.equal(plan.operations[0]?.operation, 'app:launch');
+  assert.deepEqual(plan.operations[0]?.parameters, { appId: 'WhatsApp' });
+});
+
+test('complete WhatsApp requests bind an exact contact alias and message to an approved draft handoff', async () => {
+  const planner = new LocalHeuristicPlanner();
+  const plan = await planner.generatePlan('send msg to Abhi through WhatsApp saying "I am on my way"', {
+    requesterName: 'owner', timestamp: Date.now(),
+  });
+  assert.equal(plan.operations[0]?.operation, 'comms:handoff_whatsapp');
+  assert.deepEqual(plan.operations[0]?.parameters, { recipientAlias: 'Abhi', message: 'I am on my way' });
+  assert.equal(planner.validatePlanSchema(plan).valid, true);
+
+  const rule = new JarvisCoreService(new LocalHeuristicPlanner()).policy.describeOperation('comms:handoff_whatsapp');
+  assert.equal(rule?.requiresApproval, true);
+  assert.equal(rule?.riskTier, 'HIGH');
+});
+
+test('WhatsApp handoff resolves a local alias and opens a prefilled draft without sending', async () => {
+  const directory = mkdtempSync(join(tmpdir(), 'jarvis-whatsapp-'));
+  const contactPath = join(directory, 'contacts.json');
+  const previousEnabled = process.env.JARVIS_ENABLE_OS_HANDOFF;
+  const previousCi = process.env.CI;
+  let openedUrl = '';
+  try {
+    writeFileSync(contactPath, JSON.stringify({ "Abhi": '+919876543210' }));
+    process.env.JARVIS_ENABLE_OS_HANDOFF = '1';
+    delete process.env.CI;
+    const adapter = new CommunicationsAdapter(contactPath, async (url) => { openedUrl = url; });
+    const result = await adapter.handoffWhatsApp({ recipientAlias: 'abhi', message: 'I am on my way' });
+    assert.equal(result.success, true);
+    assert.equal(result.outcome, VerificationOutcome.PARTIAL_SUCCESS);
+    assert.match(openedUrl, /^https:\/\/wa\.me\/919876543210\?text=/);
+    assert.equal(new URL(openedUrl).searchParams.get('text'), 'I am on my way');
+    assert.equal((result.data as { sent: boolean }).sent, false);
+    assert.equal(result.evidence.deliveryVerified, false);
+  } finally {
+    if (previousEnabled === undefined) delete process.env.JARVIS_ENABLE_OS_HANDOFF;
+    else process.env.JARVIS_ENABLE_OS_HANDOFF = previousEnabled;
+    if (previousCi === undefined) delete process.env.CI;
+    else process.env.CI = previousCi;
+    rmSync(directory, { recursive: true, force: true });
+  }
+});
+
+test('WhatsApp handoff refuses unknown aliases and never opens a link for them', async () => {
+  const directory = mkdtempSync(join(tmpdir(), 'jarvis-whatsapp-'));
+  const contactPath = join(directory, 'contacts.json');
+  const previousEnabled = process.env.JARVIS_ENABLE_OS_HANDOFF;
+  let opened = false;
+  try {
+    writeFileSync(contactPath, JSON.stringify({ "Alice": '+12025550123' }));
+    process.env.JARVIS_ENABLE_OS_HANDOFF = '1';
+    const adapter = new CommunicationsAdapter(contactPath, async () => { opened = true; });
+    const result = await adapter.handoffWhatsApp({ recipientAlias: 'Abhi', message: 'Hello' });
+    assert.equal(result.success, false);
+    assert.match(result.error ?? '', /not configured/i);
+    assert.equal(opened, false);
+  } finally {
+    if (previousEnabled === undefined) delete process.env.JARVIS_ENABLE_OS_HANDOFF;
+    else process.env.JARVIS_ENABLE_OS_HANDOFF = previousEnabled;
+    rmSync(directory, { recursive: true, force: true });
+  }
 });
 
 test('app inventory lists allowlisted capabilities without launching', async () => {

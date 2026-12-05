@@ -27,6 +27,7 @@ export interface MinimizedContext {
   memory?: string[];
   activeAppProcess?: string;
   activeAppName?: string;
+  activeAppWindowPid?: number;
 }
 
 export interface IAIPlannerProvider {
@@ -58,6 +59,8 @@ function normalizeVoiceDirective(value: string): string {
     .replace(/^pen\s+/i, 'open ')
     .replace(/^(?:would you mind|can you|could you|would you|please)\s+(?:please\s+)?(?:get me|bring me|open|launch|start|run|fire up)\s+/i, 'open ')
     .replace(/^(?:get me|bring me|fire up)\s+/i, 'open ')
+    .replace(/^(?:would you mind|can you|could you|would you|please)\s+(?:please\s+)?(?:close|quit|exit)\s+/i, 'close ')
+    .replace(/^(?:quit|exit)\s+/i, 'close ')
     .replace(/^(open|launch|start|run)\s+up\s+/i, '$1 ')
     .replace(/^(?:i want you to|i need you to)\s+(open|launch|start|run)\s+/i, '$1 ')
     .replace(/^(?:please)\s+(open|launch|start|run|bring up)\s+/i, '$1 ')
@@ -81,6 +84,7 @@ export class LocalHeuristicPlanner implements IAIPlannerProvider {
     'system:get_battery_status',
     'system:get_disk_space',
     'app:launch',
+    'app:close',
     'desktop:launch_and_type',
     'desktop:browser_search',
     'desktop:save_and_verify',
@@ -99,6 +103,7 @@ export class LocalHeuristicPlanner implements IAIPlannerProvider {
     'desktop:list_windows',
     'memory:update',
     'desktop:focus_window',
+    'desktop:close_window',
     'file:list',
     'file:search',
     'file:read',
@@ -113,6 +118,7 @@ export class LocalHeuristicPlanner implements IAIPlannerProvider {
     'schedule:cancel',
     'app:inventory',
     'comms:handoff_email',
+    'comms:handoff_whatsapp',
     'comms:unsupported',
     ...DEVELOPER_OPERATIONS,
     ...WORKSPACE_OPERATIONS,
@@ -265,7 +271,32 @@ export class LocalHeuristicPlanner implements IAIPlannerProvider {
         uncertainty: 'Complete recipient, subject and body are required before an email handoff can be approved.',
       };
     }
-    if (/\b(whatsapp|sms|text message|cellular call|phone call|voip|teams meeting|teams message)\b/i.test(requestText)) {
+    if (/\bwhatsapp\b/i.test(requestText) && /\b(?:send|message|msg)\b/i.test(requestText)) {
+      const whatsAppDraft = requestText.match(/^\s*(?:please\s+)?send\s+(?:a\s+)?(?:whatsapp\s+)?(?:message|msg)\s+to\s+(.+?)\s+(?:(?:through|via|on)\s+whatsapp\s+)?(?:saying|with\s+message|that\s+says)\s+["“](.+?)["”]\s*$/i);
+      if (!whatsAppDraft) {
+        return {
+          intent: 'Prepare a WhatsApp draft for owner review',
+          operations: [],
+          confidence: 0.97,
+          explanation: 'Give the contact alias and exact message in quotes, for example: “send WhatsApp message to Abhi saying "I am on my way"”. JARVIS opens a draft after approval; you must press Send.',
+          uncertainty: 'The exact recipient alias and message text are required.',
+        };
+      }
+      const recipientAlias = whatsAppDraft[1].trim().replace(/^(?:the\s+)?contact\s+/i, '');
+      const message = whatsAppDraft[2].trim();
+      if (!recipientAlias || recipientAlias.length > 80 || /[\u0000-\u001F\u007F]/.test(recipientAlias) ||
+          !message || message.length > 2000 || /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/.test(message)) {
+        return { intent: 'WhatsApp draft needs valid details', operations: [], confidence: 0.97, explanation: 'Provide a configured contact alias and a quoted message of 1–2000 printable characters. Nothing was opened or sent.', uncertainty: 'Recipient or message is outside the supported limits.' };
+      }
+      return {
+        intent: 'Prepare a WhatsApp draft for owner review',
+        operations: [{ operation: 'comms:handoff_whatsapp', parameters: { recipientAlias, message }, justification: 'Owner explicitly supplied a contact alias and exact message content' }],
+        confidence: 0.95,
+        explanation: 'After approval, JARVIS resolves the alias from the local contact book and opens a prefilled WhatsApp draft. You must review it and press Send; JARVIS does not send or verify delivery.',
+      };
+    }
+    if (/\b(whatsapp|sms|text message|cellular call|phone call|voip|teams meeting|teams message)\b/i.test(requestText) &&
+        /\b(send|message|msg|sms|text|call|dial|phone|meeting|meet|join|connect|contact)\b/i.test(requestText)) {
       const channel = /\bwhatsapp\b/i.test(requestText) ? 'whatsapp' : /\bsms|text message\b/i.test(requestText) ? 'sms' : /\bteams\b/i.test(requestText) ? 'teams' : /\bvoip\b/i.test(requestText) ? 'voip' : 'cellular-call';
       return {
         intent: 'Unsupported communications channel',
@@ -343,6 +374,66 @@ export class LocalHeuristicPlanner implements IAIPlannerProvider {
     const focusWindow = requestText.match(/\b(?:switch\s+to|focus(?:\s+on)?|bring\s+up)\s+(?:the\s+)?([A-Za-z0-9][A-Za-z0-9 ._-]{0,40}?)(?:\s+window)?\s*$/i);
     if (focusWindow && focusWindow[1].trim()) {
       return { intent: 'Bring an application window to the foreground', operations: [{ operation: 'desktop:focus_window', parameters: { titleContains: focusWindow[1].trim() }, justification: 'Owner named the window to focus' }], confidence: 0.8, explanation: 'Will focus exactly one matching window after approval and confirm Windows granted focus.' };
+    }
+
+    const closeIntent = requestText.match(/^\s*(?:close|quit|exit)\s+(?:the\s+)?(.+?)\s*$/i);
+    if (closeIntent) {
+      const requestedApp = closeIntent[1]
+        .replace(/[.!?,;:]+$/g, '')
+        .replace(/\s+(?:please|for me)$/i, '')
+        .replace(/^[ "'“]+|["”']+$/g, '')
+        .trim();
+      const recentAppReference = /^(?:it|this app|this application|that app|that application|current app|current application|the app i (?:opened|launched)|the application i (?:opened|launched))$/i.test(requestedApp);
+      if (recentAppReference) {
+        if (!context.activeAppProcess) {
+          return { intent: 'Close target required', operations: [], confidence: 0.98, explanation: 'Name the application to close; JARVIS has no recently verified application target for “it”.', uncertainty: 'No unambiguous application target is available.' };
+        }
+        return {
+          intent: 'Close the recently verified application window',
+          operations: [{
+            operation: 'desktop:close_window',
+            parameters: {
+              ...(context.activeAppWindowPid ? { pid: context.activeAppWindowPid } : {}),
+              processName: context.activeAppProcess,
+            },
+            justification: 'User referred to the recently verified application',
+          }],
+          confidence: 0.88,
+          explanation: 'Will request a graceful close of the recently verified application window after approval; the application remains responsible for any unsaved-work prompt.',
+        };
+      }
+      if (!requestedApp) {
+        return { intent: 'Close target required', operations: [], confidence: 0.98, explanation: 'Name the application or window to close. JARVIS will not guess which one.', uncertainty: 'No application target was supplied.' };
+      }
+      if (/^(?:app|application|window|preferred app|preferred application|my preferred app|my preferred application)$/i.test(requestedApp)) {
+        return { intent: 'Close target required', operations: [], confidence: 0.98, explanation: 'JARVIS has no configured preferred application. Name the application or window to close, or say “close it” immediately after JARVIS has verified an app launch.', uncertainty: 'The requested application is ambiguous.' };
+      }
+      if (isPaymentTarget(requestedApp)) {
+        return { intent: 'Application excluded by owner policy', operations: [], confidence: 0.99, explanation: 'JARVIS does not control payment and financial applications.', uncertainty: 'Application is excluded by owner policy.' };
+      }
+
+      const normalizedTarget = requestedApp.toLowerCase().replace(/[^a-z0-9]/g, '');
+      const recentName = context.activeAppName?.toLowerCase().replace(/[^a-z0-9]/g, '');
+      const target = recentName && normalizedTarget === recentName && context.activeAppProcess
+        ? {
+          ...(context.activeAppWindowPid ? { pid: context.activeAppWindowPid } : {}),
+          processName: context.activeAppProcess,
+        }
+        : undefined;
+      return {
+        intent: 'Close named application window',
+        operations: [{
+          operation: target ? 'desktop:close_window' : 'app:close',
+          parameters: target || { appId: requestedApp },
+          justification: 'User explicitly named the application to close',
+        }],
+        confidence: 0.86,
+        explanation: 'Will resolve the installed application dynamically and request a graceful close only for one uniquely identified open window, after approval; unsaved-work prompts are left to the application.',
+      };
+    }
+
+    if (/^\s*(?:close|quit|exit)\s*$/i.test(requestText)) {
+      return { intent: 'Close target required', operations: [], confidence: 0.98, explanation: 'Name the application or window to close. JARVIS will not guess which one.', uncertainty: 'No application target was supplied.' };
     }
 
     // Reject destructive language before broad system-information matching.
@@ -524,7 +615,7 @@ export class LocalHeuristicPlanner implements IAIPlannerProvider {
       }
       return { intent: 'Open Notepad, enter explicit text and save it as a new workspace file', operations: [{ operation: 'desktop:notepad_write_and_save', parameters: { path: notePath, text: noteText }, justification: 'User supplied the exact text and destination inside the approved workspace' }], confidence: 0.9, explanation: 'Will open Notepad, enter the text and save it as a new file inside the approved workspace after approval, then verify the file. Existing files are never overwritten.' };
     }
-    const launchAndType = requestText.match(/\b(?:open|launch|start)\s+(?:the\s+)?([A-Za-z0-9][A-Za-z0-9 ._+()\-]{0,79}?)\s+(?:and|then|,)\s*(?:please\s+)?(?:write|type|enter)\s+(.+?)\s*$/i);
+    const launchAndType = requestText.match(/^\s*(?:please\s+)?(?:open|launch|start)\s+(?:the\s+)?([A-Za-z0-9][A-Za-z0-9 ._+()\-]{0,79}?)\s*(?:(?:,|and\b|then\b)\s*)?(?:please\s+)?(?:write|type|enter)\s+(?:(?:the\s+)?number\s+)?(.+?)\s*$/i);
     if (launchAndType) {
       const requestedApp = launchAndType[1].trim();
       if (isPaymentTarget(requestedApp)) {
@@ -543,7 +634,20 @@ export class LocalHeuristicPlanner implements IAIPlannerProvider {
       if (!suppliedText || suppliedText.length > 500 || /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/.test(suppliedText)) {
         return { intent: 'Combined desktop instruction needs clearer text', operations: [], confidence: 0.96, explanation: 'The text to enter must be a single line containing 1–500 printable characters. No application was launched and no text was entered.', uncertainty: 'The requested text is empty, too long, or contains unsupported control characters.' };
       }
-      return { intent: 'Launch an installed application and enter explicit text', operations: [{ operation: 'desktop:launch_and_type', parameters: { appId, text: suppliedText }, justification: 'User requested a bounded app launch followed by explicit text entry' }], confidence: 0.9, explanation: 'Will launch the requested installed application, verify its target window, and enter the supplied text only after approval. Unknown or ambiguous apps fail closed.' };
+      return { intent: 'Launch an installed application and enter explicit text', operations: [{ operation: 'desktop:launch_and_type', parameters: { appId, text: suppliedText }, justification: 'User requested a bounded app launch followed by explicit text entry' }], confidence: 0.9, explanation: 'Will discover the installed app by its Start menu name, verify its window identity from trusted process metadata, then enter the supplied text after approval. If the app has no reliable identity or does not expose a writable control, JARVIS will not guess or claim verified text entry.' };
+    }
+    const writeIntoNotepad = requestText.match(/^\s*(?:please\s+)?(?:write|type|enter)\s+(?:the following\s+)?(.+?)\s+(?:in|into)\s+(?:the\s+)?notepad\s*$/i);
+    if (writeIntoNotepad) {
+      const writtenText = writeIntoNotepad[1].trim().replace(/^[“"']|[”"']$/g, '').trim();
+      if (!writtenText || writtenText.length > 500 || /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/.test(writtenText)) {
+        return { intent: 'Notepad text needs clearer input', operations: [], confidence: 0.96, explanation: 'Provide 1–500 printable characters to enter. Nothing was opened or typed.', uncertainty: 'Text is empty, too long, or contains unsupported control characters.' };
+      }
+      return {
+        intent: 'Open Notepad and enter explicit text',
+        operations: [{ operation: 'desktop:launch_and_type', parameters: { appId: 'notepad', text: writtenText }, justification: 'User requested explicit text entry in Notepad' }],
+        confidence: 0.92,
+        explanation: 'Will open and verify Notepad, bring its window to the foreground, then enter the exact text after approval.',
+      };
     }
     const typeMatch = requestText.match(/\b(?:type|write|enter)\s+(?:the following\s+)?[“"]?(.+?)\s*$/i);
     if (typeMatch && typeMatch[1].trim()) {

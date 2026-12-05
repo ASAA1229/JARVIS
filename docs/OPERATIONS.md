@@ -105,6 +105,14 @@ Runtime state is stored in local files under configured paths (commonly `data/`)
 
 Document RAG is enabled only when `JARVIS_OWNER_CONTROL_TOKEN` is configured. Signed endpoints are `POST /api/documents/ingest`, `/api/documents/search`, `/api/documents/list` and `/api/documents/delete`. Ingestion accepts UTF-8 TXT, Markdown, CSV, JSON, LOG, YAML, XML and HTML text; PDF and DOCX files (and opt-in local OCR) are accepted only through `POST /api/documents/ingest-file`; the plain `ingest` endpoint takes text. Each document is limited to 2 MB, 1 million characters, 500 chunks and the library to 20 million stored chunk characters. Documents are isolated to the authenticated device. Embeddings use the configured loopback Ollama endpoint via `POST /api/embed` and `JARVIS_EMBED_MODEL` (default `nomic-embed-text`); lexical search remains the fallback.
 
+### Dynamic Windows application control
+
+On Windows, JARVIS resolves application names against the Start menu at request time, so newly installed Start-menu apps do not need a code allowlist entry. Launch and close require approval. Closing sends a graceful window-close request to one uniquely identified window; it never force-terminates a process. Ambiguous matches are refused. Combined requests such as `open Notepad write number 999888777` launch the app, verify its process/window identity, focus that window and type the supplied text after approval. Dynamic apps can be typed into only when Windows provides a trusted executable/package identity and the target control supports verified text entry; otherwise JARVIS fails closed or reports partial verification. Payment/financial apps remain excluded.
+
+### WhatsApp draft handoff
+
+JARVIS does not send WhatsApp messages. To enable the reviewed draft handoff, set `JARVIS_ENABLE_OS_HANDOFF=1` on the interactive Windows host and create the gitignored `./data/whatsapp-contacts.json` file (or set `JARVIS_WHATSAPP_CONTACTS_PATH`) as a local alias-to-E.164 map, for example `{"abhi":"+<country-code-and-number>"}`. Keep real phone numbers out of Git. Say `send WhatsApp message to Abhi saying "I am on my way"`; after task approval, JARVIS opens a prefilled `wa.me` link. WhatsApp receives the phone number and message in that link. Review the draft and press Send yourself; JARVIS cannot verify delivery.
+
 Never edit encrypted state files manually. Corrupt or unauthenticated document source state must fail closed. The derived embedding index may be rebuilt from the encrypted source library.
 
 ## 7. Recovery

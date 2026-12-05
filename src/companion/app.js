@@ -105,6 +105,9 @@ async function handleCreateChallenge() {
     });
     const data = await res.json().catch(() => ({}));
     if (!res.ok || !data.challengeToken) {
+      if (res.status === 403) {
+        throw new Error('Bootstrap enrollment is closed because an active device exists. Create an enrollment transaction from an authorized owner device, then enter its transaction reference and one-time code below.');
+      }
       throw new Error(data.error || 'Enrollment challenge failed with HTTP ' + res.status);
     }
     const expiresAt = Number(data.expiresAt || Date.now() + 120000);

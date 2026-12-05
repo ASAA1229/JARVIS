@@ -113,13 +113,14 @@ Status: **NEEDS TESTING — partial implementation: TTS paths exist; target-devi
 
 ## Epic 4 — Desktop and application automation
 
-### JARVIS-US-009 — Discover and launch approved applications
-As the owner, I want JARVIS to discover installed apps and launch only approved targets.
+### JARVIS-US-009 — Discover, launch, and close approved applications
+As the owner, I want JARVIS to discover installed apps and launch or close only approved targets.
 
 Acceptance:
 - Resolve app identity from trusted OS metadata/registered adapters.
 - Never launch an ambiguous or untrusted target.
 - Confirm process/window identity and report launch outcome.
+- Gracefully close only one uniquely matched window after approval; never force-terminate its process, and report when it remains open for a save or confirmation prompt.
 - Respect allowlists, permissions and owner policy.
 
 Status: **NEEDS TESTING — partial implementation: Windows adapter foundation exists; broad app compatibility matrix pending.**

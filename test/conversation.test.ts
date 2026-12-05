@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { answerConversationalMessage } from '../src/conversation/conversationalAssistant.js';
+import { answerConversationalMessage, isActionRequest } from '../src/conversation/conversationalAssistant.js';
+import { LocalHeuristicPlanner } from '../src/planner/planner.js';
 
 test('answers greetings in natural English', async () => {
   assert.equal(await answerConversationalMessage('Hello Jarvis'), 'Hello, sir. How can I help you today?');
@@ -30,6 +31,19 @@ test('uses authorized supplied memories for owner questions', async () => {
 test('routes action requests to the existing planner', async () => {
   assert.equal(await answerConversationalMessage('Open Notepad'), null);
   assert.equal(await answerConversationalMessage('Delete file report.txt'), null);
+});
+
+test('routes text-entry requests naming an application to the local action planner', async () => {
+  const request = 'write hi in notepad';
+  assert.equal(isActionRequest(request), true);
+  assert.equal(await answerConversationalMessage(request), null);
+
+  const plan = await new LocalHeuristicPlanner().generatePlan(request, {
+    requesterName: 'conversation-test',
+    timestamp: Date.now(),
+  });
+  assert.equal(plan.operations[0]?.operation, 'desktop:launch_and_type');
+  assert.deepEqual(plan.operations[0]?.parameters, { appId: 'notepad', text: 'hi' });
 });
 
 test('answers common AI definitions without a model provider', async () => {

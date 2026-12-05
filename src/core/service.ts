@@ -432,6 +432,7 @@ export class JarvisCoreService {
         ? {
           activeAppProcess: this.recentAppTargets.get(device.id)?.processName,
           activeAppName: this.recentAppTargets.get(device.id)?.appName,
+          activeAppWindowPid: this.recentAppTargets.get(device.id)?.windowPid,
         }
         : {}),
     };
@@ -918,10 +919,14 @@ export class JarvisCoreService {
           }
           return launched;
         }
+        case 'app:close':
+          return this.appAdapter.closeApp(parameters.appId as string, signal);
         case 'app:inventory':
           return this.appAdapter.inventory(signal);
         case 'comms:handoff_email':
           return this.communications.handoffEmail(parameters, signal);
+        case 'comms:handoff_whatsapp':
+          return this.communications.handoffWhatsApp(parameters, signal);
         case 'comms:unsupported':
           return this.communications.unsupported(parameters.channel, parameters.reason);
         case 'desktop:save_and_verify': {
@@ -1074,6 +1079,7 @@ export class JarvisCoreService {
         case 'desktop:paste_clipboard':
         case 'desktop:list_windows':
         case 'desktop:focus_window':
+        case 'desktop:close_window':
           return this.desktopAgent.execute({ operation: opRequest.operation, parameters } as unknown as DesktopAction, signal);
         case 'file:list':
           return this.fileAdapter.list(parameters.path);
@@ -1520,7 +1526,7 @@ export class JarvisCoreService {
     const needsManage = isMemory || approval.operation.startsWith('schedule:') ||
       approval.operation.startsWith('plugin:') || approval.operation.startsWith('workflow:') || approval.operation.startsWith('dev:') ||
       approval.operation.startsWith('gateway:') || approval.operation.startsWith('workspace:');
-    const needsApp = approval.operation === 'app:launch' || approval.operation.startsWith('desktop:') ||
+    const needsApp = approval.operation === 'app:launch' || approval.operation === 'app:close' || approval.operation.startsWith('desktop:') ||
       approval.operation.startsWith('file:') || approval.operation.startsWith('terminal:') ||
       approval.operation.startsWith('comms:');
     if (needsManage && !approver.permissions.includes(Permission.DEVICE_MANAGE)) {

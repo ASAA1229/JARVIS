@@ -1,6 +1,7 @@
 import { spawn, spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
+import { tmpdir } from 'node:os';
 import { setTimeout as delay } from 'node:timers/promises';
 import { chromium } from 'playwright-core';
 import { createServer } from 'node:net';
@@ -14,8 +15,9 @@ const freePort = () => new Promise((resolve, reject) => {
 const port = await freePort();
 const ownerToken = 'browser-e2e-owner-token-2026-0123456789abcdef';
 const stamp = String(Date.now());
-const statePath = `./data/browser-smoke-devices-${stamp}.json`;
-const auditPath = `./data/browser-smoke-audit-${stamp}.log`;
+const testDataDir = mkdtempSync(path.join(tmpdir(), 'jarvis-browser-smoke-'));
+const statePath = path.join(testDataDir, `devices-${stamp}.json`);
+const auditPath = path.join(testDataDir, `audit-${stamp}.log`);
 const baseUrl = `http://127.0.0.1:${port}`;
 
 // ---- Browser selection -------------------------------------------------------------------------------
@@ -183,6 +185,29 @@ try {
   }
   if (!(await page.locator('#header-device-name').innerText()).includes('JARVIS Browser Companion')) {
     throw new Error('Browser enrollment did not update the device identity UI');
+  }
+
+  // A second browser cannot use the first-device bootstrap once an active owner device exists.
+  const secondContext = await browser.newContext();
+  try {
+    const secondPage = await secondContext.newPage();
+    await secondPage.goto(`${baseUrl}/companion`, { waitUntil: 'domcontentloaded' });
+    secondPage.on('dialog', async (dialog) => {
+      if (dialog.type() === 'prompt') await dialog.accept(ownerToken);
+      else await dialog.dismiss();
+    });
+    const bootstrapResponse = secondPage.waitForResponse((response) =>
+      response.url().endsWith('/api/enrollment/challenge') && response.request().method() === 'POST',
+    );
+    await secondPage.locator('#btn-create-challenge').click();
+    if ((await bootstrapResponse).status() !== 403) {
+      throw new Error('Bootstrap enrollment must remain closed while an active device exists');
+    }
+    await secondPage.waitForFunction(() =>
+      document.getElementById('challenge-status')?.textContent.includes('active device exists'),
+    );
+  } finally {
+    await secondContext.close();
   }
 
   // Recovery list is loaded through the authenticated signed-request path.
@@ -616,7 +641,7 @@ try {
   // the fixture begins. Retry detector frames for up to 15 seconds so CI
   // scheduling and the guard duration cannot make this orchestration test flaky.
   for (let attempt = 0; attempt < 30 && !wakeCaptureStarted; attempt++) {
-    await hud.evaluate(() => window.__wakeCallback('hey_jarvis', 0.99));
+    await hud.evaluate(() => window.__wakeCallback('hey_jarvis', 0.99, { rms: 100 }));
     try {
       await hud.waitForFunction((count) => window.__mockRecognizers.length === count + 1, wakeRecognizerIndex, { timeout: 500 });
       wakeCaptureStarted = true;
@@ -812,7 +837,5 @@ try {
       delay(3000),
     ]);
   }
-  for (const path of [statePath, auditPath, `${statePath}.tmp`, `${auditPath}.tmp`]) {
-    if (existsSync(path)) rmSync(path, { force: true });
-  }
+  rmSync(testDataDir, { recursive: true, force: true });
 }

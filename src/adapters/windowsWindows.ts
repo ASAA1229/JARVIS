@@ -121,18 +121,27 @@ export function validateWindowTarget(target: unknown): string | undefined {
 }
 
 /**
- * Discovers and focuses top-level windows using Win32/.NET process APIs. It never
- * sends input to a window; input is the desktop agent's job and is always gated
- * by the PolicyGateway before either module is called.
+ * Discovers, focuses, and gracefully closes top-level windows using Win32/.NET
+ * process APIs. It never force-terminates a process; state-changing calls are
+ * gated by the PolicyGateway before either module is called.
  */
 export class WindowsWindowManager {
+  constructor(private readonly runScript?: (script: string, signal?: AbortSignal, timeoutMs?: number) => Promise<string>) {}
+
   public isSupportedHost(): boolean {
-    return process.platform === 'win32';
+    return this.runScript !== undefined || process.platform === 'win32';
   }
 
   private async runPowerShell(script: string, signal?: AbortSignal, timeoutMs = 8_000): Promise<string> {
     if (!this.isSupportedHost()) throw new WindowsAgentError('unsupported', 'Window management is available only on Windows.');
     const guarded = '$ErrorActionPreference = "Stop"; ' + LOCKED_DESKTOP_GUARD + '; ' + script;
+    if (this.runScript) {
+      try {
+        return (await this.runScript(guarded, signal, timeoutMs)).trim();
+      } catch (error) {
+        throw classifyPowerShellError(error, signal);
+      }
+    }
     const encoded = Buffer.from(guarded, 'utf16le').toString('base64');
     try {
       const { stdout } = await execFileAsync(
@@ -279,6 +288,69 @@ export class WindowsWindowManager {
       };
     } catch (error) {
       return failureResult(error, { operation: 'desktop:focus_window' }, false, signal);
+    }
+  }
+
+  /** Sends a graceful WM_CLOSE only to one uniquely identified application window. */
+  public async closeWindow(target: WindowTarget, signal?: AbortSignal): Promise<ExecutionResult> {
+    const invalid = validateWindowTarget(target);
+    if (invalid) {
+      return { success: false, outcome: VerificationOutcome.VERIFIED_FAILURE, error: invalid, failureKind: 'unsupported', evidence: { host: 'windows', operation: 'desktop:close_window' } };
+    }
+
+    let closeAttempted = false;
+    let closeRequested = false;
+    try {
+      const matches = await this.findWindows(target, signal);
+      if (matches.length === 0) {
+        return { success: false, outcome: VerificationOutcome.VERIFIED_FAILURE, error: 'No matching application window is open.', failureKind: 'unavailable', evidence: { host: 'windows', operation: 'desktop:close_window', matches: 0 } };
+      }
+      if (matches.length > 1) {
+        return {
+          success: false,
+          outcome: VerificationOutcome.VERIFIED_FAILURE,
+          error: `${matches.length} windows matched; name the window more precisely so JARVIS does not close the wrong one.`,
+          failureKind: 'target_mismatch',
+          evidence: { host: 'windows', operation: 'desktop:close_window', matches: matches.length, candidates: matches.slice(0, 8).map((window) => `${window.processName}: ${window.title}`) },
+        };
+      }
+
+      const window = matches[0];
+      const quote = (value: string) => value.replace(/'/g, "''");
+      const script = [
+        "Add-Type -TypeDefinition 'using System; using System.Runtime.InteropServices; public class JarvisCloseWindow { [DllImport(\"user32.dll\", SetLastError=true)] public static extern bool PostMessage(IntPtr hWnd, uint msg, IntPtr wParam, IntPtr lParam); }' -ErrorAction SilentlyContinue",
+        `$process = Get-Process -Id ${window.pid} -ErrorAction Stop`,
+        `if ($process.ProcessName -ne '${quote(window.processName)}' -or $process.MainWindowTitle -ne '${quote(window.title)}') { throw 'TARGET_MISMATCH' }`,
+        '$handle = $process.MainWindowHandle',
+        "if ($handle -eq [IntPtr]::Zero) { throw 'NO_WINDOW' }",
+        'if (-not [JarvisCloseWindow]::PostMessage($handle, 0x0010, [IntPtr]::Zero, [IntPtr]::Zero)) { throw "CLOSE_POST_FAILED" }',
+        '[Console]::Out.WriteLine("CLOSE_REQUESTED")',
+      ].join('; ');
+      closeAttempted = true;
+      const output = await this.runPowerShell(script, signal);
+      if (!output.includes('CLOSE_REQUESTED')) {
+        return { success: false, outcome: VerificationOutcome.UNCERTAIN, error: 'Windows did not confirm whether the graceful close request was delivered; check the application before retrying.', evidence: { host: 'windows', operation: 'desktop:close_window', closeRequestOutcomeKnown: false } };
+      }
+      closeRequested = true;
+      await delay(350, undefined, { signal }).catch(() => undefined);
+      const remaining = await this.findWindows({ pid: window.pid }, signal);
+      if (remaining.length === 0) {
+        return {
+          success: true,
+          outcome: VerificationOutcome.VERIFIED_SUCCESS,
+          data: { pid: window.pid, processName: window.processName, title: window.title, status: 'Window closed' },
+          evidence: { host: 'windows', mechanism: 'WM_CLOSE + window snapshot readback', closeRequestAcknowledged: true, windowClosed: true, processTerminated: false },
+        };
+      }
+      return {
+        success: true,
+        outcome: VerificationOutcome.PARTIAL_SUCCESS,
+        data: { pid: window.pid, processName: window.processName, title: window.title, status: 'Close requested; window remains open' },
+        error: 'The application received a graceful close request but its window remains open, possibly because it is waiting for a save or confirmation.',
+        evidence: { host: 'windows', mechanism: 'WM_CLOSE + window snapshot readback', closeRequestAcknowledged: true, windowClosed: false, processTerminated: false },
+      };
+    } catch (error) {
+      return failureResult(error, { operation: 'desktop:close_window', closeRequested }, closeAttempted, signal);
     }
   }
 }

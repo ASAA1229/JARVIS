@@ -221,6 +221,33 @@ describe('JARVIS Core Security & Lifecycle Verification', { concurrency: false }
     assert.ok(approveRes.data);
   });
 
+  test('FLOW-02b: approved app close uses the guarded desktop adapter seam', async () => {
+    const closeCalls: string[] = [];
+    const originalClose = jarvis.appAdapter.closeApp.bind(jarvis.appAdapter);
+    jarvis.appAdapter.closeApp = async (appName: string) => {
+      closeCalls.push(appName);
+      return {
+        success: true,
+        outcome: VerificationOutcome.VERIFIED_SUCCESS,
+        data: { status: 'Window closed' },
+        evidence: { closeRequestAcknowledged: true, windowClosed: true, processTerminated: false },
+      };
+    };
+
+    try {
+      const pending = await jarvis.submitRequest(companionSessionId, 'Close Notepad');
+      assert.equal(pending.state, TaskState.AWAITING_APPROVAL);
+      assert.deepEqual(closeCalls, [], 'the application is not closed before approval');
+
+      const result = await jarvis.approveTask(pending.approvalId!, companionSessionId);
+      assert.equal(result.success, true);
+      assert.equal(result.outcome, VerificationOutcome.VERIFIED_SUCCESS);
+      assert.deepEqual(closeCalls, ['Notepad']);
+    } finally {
+      jarvis.appAdapter.closeApp = originalClose;
+    }
+  });
+
   test('FLOW-03: Partial adapter evidence is not represented as completed or verified', async () => {
     jarvis.systemAdapter.getOsInfo = async () => ({
       success: true,

@@ -192,9 +192,9 @@
         </div>
         <div class="card-body">
           <div id="enrollment-unregistered">
-            <p class="muted">No enrolled browser companion. Authorize a one-time challenge, then enroll this browser with a device-bound Ed25519 key. Android network enrollment remains a separate integration step.</p>
+            <p class="muted">No enrolled browser companion. For first-device setup or recovery when no active devices remain, use the owner-token bootstrap challenge. To add a device while another is active, create an enrollment transaction from that device's Security panel, then enter its transaction reference and one-time code below. Android network enrollment remains a separate integration step.</p>
             <div class="action-row">
-              <button id="btn-create-challenge" class="btn btn-primary">Generate Enrollment Challenge</button>
+              <button id="btn-create-challenge" class="btn btn-primary">Bootstrap First Device</button>
               <button id="btn-enroll-browser" class="btn btn-secondary">Enroll This Browser (WebCrypto)</button>
               <a id="btn-sso-login" class="btn btn-secondary hidden" href="/auth/sso/login">Sign in with ASAA SSO</a>
             </div>
