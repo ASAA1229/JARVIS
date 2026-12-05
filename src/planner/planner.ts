@@ -636,7 +636,7 @@ export class LocalHeuristicPlanner implements IAIPlannerProvider {
       }
       return { intent: 'Launch an installed application and enter explicit text', operations: [{ operation: 'desktop:launch_and_type', parameters: { appId, text: suppliedText }, justification: 'User requested a bounded app launch followed by explicit text entry' }], confidence: 0.9, explanation: 'Will discover the installed app by its Start menu name, verify its window identity from trusted process metadata, then enter the supplied text after approval. If the app has no reliable identity or does not expose a writable control, JARVIS will not guess or claim verified text entry.' };
     }
-    const writeIntoNotepad = requestText.match(/^\s*(?:please\s+)?(?:write|type|enter)\s+(?:the following\s+)?(.+?)\s+(?:in|into)\s+(?:the\s+)?notepad\s*$/i);
+    const writeIntoNotepad = requestText.match(/^\s*(?:please\s+)?write\s+(?:the following\s+)?(.+?)\s+(?:in|into)\s+(?:the\s+)?notepad\s*$/i);
     if (writeIntoNotepad) {
       const writtenText = writeIntoNotepad[1].trim().replace(/^[“"']|[”"']$/g, '').trim();
       if (!writtenText || writtenText.length > 500 || /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/.test(writtenText)) {
