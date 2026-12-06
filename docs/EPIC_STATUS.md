@@ -83,3 +83,8 @@ The weighted epic score remains **65.0%**: JAR-E02/E03/E07/E08 complete (4 × 1.
 ## Epic scoring reconciliation — 2026-12-06 08:36 IST
 
 The 10-epic weighted score remains **65.0%**: JAR-E02/E03/E07/E08 complete locally (4 × 1.00), five partial (5 × 0.50), and JAR-E05 externally blocked (0.00), divided by 10. Exact `new` head `1181edc2344cf50bd3a00555194663847904fc99` passed JARVIS CI run 47257366494. Validation, Android build and VS Code extension unit tests passed; the extension-host job was skipped. This improves current product-CI evidence only; no device, live-integration, DAG recovery or owner-acceptance state is promoted. Release remains **NO-GO**.
+
+
+## Epic scoring reconciliation — final documentation-head CI poll, 2026-12-06
+
+The 10-epic weighted score remains **65.0%**: four complete locally × 1.00, five partial × 0.50 and one externally blocked × 0.00. JARVIS CI run 47601758145 on exact `new` head `f5c62938b3f075b9c8bb9684604d112a40e65ba9` failed only the Android build job after Maven Central returned HTTP 429 for dependency metadata; validation and VS Code extension tests passed, extension-host was skipped. Treat the Android build as **NOT VERIFIED** due external rate limiting. No epic classification is upgraded or downgraded from this transient infrastructure result; release remains NO-GO.
