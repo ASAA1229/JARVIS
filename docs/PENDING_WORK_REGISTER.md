@@ -93,3 +93,14 @@ Exact `new` head `aee3d168338b6cecdcf8ff5999d123d9501964d1` passed JARVIS CI run
 6. Complete privacy/security and operational recovery review, owner-labelled evaluation corpus/thresholds, owner-approved performance budgets and explicit owner acceptance.
 
 The weighted epic score remains 65.0%; no epic status is promoted from CI alone. See the [2026-12-06 organization monitoring report](https://github.com/ASAA1229/organization/blob/new/reports/ORGANIZATION_MONITORING_2026-12-06_0836IST.md).
+
+
+## Monitoring pending-work update — final documentation-head CI poll, 2026-12-06
+
+1. Obtain a successful Android companion build and debug APK on a later exact candidate SHA after Maven Central/Gradle dependency downloads are available. Run 47601758145 failed during Android dependency resolution because Maven Central returned HTTP 429 for multiple POM requests; 14 additional failures had the same rate-limit cause. Do not change dependencies or bypass integrity checks to work around the rate limit.
+2. Preserve the passing validation job 145931340852 and VS Code extension unit-test job 145931340827 from run 47601758145.
+3. Run the VS Code extension-host suite; job 145931341530 was skipped.
+4. Continue physical Windows voice/desktop acceptance and both Android-device enrollment/session/authenticator/recovery acceptance. A CI Android build does not replace physical-device acceptance.
+5. Complete native platform adapter, DAG crash/restart and owner-reconciled recovery evidence, live Jenkins/artifact verification, privacy/operations review and explicit owner acceptance.
+
+The Maven Central HTTP 429 is recorded as an external/transient CI dependency-fetch limitation; its recovery is **NOT VERIFIED**. Progress remains 65.0%. Jenkins remains in use; paid Nexus is intentionally paused and is not a blocker.
