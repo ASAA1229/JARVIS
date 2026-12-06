@@ -90,3 +90,10 @@ Release remains withheld pending physical Windows voice/desktop acceptance, two-
 Release remains withheld pending physical Windows voice/desktop acceptance, both Android-device enrollment/session/authenticator/recovery acceptance, extension-host verification, real-platform adapter validation, DAG crash/recovery evidence, live Jenkins/artifact integration, privacy/operations review and explicit owner acceptance. Jenkins remains in use; paid Nexus is intentionally paused and is not a blocker. Branch promotion timing remains owner-controlled and is not a blocker.
 
 See the [2026-12-06 organization monitoring report](https://github.com/ASAA1229/organization/blob/new/reports/ORGANIZATION_MONITORING_2026-12-06_0836IST.md).
+
+
+## Monitoring release-gate reconciliation — final documentation-head CI poll, 2026-12-06
+
+**Decision: NO-GO.** JARVIS CI run [47601758145](https://github.com/ASAA1229/JARVIS/actions/runs/47601758145) on exact `new` head `f5c62938b3f075b9c8bb9684604d112a40e65ba9` completed **FAILURE**: validation and VS Code extension tests passed, but Android build job 145931340580 failed while resolving Gradle dependencies after Maven Central returned HTTP 429 for multiple artifacts; APK publication was skipped. Extension-host job 145931341530 was skipped. The Android build is **NOT VERIFIED** on this head; the observed failure is an external dependency-fetch rate limit, not an established source-code defect.
+
+Release remains withheld pending a successful Android build/artifact, extension-host verification, physical Windows and both Android-device acceptance, real-platform adapter validation, DAG crash/recovery evidence, live Jenkins/artifact integration, privacy/operations review and explicit owner acceptance. Jenkins remains in use; paid Nexus is intentionally paused and is not a blocker. Branch promotion timing remains owner-controlled and is not a blocker.
