@@ -81,3 +81,15 @@ Jenkins remains in use. Paid Nexus is intentionally paused and is not a blocker.
 7. Obtain owner acceptance after evidence is attached.
 
 Exact `new` head `aee3d168338b6cecdcf8ff5999d123d9501964d1` passed JARVIS CI run 47025612957. This does not close physical-device or owner gates. No source, configuration, script, workflow, test, dependency or secret was changed.
+
+
+## Monitoring pending-work update — 2026-12-06 08:36 IST
+
+1. Run the VS Code extension-host suite; job 144787955262 in exact-head JARVIS CI run 47257366494 was **SKIPPED**. Preserve the successful validation, Android build and extension unit-test evidence from the same run.
+2. Complete physical Windows acceptance on the target MSI: microphone, local wake/STT, interruption, application interaction, safe action confirmation and observable outcomes.
+3. Complete acceptance on both physical Android phones: device enrollment, per-device identity/session binding, authenticator enrollment/recovery, revocation and offline/online behavior.
+4. Validate native platform adapters, cross-platform behavior, DAG crash/restart and owner-reconciled recovery on target environments; document any hardware-only gaps as NOT TESTED.
+5. Complete live Jenkins job/agent and artifact boundary verification. Paid Nexus remains intentionally paused and is not a blocker; do not activate it.
+6. Complete privacy/security and operational recovery review, owner-labelled evaluation corpus/thresholds, owner-approved performance budgets and explicit owner acceptance.
+
+The weighted epic score remains 65.0%; no epic status is promoted from CI alone. See the [2026-12-06 organization monitoring report](https://github.com/ASAA1229/organization/blob/new/reports/ORGANIZATION_MONITORING_2026-12-06_0836IST.md).
