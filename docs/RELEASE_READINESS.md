@@ -81,3 +81,12 @@ Release remains withheld pending Windows and two-Android physical acceptance, cr
 **Decision: NO-GO.** JARVIS CI run [47025612957](https://github.com/ASAA1229/JARVIS/actions/runs/47025612957) passed on exact `new` head `aee3d168338b6cecdcf8ff5999d123d9501964d1`. Android build, validate (including dependency audit, tests, browser security smoke, Python release tooling and SHA-256 manifest/provenance upload) and VS Code extension tests passed; the extension-host job was skipped.
 
 Release remains withheld pending physical Windows voice/desktop acceptance, two-Android-device enrollment/session/authenticator/recovery acceptance, real-platform adapter validation, DAG crash/recovery evidence, live Jenkins/artifact integration, privacy/operations review and explicit owner acceptance. Nexus is intentionally paused and is not a blocker.
+
+
+## Monitoring release-gate reconciliation — 2026-12-06 08:36 IST
+
+**Decision: NO-GO.** Exact `new` head `1181edc2344cf50bd3a00555194663847904fc99` passed JARVIS CI run [47257366494](https://github.com/ASAA1229/JARVIS/actions/runs/47257366494). Validation, Android build and VS Code extension tests passed; extension-host job 144787955262 was skipped. No separate Organization Policy/Governance run was found on this SHA (**NOT TESTED**).
+
+Release remains withheld pending physical Windows voice/desktop acceptance, both Android-device enrollment/session/authenticator/recovery acceptance, extension-host verification, real-platform adapter validation, DAG crash/recovery evidence, live Jenkins/artifact integration, privacy/operations review and explicit owner acceptance. Jenkins remains in use; paid Nexus is intentionally paused and is not a blocker. Branch promotion timing remains owner-controlled and is not a blocker.
+
+See the [2026-12-06 organization monitoring report](https://github.com/ASAA1229/organization/blob/new/reports/ORGANIZATION_MONITORING_2026-12-06_0836IST.md).
