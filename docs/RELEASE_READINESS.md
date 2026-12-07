@@ -103,3 +103,9 @@ Release remains withheld pending a successful Android build/artifact, extension-
 **Decision: NO-GO.** JARVIS CI run [47602147913](https://github.com/ASAA1229/JARVIS/actions/runs/47602147913) passed on exact `new` head `a4d6862aab9034583cb07b1fcfab468ecc5bc217`. Validation, Android build and VS Code extension tests passed; extension-host job 145932578595 was **SKIPPED**. Separate Organization Policy/Governance CI on this exact SHA is **NOT TESTED**. The earlier Maven Central HTTP 429 failure on older SHA `f5c62938b3f075b9c8bb9684604d112a40e65ba9` remains historical and was followed by the current successful Android build.
 
 Release remains withheld pending extension-host verification, physical Windows and both Android-device acceptance, real-platform adapter validation, DAG crash/recovery evidence, live Jenkins/artifact integration, privacy/operations review and explicit owner acceptance. Jenkins remains in use; paid Nexus is intentionally paused and is not a blocker. Branch promotion timing remains owner-controlled and is not a blocker.
+
+## Final documentation-head release poll — 2026-12-07 08:53 IST
+
+**Decision: NO-GO.** JARVIS CI run [47742402488](https://github.com/ASAA1229/JARVIS/actions/runs/47742402488) on final documentation-only `new` head `4c830340d495fd07d03ddaca86a85e76cad665d4` was IN PROGRESS at last poll. Android build and VS Code extension jobs passed; validation was still running; extension-host was skipped. The earlier assessed head run 47602147913 passed validation, Android build and extension tests, with extension-host skipped. Do not treat the newer run as complete until it concludes.
+
+Release remains withheld pending extension-host, physical Windows and both Android-device acceptance, real-platform adapters, DAG crash/recovery, separate Organization Policy evidence, live Jenkins/artifact verification, privacy/operations review and owner acceptance. Paid Nexus is intentionally paused and is not a blocker.
