@@ -57,3 +57,7 @@ Map the confirmed owner decisions into existing epics; do not create duplicates 
 This is a requirements update only; existing development/test status requires current evidence before promotion.
 
 Current monitoring reference — 2026-12-02: project progress estimate 65.0%; JARVIS CI passed on new, Organization gates failed on new and dev. Physical Windows voice and two Android-device acceptance remain open. Epic statuses are not owner acceptance. See [EPIC_STATUS](EPIC_STATUS.md), [PROJECT_STATUS](PROJECT_STATUS.md), and the [organization monitoring report](https://github.com/ASAA1229/organization/blob/new/reports/ORGANIZATION_MONITORING_2026-12-02.md).
+
+## Monitoring reference — 2026-12-07
+
+Weighted epic progress remains **65.0%** (four complete locally × 1.00, five partial × 0.50 and one externally blocked × 0.00, divided by ten). Final documentation-only `new` head before this register refresh: `e26c26aeea9bfe6cc6fe049df7c02c672e3b2c01`; JARVIS CI run [47742844290](https://github.com/ASAA1229/JARVIS/actions/runs/47742844290) passed validation, Android build and VS Code extension tests; extension-host was skipped. Physical-device and owner-acceptance classifications remain unchanged. Jenkins remains in use; paid Nexus is intentionally paused and is not a blocker. See [EPIC_STATUS](EPIC_STATUS.md), [PROJECT_STATUS](PROJECT_STATUS.md), [PENDING_WORK_REGISTER](PENDING_WORK_REGISTER.md) and [RELEASE_READINESS](RELEASE_READINESS.md). Release remains NO-GO.
