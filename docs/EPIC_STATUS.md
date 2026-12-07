@@ -92,3 +92,7 @@ The 10-epic weighted score remains **65.0%**: four complete locally × 1.00, fiv
 ## Epic scoring reconciliation — 2026-12-07 08:53 IST
 
 The 10-epic weighted score remains **65.0%** (JAR-E02/E03/E07/E08 complete locally: 4 × 1.00; five partial: 5 × 0.50; JAR-E05 externally blocked: 0.00; divided by 10). JARVIS CI run 47602147913 passed on exact `new` head `a4d6862aab9034583cb07b1fcfab468ecc5bc217`: validation, Android build and VS Code extension tests passed; extension-host was skipped. No separate Organization Policy/Governance run was found on this SHA (**NOT TESTED**). CI does not upgrade physical-device, real-platform integration, DAG recovery or owner-acceptance states. Release remains **NO-GO**.
+
+## Final documentation-head evidence — 2026-12-07 08:53 IST
+
+Final documentation-only `new` head `4c830340d495fd07d03ddaca86a85e76cad665d4` has JARVIS CI run 47742402488 **IN PROGRESS** at last poll: Android build and VS Code extension jobs passed, validation remained in progress, extension-host skipped. Do not upgrade any epic or report final CI success until the run completes. Weighted score remains 65.0%; physical-device, real-platform, DAG recovery and owner-acceptance states are unchanged. Release remains NO-GO.
