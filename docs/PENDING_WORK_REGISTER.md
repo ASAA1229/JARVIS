@@ -116,3 +116,12 @@ The Maven Central HTTP 429 is recorded as an external/transient CI dependency-fe
 7. Keep Jenkins in use. Paid Nexus remains intentionally paused and is not a blocker; do not activate it.
 
 The earlier Maven Central HTTP 429 Android build failure (run 47601758145 on older SHA `f5c62938b3f075b9c8bb9684604d112a40e65ba9`) is superseded by successful Android build job 145932577355 on current exact head, but historical failure evidence is retained. No implementation classification is promoted from CI alone.
+
+## Final documentation-head pending-work update — 2026-12-07 08:53 IST
+
+1. Poll JARVIS CI run 47742402488 on final documentation-only head `4c830340d495fd07d03ddaca86a85e76cad665d4`; validation job 146376391578 was still IN PROGRESS at last poll. Android build 146376392075 and VS Code extension 146376392181 passed; extension-host 146376393765 was skipped.
+2. Run extension-host coverage and retain the full exact-head validation result.
+3. Continue physical Windows/MSI and both Android-phone acceptance, real macOS/Linux adapter checks, DAG crash/recovery, privacy/security and operational review, and explicit owner acceptance.
+4. Obtain separate Organization Policy/Governance evidence for the current JARVIS candidate; product CI is not a substitute.
+
+Jenkins remains in use; paid Nexus remains intentionally paused and is not a blocker. No implementation classification is promoted from an in-progress workflow.
