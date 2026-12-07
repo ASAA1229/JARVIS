@@ -104,3 +104,15 @@ The weighted epic score remains 65.0%; no epic status is promoted from CI alone.
 5. Complete native platform adapter, DAG crash/restart and owner-reconciled recovery evidence, live Jenkins/artifact verification, privacy/operations review and explicit owner acceptance.
 
 The Maven Central HTTP 429 is recorded as an external/transient CI dependency-fetch limitation; its recovery is **NOT VERIFIED**. Progress remains 65.0%. Jenkins remains in use; paid Nexus is intentionally paused and is not a blocker.
+
+## Monitoring pending-work update — 2026-12-07 08:53 IST
+
+1. Run the VS Code extension-host suite; job 145932578595 in exact-head run 47602147913 was **SKIPPED**.
+2. Complete physical Windows 11/MSI acceptance: microphone, local wake/STT, interruption, desktop application interaction, safe action confirmation and observable outcomes.
+3. Complete acceptance on both physical Android phones: enrollment, per-device identity/session isolation, authenticator enrollment/recovery, revocation and offline/online behavior.
+4. Validate macOS/Linux adapters on supported real environments and complete DAG crash/restart/checkpoint/approval-resume and owner-reconciled recovery acceptance.
+5. Obtain separate Organization Policy/Governance evidence for the exact JARVIS head `a4d6862aab9034583cb07b1fcfab468ecc5bc217`; product CI is not a substitute.
+6. Complete privacy/security and operational recovery review, owner-labelled retrieval corpus/thresholds, owner-approved performance budgets and explicit owner acceptance.
+7. Keep Jenkins in use. Paid Nexus remains intentionally paused and is not a blocker; do not activate it.
+
+The earlier Maven Central HTTP 429 Android build failure (run 47601758145 on older SHA `f5c62938b3f075b9c8bb9684604d112a40e65ba9`) is superseded by successful Android build job 145932577355 on current exact head, but historical failure evidence is retained. No implementation classification is promoted from CI alone.
