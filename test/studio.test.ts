@@ -16,9 +16,15 @@ import { conversationToTrainingRecord, looksSensitive, mergeTrainingRecords, val
 
 // Fixture note: all conversation text below is fictional TEST DATA.
 const PORT = await freePort();
+const STUDIO_PORT = await freePort();
 let server: JarvisServer;
 let dir: string;
-const previousEnv = { token: process.env.JARVIS_OWNER_CONTROL_TOKEN, studio: process.env.JARVIS_STUDIO_DIR, sites: process.env.JARVIS_SITE_CLIENTS_PATH };
+const previousEnv = {
+  token: process.env.JARVIS_OWNER_CONTROL_TOKEN,
+  studio: process.env.JARVIS_STUDIO_DIR,
+  sites: process.env.JARVIS_SITE_CLIENTS_PATH,
+  studioPort: process.env.JARVIS_STUDIO_PORT,
+};
 
 type Who = { sessionId: string; privateKey: string };
 let owner: Who;
@@ -80,6 +86,7 @@ before(async () => {
   process.env.JARVIS_OWNER_CONTROL_TOKEN = 'studio-owner-token-0123456789abcdefghij';
   process.env.JARVIS_STUDIO_DIR = join(dir, 'studio');
   process.env.JARVIS_SITE_CLIENTS_PATH = join(dir, 'site-clients.json');
+  process.env.JARVIS_STUDIO_PORT = String(STUDIO_PORT);
   server = new JarvisServer(PORT, join(dir, 'audit.log'), join(dir, 'devices.json'));
   server.setStudioProviderFactory(() => ({ provider: fakeProvider, model: 'fake-model' }));
   await server.start();
@@ -92,20 +99,17 @@ after(async () => {
   if (previousEnv.token === undefined) delete process.env.JARVIS_OWNER_CONTROL_TOKEN; else process.env.JARVIS_OWNER_CONTROL_TOKEN = previousEnv.token;
   if (previousEnv.studio === undefined) delete process.env.JARVIS_STUDIO_DIR; else process.env.JARVIS_STUDIO_DIR = previousEnv.studio;
   if (previousEnv.sites === undefined) delete process.env.JARVIS_SITE_CLIENTS_PATH; else process.env.JARVIS_SITE_CLIENTS_PATH = previousEnv.sites;
+  if (previousEnv.studioPort === undefined) delete process.env.JARVIS_STUDIO_PORT; else process.env.JARVIS_STUDIO_PORT = previousEnv.studioPort;
   rmSync(dir, { recursive: true, force: true });
 });
 
-test('the Studio shell is served, and path traversal or unknown files are not', async () => {
-  const page = await call('GET', '/studio', null);
-  assert.equal(page.status, 200);
-  const html = await page.text();
-  assert.match(html, /<title>JARVIS Studio<\/title>/);
-  assert.match(html, /<section id="code-view"/);
-  assert.equal((await call('GET', '/studio/studio.js', null)).status, 200);
-  assert.equal((await call('GET', '/studio/studio.css', null)).status, 200);
-  assert.equal((await call('GET', '/studio/..%2fpackage.json', null)).status, 404);
-  assert.equal((await call('GET', '/studio/../../package.json', null)).status, 404);
-  assert.equal((await call('GET', '/studio/studioStore.ts', null)).status, 404);
+test('the previous Studio URL redirects to the standalone owner Studio', async () => {
+  const page = await fetch(`http://127.0.0.1:${PORT}/studio`, { redirect: 'manual' });
+  assert.equal(page.status, 302);
+  assert.equal(page.headers.get('location'), `http://127.0.0.1:${STUDIO_PORT}/studio/`);
+  const asset = await fetch(`http://127.0.0.1:${PORT}/studio/studio.js`, { redirect: 'manual' });
+  assert.equal(asset.status, 302);
+  assert.equal(asset.headers.get('location'), `http://127.0.0.1:${STUDIO_PORT}/studio/studio.js`);
 });
 
 test('chat API requires a signed owner session', async () => {

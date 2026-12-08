@@ -37,10 +37,10 @@ class MainActivity : Activity() {
         }
         startPanel.addView(title, params())
         startPanel.addView(TextView(this).apply {
-            text = "Connect to your separately authenticated Studio service. Use HTTPS on Wi-Fi. HTTP is allowed only for a debug APK connected to localhost through adb reverse."
+            text = "Connect to the separately authenticated text Studio. Use HTTPS on Wi-Fi. HTTP is allowed only for a debug APK connected to localhost through adb reverse."
         }, params())
         address = EditText(this).apply {
-            hint = "https://your-pc-host:54403"
+            hint = "https://your-pc-host:54403/standalone/"
             setSingleLine(true)
             setText(preferences.getString("server", ""))
             inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_URI
@@ -53,7 +53,7 @@ class MainActivity : Activity() {
             setOnClickListener {
                 val target = validateUrl(address.text.toString())
                 if (target == null) {
-                    status.text = "Enter a valid HTTPS Studio URL. For debug USB testing, use http://localhost:54403 after adb reverse."
+                    status.text = "Enter a valid HTTPS Studio URL. For debug USB testing, use http://localhost:54403/standalone/ after adb reverse."
                     return@setOnClickListener
                 }
                 allowedOrigin = origin(target)
@@ -125,12 +125,12 @@ class MainActivity : Activity() {
         val host = parsed.host?.lowercase() ?: return null
         if (parsed.userInfo != null || parsed.query != null || parsed.fragment != null) return null
         val path = parsed.path.orEmpty()
-        if (path.isNotEmpty() && path != "/" && path != "/studio" && path != "/studio/") return null
+        if (path.isNotEmpty() && path != "/" && path != "/standalone" && path != "/standalone/") return null
         val localHttp = scheme == "http" && BuildConfig.DEBUG &&
             host == "localhost"
         if (scheme != "https" && !localHttp) return null
         if (parsed.port != -1 && parsed.port !in 1..65535) return null
-        return parsed.buildUpon().path("/studio/").build()
+        return parsed.buildUpon().path("/standalone/").build()
     }
 
     private fun origin(uri: Uri): String =

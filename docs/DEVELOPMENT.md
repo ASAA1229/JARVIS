@@ -69,15 +69,15 @@ Timeout is seconds, range 1–600. Embeddings are optional and separate from cha
 
 ## Standalone JARVIS Studio and Android testing
 
-The standalone Studio runs as its own service and does not require the JARVIS HUD or JARVIS core process. It uses the PC's local Ollama installation, has a separate one-owner password, and issues separate text-generation-only API keys. Keys cannot call HUD actions, device APIs or personal memory.
+The complete owner Studio is served at `http://localhost:54403/studio/`. `npm start` starts both JARVIS Core (default port 3000) and Studio (ports 54403 and 54404); Studio API requests are proxied to Core without changing the signed `DEVICE_MANAGE` session checks. Set `JARVIS_STUDIO_CORE_PORT` if Core uses a non-default port (it otherwise follows `PORT`, then defaults to 3000). The old Core URL (`http://localhost:3000/studio`) redirects to the Studio URL. Since browser identity storage is origin-bound to the port, sign in again with the owner control token at the new URL to enroll this browser there.
 
-Start Ollama and then run:
+The smaller, separately authenticated text Studio remains at `http://localhost:54403/standalone/` and is started by the same `npm start` command. To run Studio separately, keep Core running and use:
 
 ~~~powershell
 npm run studio
 ~~~
 
-Open `http://localhost:54403/studio/`. On first launch, enter the one-time setup code printed by the Studio process and create a unique password of at least 12 characters. The password verifier is stored in `data/studio-owner.json`; API key hashes are stored separately in `data/studio-site-clients.json`. Full API keys are shown only once. Studio chat is sent directly to local Ollama and is not persisted.
+For `/standalone/`, enter the one-time setup code printed by the Studio process and create a unique password of at least 12 characters. The password verifier is stored in `data/studio-owner.json`; its text API key hashes are stored separately in `data/studio-site-clients.json`. Full API keys are shown only once. This limited chat is sent directly to local Ollama and is not persisted.
 
 Build and install the separate debug APK (system Gradle and Android SDK required):
 
@@ -88,9 +88,9 @@ adb reverse tcp:54403 tcp:54403
 adb reverse tcp:54404 tcp:54404
 ~~~
 
-Connect the app to `http://localhost:54403` while the phone is USB-connected. The debug APK restricts cleartext HTTP to localhost for this reverse-forwarded test path. Release APKs require HTTPS.
+Connect the app to `http://localhost:54403/standalone/` while the phone is USB-connected. The debug APK restricts cleartext HTTP to localhost for this reverse-forwarded test path. Release APKs require HTTPS.
 
-For Wi-Fi testing or giving another device access, bind both Studio listeners to the PC's private-LAN address, add that address to `JARVIS_STUDIO_ALLOWED_HOSTS`, and configure `JARVIS_STUDIO_TLS_CERT` and `JARVIS_STUDIO_TLS_KEY` with a certificate trusted by the phone and client devices. Non-loopback listeners refuse to start without TLS. Do not expose the test service to the public internet; use a properly managed HTTPS deployment before doing so. The existing `/studio` page served by `npm start` remains the older HUD-session-bound Studio; use `npm run studio` for the separate login and key service.
+For Wi-Fi testing or giving another device access to the limited `/standalone/` service, bind both Studio listeners to the PC's private-LAN address, add that address to `JARVIS_STUDIO_ALLOWED_HOSTS`, and configure `JARVIS_STUDIO_TLS_CERT` and `JARVIS_STUDIO_TLS_KEY` with a certificate trusted by the phone and client devices. Non-loopback listeners refuse to start without TLS. The full owner Studio and Core API proxy are deliberately loopback-only. Do not expose the test service to the public internet; use a properly managed HTTPS deployment before doing so.
 
 ## 4. Core commands
 
@@ -101,8 +101,8 @@ For Wi-Fi testing or giving another device access, bind both Studio listeners to
 | `npm test` | Node/TypeScript and on-site change-detection tests |
 | `npm run test:browser` | Browser smoke/security tests |
 | `npm run test:ollama` | Ollama connectivity and chat smoke test |
-| `npm start` | Start JARVIS |
-| `npm run studio` | Start the standalone Studio service |
+| `npm start` | Start JARVIS Core and Studio |
+| `npm run studio` | Start Studio separately (Core must already be running) |
 | `npm run site-key -- create <site>` | Create per-site gateway key |
 | `npm run site-key -- list` | List gateway key metadata |
 | `npm run site-key -- revoke <site>` | Revoke site key |

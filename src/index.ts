@@ -31,6 +31,10 @@ async function main() {
   await server.start();
   console.log(`✅ JARVIS Core service is listening on http://127.0.0.1:${config.port}`);
 
+  const { StandaloneStudioServer } = await import('./studio/standaloneServer.js');
+  const studio = new StandaloneStudioServer();
+  await studio.start();
+
   if ((persistenceConfig.mysqlUrl || persistenceConfig.mongoUri) && config.ownerControlToken) {
     const { PersistenceMirror } = await import('./persistence/mirror.js');
     const mirror = new PersistenceMirror({

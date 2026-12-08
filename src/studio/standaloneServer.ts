@@ -1,6 +1,8 @@
 import { randomBytes, timingSafeEqual } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
-import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
+import {
+  createServer, request as httpRequest, type IncomingMessage, type OutgoingHttpHeaders, type Server, type ServerResponse,
+} from 'node:http';
 import { createServer as createHttpsServer, type Server as HttpsServer } from 'node:https';
 import { join, resolve, sep } from 'node:path';
 import { AIProviderError } from '../ai/aiProvider.js';
@@ -8,6 +10,7 @@ import { OllamaProvider } from '../ai/ollamaProvider.js';
 import { AuditLogger } from '../audit/audit.js';
 import { SiteAiGateway } from '../gateway/siteAiGateway.js';
 import { SiteClientStore } from '../gateway/siteClientStore.js';
+import { isStudioStaticPath, serveStudioStatic } from '../server/studioRoutes.js';
 import { StudioOwnerAuth } from './standaloneAuth.js';
 
 const SESSION_COOKIE = 'jarvis_studio_session';
@@ -32,6 +35,7 @@ interface ServerOptions {
   port: number;
   apiHost: string;
   apiPort: number;
+  corePort: number;
   allowedHosts: string[];
   ollamaUrl: string;
   ollamaModel: string;
@@ -58,7 +62,10 @@ function getOptions(env: NodeJS.ProcessEnv): ServerOptions {
   const apiHost = env['JARVIS_STUDIO_API_HOST']?.trim() || host;
   const port = readPort('JARVIS_STUDIO_PORT', env['JARVIS_STUDIO_PORT'], 54403);
   const apiPort = readPort('JARVIS_STUDIO_API_PORT', env['JARVIS_STUDIO_API_PORT'], 54404);
+  const corePort = readPort('JARVIS_STUDIO_CORE_PORT', env['JARVIS_STUDIO_CORE_PORT'] ?? env['PORT'], 3000);
   if (port === apiPort) throw new Error('JARVIS_STUDIO_PORT and JARVIS_STUDIO_API_PORT must be different.');
+  if (port === corePort) throw new Error('JARVIS_STUDIO_PORT must be different from JARVIS_STUDIO_CORE_PORT.');
+  if (apiPort === corePort) throw new Error('JARVIS_STUDIO_API_PORT must be different from JARVIS_STUDIO_CORE_PORT.');
 
   const certPath = env['JARVIS_STUDIO_TLS_CERT']?.trim();
   const keyPath = env['JARVIS_STUDIO_TLS_KEY']?.trim();
@@ -86,7 +93,7 @@ function getOptions(env: NodeJS.ProcessEnv): ServerOptions {
   }
 
   return {
-    host, port, apiHost, apiPort, allowedHosts, ollamaUrl: parsedOllamaUrl.origin,
+    host, port, apiHost, apiPort, corePort, allowedHosts, ollamaUrl: parsedOllamaUrl.origin,
     ollamaModel: env['OLLAMA_MODEL']?.trim() || 'llama3.2:latest',
     authPath: env['JARVIS_STUDIO_AUTH_PATH']?.trim() || './data/studio-owner.json',
     keyPath: env['JARVIS_STUDIO_KEYS_PATH']?.trim() || './data/studio-site-clients.json',
@@ -140,6 +147,12 @@ function safeEqualText(left: string, right: string): boolean {
   return a.length === b.length && timingSafeEqual(a, b);
 }
 
+const HOP_BY_HOP_HEADERS = new Set([
+  'connection', 'keep-alive', 'proxy-authenticate', 'proxy-authorization', 'te',
+  'trailer', 'transfer-encoding', 'upgrade',
+]);
+const MUTATING_METHODS = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
+
 export class StandaloneStudioServer {
   private readonly options: ServerOptions;
   private readonly auth: StudioOwnerAuth;
@@ -173,7 +186,11 @@ export class StandaloneStudioServer {
   async start(): Promise<void> {
     const handler = (req: IncomingMessage, res: ServerResponse) => {
       if (!this.setSecurityHeaders(req, res)) return;
-      void this.handle(req, res).catch(() => json(res, 500, { error: 'Studio request could not be completed.' }));
+      void this.handle(req, res).catch((error: unknown) => {
+        console.error('[Studio] Request failed:', error instanceof Error ? error.name : 'Unknown error');
+        if (!res.headersSent) json(res, 500, { error: 'Studio request could not be completed.' });
+        else res.destroy();
+      });
     };
     this.server = this.options.tls
       ? createHttpsServer(this.options.tls, handler)
@@ -193,6 +210,7 @@ export class StandaloneStudioServer {
       throw error;
     }
     console.log(`JARVIS Studio is listening at ${this.origin()}/studio/`);
+    console.log(`Studio API requests proxy to http://127.0.0.1:${this.options.corePort} (loopback only).`);
     console.log(`Studio text API is listening at ${this.origin(this.options.apiPort)}/v1`);
     if (this.setupToken) console.log(`One-time Studio setup code: ${this.setupToken}`);
   }
@@ -291,19 +309,36 @@ export class StandaloneStudioServer {
     const url = new URL(req.url ?? '/', `${this.options.tls ? 'https' : 'http'}://${req.headers.host ?? 'localhost'}`);
     const method = req.method ?? 'GET';
     const path = url.pathname;
+    if (isStudioStaticPath(path)) {
+      if (!isLoopback(this.options.host)) return json(res, 403, { error: 'The owner Studio is available only on a loopback listener.' });
+      if (method !== 'GET') {
+        res.writeHead(405, { Allow: 'GET' });
+        res.end();
+        return;
+      }
+      return serveStudioStatic(url, res);
+    }
+    if (method === 'GET' && path === '/deviceCrypto.js') {
+      if (!isLoopback(this.options.host)) return json(res, 403, { error: 'The owner Studio is available only on a loopback listener.' });
+      return this.proxyCore(req, res);
+    }
     if (path.startsWith('/api/')) {
-      if (method === 'GET' && path === '/api/studio/auth/status') {
+      if (path !== '/api/standalone-studio' && !path.startsWith('/api/standalone-studio/')) {
+        return this.proxyCore(req, res);
+      }
+      url.pathname = '/api/studio' + path.slice('/api/standalone-studio'.length);
+      if (method === 'GET' && url.pathname === '/api/studio/auth/status') {
         return json(res, 200, { setupRequired: !this.auth.isConfigured() });
       }
-      if (method === 'GET' && path === '/api/studio/auth/session') {
+      if (method === 'GET' && url.pathname === '/api/studio/auth/session') {
         return json(res, 200, { authenticated: this.isAuthenticated(req) });
       }
 
-      if (method === 'POST' && ['/api/studio/auth/setup', '/api/studio/auth/login', '/api/studio/auth/logout'].includes(path) && !this.originAllowed(req)) {
+      if (method === 'POST' && ['/api/studio/auth/setup', '/api/studio/auth/login', '/api/studio/auth/logout'].includes(url.pathname) && !this.originAllowed(req)) {
         return json(res, 403, { error: 'Request origin is not allowed.' });
       }
 
-      if (method === 'POST' && path === '/api/studio/auth/setup') {
+      if (method === 'POST' && url.pathname === '/api/studio/auth/setup') {
         if (!this.setupToken || this.auth.isConfigured()) return json(res, 409, { error: 'Studio owner account is already configured.' });
         const body = await readJson(req);
         if (!body) return json(res, 400, { error: 'Expected a JSON body.' });
@@ -318,7 +353,7 @@ export class StandaloneStudioServer {
         }
       }
 
-      if (method === 'POST' && path === '/api/studio/auth/login') {
+      if (method === 'POST' && url.pathname === '/api/studio/auth/login') {
         const address = clientAddress(req);
         if (!this.allowLoginAttempt(address)) return json(res, 429, { error: 'Too many sign-in attempts. Try again in 15 minutes.' });
         const body = await readJson(req);
@@ -332,7 +367,7 @@ export class StandaloneStudioServer {
         return json(res, 200, { authenticated: true });
       }
 
-      if (method === 'POST' && path === '/api/studio/auth/logout') {
+      if (method === 'POST' && url.pathname === '/api/studio/auth/logout') {
         const sessionId = cookieValue(req);
         if (sessionId) this.sessions.delete(sessionId);
         const secure = this.options.tls ? '; Secure' : '';
@@ -342,18 +377,18 @@ export class StandaloneStudioServer {
 
       if (!this.isAuthenticated(req)) return json(res, 401, { error: 'Sign in to JARVIS Studio.' });
 
-      if (method === 'GET' && path === '/api/studio/config') {
+      if (method === 'GET' && url.pathname === '/api/studio/config') {
         return json(res, 200, {
           apiBaseUrl: this.apiBaseUrl(req),
           model: this.options.ollamaModel,
         });
       }
 
-      if (method === 'GET' && path === '/api/studio/keys') {
+      if (method === 'GET' && url.pathname === '/api/studio/keys') {
         return json(res, 200, { clients: this.clients.list() });
       }
 
-      if (method === 'POST' && path === '/api/studio/keys') {
+      if (method === 'POST' && url.pathname === '/api/studio/keys') {
         if (!this.originAllowed(req)) return json(res, 403, { error: 'Request origin is not allowed.' });
         const body = await readJson(req);
         if (!body || typeof body['name'] !== 'string') return json(res, 400, { error: 'A key name is required.' });
@@ -367,7 +402,7 @@ export class StandaloneStudioServer {
         }
       }
 
-      const keyMatch = /^\/api\/studio\/keys\/([a-f0-9]{12})$/.exec(path);
+      const keyMatch = /^\/api\/studio\/keys\/([a-f0-9]{12})$/.exec(url.pathname);
       if (method === 'DELETE' && keyMatch) {
         if (!this.originAllowed(req)) return json(res, 403, { error: 'Request origin is not allowed.' });
         try {
@@ -377,7 +412,7 @@ export class StandaloneStudioServer {
         }
       }
 
-      if (method === 'POST' && path === '/api/studio/chat') {
+      if (method === 'POST' && url.pathname === '/api/studio/chat') {
         if (!this.originAllowed(req)) return json(res, 403, { error: 'Request origin is not allowed.' });
         const body = await readJson(req);
         if (!body || !Array.isArray(body['messages']) || body['messages'].length < 1 || body['messages'].length > 20) {
@@ -422,14 +457,78 @@ export class StandaloneStudioServer {
       res.end();
       return;
     }
+    if (method !== 'GET') {
+      res.writeHead(405, { Allow: 'GET' });
+      res.end();
+      return;
+    }
     return this.serveStatic(path, res);
   }
 
+  private proxyCore(req: IncomingMessage, res: ServerResponse): void {
+    if (!isLoopback(this.options.host)) return json(res, 403, { error: 'Core Studio API proxying is available only on a loopback listener.' });
+    if (MUTATING_METHODS.has((req.method ?? 'GET').toUpperCase()) && !this.originAllowed(req)) {
+      return json(res, 403, { error: 'Request origin is not allowed.' });
+    }
+
+    const connectionTokens = new Set(
+      (typeof req.headers.connection === 'string' ? req.headers.connection : '')
+        .split(',').map((header) => header.trim().toLowerCase()).filter(Boolean),
+    );
+    const headers: OutgoingHttpHeaders = {};
+    for (const [name, value] of Object.entries(req.headers)) {
+      const normalized = name.toLowerCase();
+      if (value !== undefined && !HOP_BY_HOP_HEADERS.has(normalized) && !connectionTokens.has(normalized)) {
+        headers[name] = value;
+      }
+    }
+    headers['host'] = `127.0.0.1:${this.options.corePort}`;
+
+    let clientDisconnected = false;
+    const upstream = httpRequest({
+      hostname: '127.0.0.1',
+      port: this.options.corePort,
+      method: req.method,
+      path: req.url ?? '/',
+      headers,
+    }, (upstreamResponse) => {
+      const responseHeaders: OutgoingHttpHeaders = {};
+      for (const [name, value] of Object.entries(upstreamResponse.headers)) {
+        const normalized = name.toLowerCase();
+        if (value !== undefined && !HOP_BY_HOP_HEADERS.has(normalized)) responseHeaders[name] = value;
+      }
+      res.writeHead(upstreamResponse.statusCode ?? 502, responseHeaders);
+      upstreamResponse.on('error', (error) => {
+        console.error('[Studio proxy] Core response failed:', error.message);
+        res.destroy(error);
+      });
+      upstreamResponse.pipe(res);
+    });
+
+    upstream.on('error', (error) => {
+      if (clientDisconnected) return;
+      console.error('[Studio proxy] Core request failed:', error.message);
+      if (!res.headersSent) json(res, 502, { error: 'JARVIS Core is unavailable for Studio requests.' });
+      else res.destroy(error);
+    });
+    req.on('aborted', () => {
+      clientDisconnected = true;
+      upstream.destroy();
+    });
+    res.on('close', () => {
+      if (!res.writableEnded) {
+        clientDisconnected = true;
+        upstream.destroy();
+      }
+    });
+    req.pipe(upstream);
+  }
+
   private serveStatic(path: string, res: ServerResponse): void {
-    if (path !== '/studio' && path !== '/studio/' && !path.startsWith('/studio/')) {
+    if (path !== '/standalone' && path !== '/standalone/' && !path.startsWith('/standalone/')) {
       res.writeHead(404); res.end(); return;
     }
-    const relativePath = path === '/studio' || path === '/studio/' ? 'index.html' : path.slice('/studio/'.length);
+    const relativePath = path === '/standalone' || path === '/standalone/' ? 'index.html' : path.slice('/standalone/'.length);
     const segments = relativePath.split('/');
     if (!segments.every((part) => /^[A-Za-z0-9][A-Za-z0-9_.-]*$/.test(part) && !part.includes('..'))) {
       res.writeHead(404); res.end(); return;

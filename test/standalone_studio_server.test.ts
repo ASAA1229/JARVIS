@@ -9,6 +9,7 @@ import { StandaloneStudioServer } from '../src/studio/standaloneServer.js';
 
 const envNames = [
   'JARVIS_STUDIO_HOST', 'JARVIS_STUDIO_PORT', 'JARVIS_STUDIO_API_HOST', 'JARVIS_STUDIO_API_PORT',
+  'JARVIS_STUDIO_CORE_PORT',
   'JARVIS_STUDIO_ALLOWED_HOSTS', 'JARVIS_STUDIO_TLS_CERT', 'JARVIS_STUDIO_TLS_KEY',
   'JARVIS_STUDIO_AUTH_PATH', 'JARVIS_STUDIO_KEYS_PATH', 'JARVIS_STUDIO_AUDIT_PATH',
   'OLLAMA_URL', 'OLLAMA_MODEL',
@@ -18,18 +19,23 @@ let directory: string;
 let service: StandaloneStudioServer;
 let studioPort: number;
 let apiPort: number;
+let corePort: number;
 let modelPort: number;
 let modelServer: ReturnType<typeof createServer>;
+let coreServer: ReturnType<typeof createServer>;
+const proxiedRequests: Array<{ method: string; url: string; headers: Record<string, string | string[] | undefined>; body: string }> = [];
 
 before(async () => {
   directory = mkdtempSync(join(tmpdir(), 'jarvis-studio-service-'));
   studioPort = await freePort();
   apiPort = await freePort();
+  corePort = await freePort();
   modelPort = await freePort();
   process.env['JARVIS_STUDIO_HOST'] = '127.0.0.1';
   process.env['JARVIS_STUDIO_PORT'] = String(studioPort);
   process.env['JARVIS_STUDIO_API_HOST'] = '127.0.0.1';
   process.env['JARVIS_STUDIO_API_PORT'] = String(apiPort);
+  process.env['JARVIS_STUDIO_CORE_PORT'] = String(corePort);
   process.env['JARVIS_STUDIO_ALLOWED_HOSTS'] = '127.0.0.1';
   delete process.env['JARVIS_STUDIO_TLS_CERT'];
   delete process.env['JARVIS_STUDIO_TLS_KEY'];
@@ -53,12 +59,46 @@ before(async () => {
     res.writeHead(404).end();
   });
   await new Promise<void>((resolve) => modelServer.listen(modelPort, '127.0.0.1', resolve));
+  coreServer = createServer(async (req, res) => {
+    const chunks: Buffer[] = [];
+    for await (const chunk of req) chunks.push(chunk as Buffer);
+    proxiedRequests.push({
+      method: req.method ?? 'GET',
+      url: req.url ?? '/',
+      headers: req.headers,
+      body: Buffer.concat(chunks).toString('utf8'),
+    });
+    if (req.url === '/deviceCrypto.js') {
+      res.setHeader('Content-Type', 'application/javascript');
+      res.end('window.JarvisDeviceCrypto = {};');
+      return;
+    }
+    if (req.url === '/api/owner/login') {
+      res.writeHead(201, { 'Content-Type': 'application/json', 'Set-Cookie': 'owner-session=test; Path=/; HttpOnly' });
+      res.end(JSON.stringify({ challengeToken: 'test-challenge' }));
+      return;
+    }
+    if (req.url?.startsWith('/api/studio/stream')) {
+      res.writeHead(200, { 'Content-Type': 'text/event-stream' });
+      res.write('event: delta\ndata: {"text":"streamed"}\n\n');
+      res.end('event: done\ndata: {}\n\n');
+      return;
+    }
+    if (req.url?.startsWith('/api/')) {
+      res.setHeader('Content-Type', 'application/json');
+      res.end(JSON.stringify({ forwarded: true, path: req.url }));
+      return;
+    }
+    res.writeHead(404).end();
+  });
+  await new Promise<void>((resolve) => coreServer.listen(corePort, '127.0.0.1', resolve));
   service = new StandaloneStudioServer('test-setup-code');
   await service.start();
 });
 
 after(async () => {
   await service.stop();
+  await new Promise<void>((resolve, reject) => coreServer.close((error) => error ? reject(error) : resolve()));
   await new Promise<void>((resolve, reject) => modelServer.close((error) => error ? reject(error) : resolve()));
   rmSync(directory, { recursive: true, force: true });
   for (const [name, value] of previousEnv) {
@@ -67,10 +107,68 @@ after(async () => {
   }
 });
 
-test('standalone Studio has an independent login, text API keys, and no HUD session dependency', async () => {
+test('full owner Studio and its device crypto asset are served on the standalone origin', async () => {
   const origin = `http://127.0.0.1:${studioPort}`;
-  const base = `${origin}/api/studio`;
   const page = await fetch(`${origin}/studio/`);
+  assert.equal(page.status, 200);
+  assert.match(await page.text(), /<section id="code-view"/);
+  assert.equal((await fetch(`${origin}/studio/studio.js`)).status, 200);
+  assert.equal((await fetch(`${origin}/studio/code/code.js`)).status, 200);
+  assert.equal((await fetch(`${origin}/studio/..%2fpackage.json`)).status, 404);
+  const crypto = await fetch(`${origin}/deviceCrypto.js`);
+  assert.equal(crypto.status, 200);
+  assert.match(await crypto.text(), /JarvisDeviceCrypto/);
+});
+
+test('full Studio proxies signed requests and streams without changing the owner API paths', async () => {
+  const origin = `http://127.0.0.1:${studioPort}`;
+  proxiedRequests.length = 0;
+  const read = await fetch(`${origin}/api/studio/conversations?q=garden`, {
+    headers: {
+      Origin: origin,
+      'x-session-id': 'signed-session',
+      'x-request-signature': 'signed-request',
+      Cookie: 'existing-owner-cookie=value',
+    },
+  });
+  assert.equal(read.status, 200);
+  assert.deepEqual(await read.json(), { forwarded: true, path: '/api/studio/conversations?q=garden' });
+  assert.equal(proxiedRequests[0]?.url, '/api/studio/conversations?q=garden');
+  assert.equal(proxiedRequests[0]?.headers['x-session-id'], 'signed-session');
+  assert.equal(proxiedRequests[0]?.headers['x-request-signature'], 'signed-request');
+  assert.equal(proxiedRequests[0]?.headers.cookie, 'existing-owner-cookie=value');
+
+  const login = await fetch(`${origin}/api/owner/login`, {
+    method: 'POST',
+    headers: { Origin: origin, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ ownerToken: 'owner-token' }),
+  });
+  assert.equal(login.status, 201);
+  assert.equal(login.headers.get('set-cookie'), 'owner-session=test; Path=/; HttpOnly');
+  assert.deepEqual(await login.json(), { challengeToken: 'test-challenge' });
+  assert.equal(proxiedRequests[1]?.body, '{"ownerToken":"owner-token"}');
+
+  const stream = await fetch(`${origin}/api/studio/stream`, {
+    method: 'POST',
+    headers: { Origin: origin, 'Content-Type': 'application/json' },
+    body: '{}',
+  });
+  assert.match(stream.headers.get('content-type') ?? '', /text\/event-stream/);
+  assert.match(await stream.text(), /event: delta[\s\S]*event: done/);
+
+  const crossOrigin = await fetch(`${origin}/api/owner/login`, {
+    method: 'POST',
+    headers: { Origin: 'https://attacker.example', 'Content-Type': 'application/json' },
+    body: JSON.stringify({ ownerToken: 'owner-token' }),
+  });
+  assert.equal(crossOrigin.status, 403);
+  assert.equal(proxiedRequests.length, 3);
+});
+
+test('standalone text Studio keeps its separate login and text API keys under /standalone/', async () => {
+  const origin = `http://127.0.0.1:${studioPort}`;
+  const base = `${origin}/api/standalone-studio`;
+  const page = await fetch(`${origin}/standalone/`);
   assert.equal(page.status, 200);
   assert.match(await page.text(), /Set up the owner account/);
   assert.deepEqual(await (await fetch(`${base}/auth/session`)).json(), { authenticated: false });

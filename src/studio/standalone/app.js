@@ -33,7 +33,7 @@ function showAuthMode(setupRequired) {
 }
 
 async function showWorkspace() {
-  const config = await api('/api/studio/config');
+  const config = await api('/api/standalone-studio/config');
   state.apiBaseUrl = config.apiBaseUrl;
   state.model = config.model;
   $('model-label').textContent = `Local model · ${config.model}`;
@@ -72,7 +72,7 @@ async function loadKeys() {
   const root = $('keys-list');
   root.replaceChildren();
   try {
-    const { clients } = await api('/api/studio/keys');
+    const { clients } = await api('/api/standalone-studio/keys');
     if (!clients.length) {
       const empty = document.createElement('p');
       empty.className = 'muted';
@@ -99,7 +99,7 @@ async function loadKeys() {
           if (!window.confirm(`Revoke the API key "${client.name}"? This takes effect immediately.`)) return;
           revoke.disabled = true;
           try {
-            await api(`/api/studio/keys/${encodeURIComponent(client.id)}`, { method: 'DELETE' });
+            await api(`/api/standalone-studio/keys/${encodeURIComponent(client.id)}`, { method: 'DELETE' });
             await loadKeys();
           } catch (error) {
             revoke.disabled = false;
@@ -140,12 +140,12 @@ async function authenticate(path, fields) {
 
 async function initialize() {
   try {
-    const { setupRequired } = await api('/api/studio/auth/status');
+    const { setupRequired } = await api('/api/standalone-studio/auth/status');
     if (setupRequired) {
       showAuthMode(true);
       return;
     }
-    const { authenticated } = await api('/api/studio/auth/session');
+    const { authenticated } = await api('/api/standalone-studio/auth/session');
     if (authenticated) {
       await showWorkspace();
       return;
@@ -158,7 +158,7 @@ async function initialize() {
 
 $('setup-form').addEventListener('submit', (event) => {
   event.preventDefault();
-  authenticate('/api/studio/auth/setup', {
+  authenticate('/api/standalone-studio/auth/setup', {
     setupCode: $('setup-code').value,
     password: $('setup-password').value,
   });
@@ -166,12 +166,12 @@ $('setup-form').addEventListener('submit', (event) => {
 
 $('login-form').addEventListener('submit', (event) => {
   event.preventDefault();
-  authenticate('/api/studio/auth/login', { password: $('login-password').value });
+  authenticate('/api/standalone-studio/auth/login', { password: $('login-password').value });
 });
 
 $('signout').addEventListener('click', async () => {
   try {
-    await api('/api/studio/auth/logout', { method: 'POST' });
+    await api('/api/standalone-studio/auth/logout', { method: 'POST' });
     state.messages = [];
     $('workspace').hidden = true;
     $('auth').hidden = false;
@@ -201,7 +201,7 @@ $('chat-form').addEventListener('submit', async (event) => {
   prompt.value = '';
   renderMessages();
   try {
-    const { reply } = await api('/api/studio/chat', {
+    const { reply } = await api('/api/standalone-studio/chat', {
       method: 'POST',
       body: { messages: state.messages.slice(-20) },
     });
@@ -224,7 +224,7 @@ $('create-key-form').addEventListener('submit', async (event) => {
   const button = $('create-key-form').querySelector('button[type="submit"]');
   button.disabled = true;
   try {
-    const result = await api('/api/studio/keys', { method: 'POST', body: { name } });
+    const result = await api('/api/standalone-studio/keys', { method: 'POST', body: { name } });
     $('new-key').textContent = result.apiKey;
     $('key-endpoint').textContent = `API endpoint: ${result.apiBaseUrl}`;
     $('key-dialog').showModal();

@@ -24,13 +24,13 @@ Start Ollama using the installed local service/application. Confirm the model:
 ollama list
 ~~~
 
-Start JARVIS from repository root:
+Start JARVIS from repository root. This starts Core and the Studio web services together:
 
 ~~~powershell
 npm start
 ~~~
 
-Open `http://127.0.0.1:3000/`. Stop with normal process shutdown (Ctrl+C in foreground). Do not delete runtime state to force a restart.
+Open `http://127.0.0.1:3000/` for the core HUD or `http://127.0.0.1:54403/studio/` for Studio. Stop both with normal process shutdown (Ctrl+C in foreground). Do not delete runtime state to force a restart.
 
 ## 3. Health and monitoring
 
