@@ -125,3 +125,17 @@ The earlier Maven Central HTTP 429 Android build failure (run 47601758145 on old
 4. Obtain separate Organization Policy/Governance evidence for the current JARVIS candidate; product CI is not a substitute.
 
 Jenkins remains in use; paid Nexus remains intentionally paused and is not a blocker. No implementation classification is promoted from an in-progress workflow.
+
+## Monitoring pending-work update — 2026-12-08 08:40 IST
+
+The final documentation-head workflow poll is now complete: JARVIS CI run [47743346979](https://github.com/ASAA1229/JARVIS/actions/runs/47743346979) passed on exact `new` head `581fafd95a2a434e06418215a48cfb7bda1a28a0`. Android build 146379430891, VS Code extension tests 146379431178 and validation 146379431192 passed; extension-host job 146379432424 was **SKIPPED**. This supersedes the 2026-12-07 in-progress poll for that older run/head; retain the earlier record as history.
+
+1. Run VS Code extension-host coverage and record the result on a future exact candidate SHA.
+2. Complete physical Windows 11/MSI acceptance: microphone, local wake/STT, interruption, desktop application interaction, safe action confirmation and observable outcomes.
+3. Complete acceptance on both physical Android phones: enrollment, per-device identity/session isolation, authenticator enrollment/recovery, revocation and offline/online behavior.
+4. Validate macOS/Linux adapters on supported real environments and complete DAG crash/restart/checkpoint/approval-resume and owner-reconciled recovery acceptance.
+5. Obtain separate Organization Policy/Governance evidence for the current JARVIS candidate; product CI is not a substitute (**NOT TESTED** on `581fafd95a2a434e06418215a48cfb7bda1a28a0`).
+6. Complete privacy/security and operational recovery review, owner-labelled retrieval corpus/thresholds, owner-approved performance budgets and explicit owner acceptance.
+7. Keep Jenkins in use. Paid Nexus remains intentionally paused and is not a blocker; do not activate it.
+
+Weighted epic progress remains **65.0%**. No implementation or acceptance classification is promoted from CI alone.
