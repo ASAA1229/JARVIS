@@ -139,3 +139,7 @@ The final documentation-head workflow poll is now complete: JARVIS CI run [47743
 7. Keep Jenkins in use. Paid Nexus remains intentionally paused and is not a blocker; do not activate it.
 
 Weighted epic progress remains **65.0%**. No implementation or acceptance classification is promoted from CI alone.
+
+## Final documentation-head CI poll — 2026-12-08 08:40 IST
+
+JARVIS documentation-head CI run [47976894906](https://github.com/ASAA1229/JARVIS/actions/runs/47976894906) on exact new head 49e4cb8309f73a806b2eb92daf802468a229b5f4 completed **SUCCESS**. VS Code extension job 147176382417, validation job 147176382733 and Android build job 147176383094 passed; extension-host job 147176383744 was **SKIPPED**. This supersedes the preceding in-progress poll for this run. Validation included the current dependency/SBOM, type/build, test, browser-security, release-tooling and artifact-provenance checks. No development, integration, physical-device or owner-acceptance classification is promoted; weighted epic progress remains **65.0%** and release remains **NO-GO**. Separate Organization Policy/Governance evidence on this JARVIS SHA remains **NOT TESTED**.
