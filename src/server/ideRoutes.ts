@@ -214,6 +214,7 @@ export class IdeRoutes {
         persona: [ctx.persona().trim(), ideRules(request)].filter(Boolean).join('\n\n'),
         ...(key.ownerDeviceId ? { deviceId: key.ownerDeviceId } : {}), ...(request.model ? { model: request.model } : {}),
         ...(editor ? { extraSystem: [editor] } : {}), temperature: 0.3,
+        maxTokens: request.mode === 'chat' ? 768 : 2048,
       }, controller.signal, models)) {
         if (event.type === 'meta') {
           referenceItems = event.meta.sources.length; local = event.meta.local;

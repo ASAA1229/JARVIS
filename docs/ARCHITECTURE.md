@@ -77,7 +77,7 @@ The abstraction is designed to accommodate future OpenAI, Gemini and Anthropic a
 ~~~dotenv
 OLLAMA_URL=http://localhost:11434
 OLLAMA_MODEL=llama3.2:latest
-OLLAMA_TIMEOUT=120
+OLLAMA_TIMEOUT=180
 JARVIS_EMBED_MODEL=nomic-embed-text
 ~~~
 
