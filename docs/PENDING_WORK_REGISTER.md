@@ -160,3 +160,11 @@ The final documentation-head workflow [48221046049](https://github.com/ASAA1229/
 2. Poll Android build job 148021039242 to a terminal result and record APK/artifact evidence.
 3. Run extension-host coverage; complete physical Windows and both Android-device acceptance; validate real macOS/Linux adapters; complete DAG recovery, privacy/operations and owner acceptance.
 4. Obtain separate Organization Policy/Governance evidence for the candidate SHA (**NOT TESTED**).
+
+## Final exact-head CI result — 2026-12-09 08:55 IST
+
+JARVIS CI run [48221224610](https://github.com/ASAA1229/JARVIS/actions/runs/48221224610) on exact `new` head `56676742b716ff1b40a800a3d9bdc7cc91a340a0` completed **FAILURE** at 2026-12-09 03:30:58 UTC. Android build job 148021707166 and VS Code extension job 148021707547 passed; validation job 148021707566 failed `npm audit --audit-level=moderate` with one CRITICAL `mongodb` finding (GHSA-qmhq-mh7j-xr7c and GHSA-77w5-j825-v4qm); extension-host job 148021708956 was **SKIPPED**. The audit's suggested forced update to `mongodb@7.10.0` is breaking and was not applied. This supersedes the previous IN PROGRESS poll for run 48221224610 and confirms the critical finding on the current assessed `new` head. No dependency or implementation changes were made. Weighted epic progress remains **65.0%**; release remains **NO-GO**.
+
+1. Review MongoDB dependency ancestry and select a compatible, non-forced remediation with owner review; rerun dependency audit, tests, build, SBOM and provenance on a new exact candidate SHA.
+2. Run extension-host coverage; complete physical Windows and both Android-device acceptance; validate real macOS/Linux adapters; complete DAG recovery, privacy/operations and owner acceptance.
+3. Obtain separate Organization Policy/Governance evidence for the candidate SHA (**NOT TESTED**).
