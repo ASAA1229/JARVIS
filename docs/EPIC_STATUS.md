@@ -104,3 +104,9 @@ The 10-epic weighted score remains **65.0%**: JAR-E02/E03/E07/E08 complete local
 ## Final documentation-head CI poll — 2026-12-08 08:40 IST
 
 JARVIS documentation-head CI run [47976894906](https://github.com/ASAA1229/JARVIS/actions/runs/47976894906) on exact new head 49e4cb8309f73a806b2eb92daf802468a229b5f4 completed **SUCCESS**. VS Code extension job 147176382417, validation job 147176382733 and Android build job 147176383094 passed; extension-host job 147176383744 was **SKIPPED**. This supersedes the preceding in-progress poll for this run. Validation included the current dependency/SBOM, type/build, test, browser-security, release-tooling and artifact-provenance checks. No development, integration, physical-device or owner-acceptance classification is promoted; weighted epic progress remains **65.0%** and release remains **NO-GO**. Separate Organization Policy/Governance evidence on this JARVIS SHA remains **NOT TESTED**.
+
+## Monitoring evidence update — 2026-12-09 08:55 IST
+
+JARVIS `new` head `b0fae9407a6795432ee6eaa90907a35b9a29c505` completed CI run [47977352189](https://github.com/ASAA1229/JARVIS/actions/runs/47977352189) on 2026-12-08 UTC with overall **SUCCESS**. Validation job 147177922334, VS Code extension job 147177922822 and Android build job 147177922833 passed; VS Code extension-host job 147177924591 was **SKIPPED**. This supersedes the previous queued/in-progress statement for this exact head. Separate Organization Policy/Governance CI on this exact JARVIS SHA remains **NOT TESTED**.
+
+This is verification evidence only; no epic is upgraded to DEVICE VERIFIED, ACCEPTED or RELEASED. Weighted progress remains **65.0%** (4 complete × 1.00, 5 partial × 0.50, 1 externally blocked × 0.00, divided by 10). Release remains **NO-GO**.
