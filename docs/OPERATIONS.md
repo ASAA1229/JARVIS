@@ -94,6 +94,10 @@ Update the website secret after rotation. The laptop must remain awake for local
 
 Runtime state is stored in local files under configured paths (commonly `data/`): device state, audit records, encrypted personal memory, encrypted document library (`documents.enc`) and derived vectors (`documents.enc.vectors`), conversation history, task journals, workflow/plugin registries, sync queues and gateway metadata.
 
+- Optional PostgreSQL and/or MySQL mirrors store supported structured records, Studio conversations, approvals, IDE captures and selected protected state files. MongoDB stores encrypted learning episodes, memory items, learning events and batches. Configure `JARVIS_POSTGRES_URL` (database `jarvis` is created when missing), `JARVIS_MYSQL_URL` and `MONGODB_URI`; startup syncs periodically and keeps local files as the working copy/fallback.
+- This is not a byte-for-byte backup of every runtime artifact: SQLite/RAG indexes, model weights, credentials, `.env`, arbitrary user files and media are not copied by the database mirror. Keep a separate encrypted backup and verify its restore.
+- PostgreSQL connection identity needs permission to create the configured database on first startup and to create its schema. Use a dedicated least-privilege local account for ongoing use; do not use a superuser in a production deployment.
+- To persist owner-approved launches across restarts, set `JARVIS_REMEMBER_LAUNCH_PERSISTENT=true` in the ignored `.env`. Only the exact `app:launch` parameter set on the approving enrolled device is remembered. Other actions, devices and apps still require their own approval; payment/financial exclusions remain enforced. Set it to `false` and restart to remove persistent launch grants, or revoke the enrolled device.
 - Keep data/, .env, keys and local state out of Git and public shares.
 - Use encrypted, access-controlled backup storage.
 - Back up from a consistent application state; prefer supported export or clean shutdown.

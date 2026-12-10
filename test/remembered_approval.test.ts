@@ -50,6 +50,73 @@ test('approved app launch is remembered across gateway restarts for the same dev
   assert.equal(differentApp.requiresApproval, true);
 });
 
+test('persistent app launch approval survives restarts and stays bound to the same device and parameters', () => {
+  const previousTtl = process.env.JARVIS_REMEMBER_LAUNCH_MINUTES;
+  const previousPersistent = process.env.JARVIS_REMEMBER_LAUNCH_PERSISTENT;
+  process.env.JARVIS_REMEMBER_LAUNCH_MINUTES = '0';
+  process.env.JARVIS_REMEMBER_LAUNCH_PERSISTENT = 'true';
+  try {
+    const first = new PolicyGateway(new AuditLogger(auditPath), grantPath, ownerToken);
+    const request = { operation: 'app:launch', parameters: { appId: 'notepad' } };
+    const pending = first.createApprovalRequest('task-persistent', device.id, request.operation, request.parameters, RiskTier.MEDIUM);
+    assert.deepEqual(first.resolveApproval(pending.id, true, device.id), { success: true });
+
+    const restarted = new PolicyGateway(new AuditLogger(auditPath), grantPath, ownerToken);
+    const repeated = restarted.evaluate(request, device, 'task-after-restart');
+    assert.equal(repeated.allowed, true);
+    assert.equal(repeated.requiresApproval, false);
+
+    const otherDevice = { ...device, id: 'dev-another-owner' };
+    const crossDevice = restarted.evaluate(request, otherDevice, 'task-other-device');
+    assert.equal(crossDevice.allowed, false);
+    assert.equal(crossDevice.requiresApproval, true);
+
+    const changedParameters = restarted.evaluate(
+      { operation: 'app:launch', parameters: { appId: 'calculator' } },
+      device,
+      'task-changed-parameters',
+    );
+    assert.equal(changedParameters.allowed, false);
+    assert.equal(changedParameters.requiresApproval, true);
+  } finally {
+    if (previousTtl === undefined) delete process.env.JARVIS_REMEMBER_LAUNCH_MINUTES;
+    else process.env.JARVIS_REMEMBER_LAUNCH_MINUTES = previousTtl;
+    if (previousPersistent === undefined) delete process.env.JARVIS_REMEMBER_LAUNCH_PERSISTENT;
+    else process.env.JARVIS_REMEMBER_LAUNCH_PERSISTENT = previousPersistent;
+  }
+});
+
+test('turning persistent app launch approval off discards stored persistent grants', () => {
+  const previousTtl = process.env.JARVIS_REMEMBER_LAUNCH_MINUTES;
+  const previousPersistent = process.env.JARVIS_REMEMBER_LAUNCH_PERSISTENT;
+  process.env.JARVIS_REMEMBER_LAUNCH_MINUTES = '0';
+  process.env.JARVIS_REMEMBER_LAUNCH_PERSISTENT = 'true';
+  try {
+    const first = new PolicyGateway(new AuditLogger(auditPath), grantPath, ownerToken);
+    const request = { operation: 'app:launch', parameters: { appId: 'notepad' } };
+    const pending = first.createApprovalRequest('task-persistent-revoke', device.id, request.operation, request.parameters, RiskTier.MEDIUM);
+    assert.deepEqual(first.resolveApproval(pending.id, true, device.id), { success: true });
+
+    process.env.JARVIS_REMEMBER_LAUNCH_PERSISTENT = 'false';
+    const restarted = new PolicyGateway(new AuditLogger(auditPath), grantPath, ownerToken);
+    const evaluation = restarted.evaluate(request, device, 'task-after-revocation');
+    assert.equal(evaluation.allowed, false);
+    assert.equal(evaluation.requiresApproval, true);
+
+    process.env.JARVIS_REMEMBER_LAUNCH_PERSISTENT = 'true';
+    const enabledAgain = new PolicyGateway(new AuditLogger(auditPath), grantPath, ownerToken);
+    const afterReenable = enabledAgain.evaluate(request, device, 'task-after-reenable');
+    assert.equal(afterReenable.allowed, false);
+    assert.equal(afterReenable.requiresApproval, true);
+  } finally {
+    if (previousTtl === undefined) delete process.env.JARVIS_REMEMBER_LAUNCH_MINUTES;
+    else process.env.JARVIS_REMEMBER_LAUNCH_MINUTES = previousTtl;
+    if (previousPersistent === undefined) delete process.env.JARVIS_REMEMBER_LAUNCH_PERSISTENT;
+    else process.env.JARVIS_REMEMBER_LAUNCH_PERSISTENT = previousPersistent;
+  }
+});
+
+
 test('remembered approval never bypasses fresh approval for other state-changing operations', () => {
   const first = new PolicyGateway(new AuditLogger(auditPath), grantPath, ownerToken);
   const launch = { operation: 'app:launch', parameters: { appId: 'notepad' } };

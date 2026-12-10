@@ -1,10 +1,10 @@
 /**
- * Database persistence for JARVIS (MySQL + MongoDB).
+ * Database persistence for JARVIS (PostgreSQL/MySQL + MongoDB).
  *
  * The runtime stores are synchronous local files (the authoritative working copy and the fallback). This
  * module makes the databases the durable home of that data:
- *   - startup restore: any state file missing locally is rebuilt from MySQL before the server opens it;
- *   - write-behind sync: changed state files, Studio chats, approvals and IDE captures go to MySQL; learning
+ *   - startup restore: any state file missing locally is rebuilt from a configured SQL store before the server opens it;
+ *   - write-behind sync: changed state files, Studio chats, approvals and IDE captures go to SQL; learning
  *     content (episodes, memory items, learning events, batches) goes to MongoDB, on an interval and at shutdown;
  *   - fallback: when a database is unreachable nothing is lost or blocked. Local files keep working and the next
  *     sync catches up. Errors are reported by code only, never with a connection string.
@@ -18,6 +18,7 @@ import type { StudioConversation } from '../studio/studioStore.js';
 import { safeDbError, type PersistenceConfig } from './config.js';
 import { MongoDocStore } from './mongoStore.js';
 import { MySqlStore } from './mysqlStore.js';
+import { PostgresStore } from './postgresStore.js';
 
 const MAX_FILE_BYTES = 32 * 1024 * 1024;
 
@@ -28,11 +29,25 @@ export interface MirrorSources {
 }
 
 export interface MirrorStatus {
+  postgres: 'off' | 'up' | 'down';
   mysql: 'off' | 'up' | 'down';
   mongo: 'off' | 'up' | 'down';
   lastSyncAt?: number;
   lastError?: string;
   synced: { files: number; conversations: number; approvals: number; captures: number; documents: number };
+}
+
+interface RelationalStore {
+  connect(): Promise<void>;
+  close(): Promise<void>;
+  fileHashes(): Promise<Map<string, string>>;
+  listFiles(): Promise<string[]>;
+  getFile(name: string): Promise<Buffer | undefined>;
+  putFile(name: string, content: Buffer, mtimeMs: number): Promise<string>;
+  conversationStamps(): Promise<Map<string, string>>;
+  upsertConversation(conversation: StudioConversation): Promise<void>;
+  upsertApproval(approval: { id: string; queue: string; itemId: string; status: string; batchId?: string; summary?: string; createdAt: number }): Promise<void>;
+  upsertCapture(capture: { id: string; status: string; source?: string; keyId?: string; receivedAt: string; prompt?: string }): Promise<void>;
 }
 
 export interface MirrorOptions {
@@ -66,41 +81,46 @@ function atomicWrite(path: string, content: Buffer): void {
  */
 export async function restoreMissingStateFiles(options: Pick<MirrorOptions, 'config' | 'ownerControlToken' | 'statePath' | 'auditPath' | 'log'>): Promise<string[]> {
   const { config, ownerControlToken, statePath, auditPath } = options;
-  if (!config.mysqlUrl) return [];
-  const store = new MySqlStore(config.mysqlUrl, ownerControlToken);
+  const stores: RelationalStore[] = [];
+  if (config.postgresUrl) stores.push(new PostgresStore(config.postgresUrl, ownerControlToken));
+  if (config.mysqlUrl) stores.push(new MySqlStore(config.mysqlUrl, ownerControlToken));
   const restored: string[] = [];
-  try {
-    await store.connect();
-    const stateBase = basename(statePath);
-    const auditBase = basename(auditPath);
-    for (const name of await store.listFiles()) {
-      if (!isMirroredStateFile(name, stateBase, auditBase)) continue;
-      const target = name === auditBase ? resolve(auditPath) : join(dirname(resolve(statePath)), name);
-      if (existsSync(target)) continue;
-      const content = await store.getFile(name);
-      if (!content) continue;
-      atomicWrite(target, content);
-      restored.push(name);
+  const stateBase = basename(statePath);
+  const auditBase = basename(auditPath);
+  for (const store of stores) {
+    try {
+      await store.connect();
+      for (const name of await store.listFiles()) {
+        if (!isMirroredStateFile(name, stateBase, auditBase)) continue;
+        const target = name === auditBase ? resolve(auditPath) : join(dirname(resolve(statePath)), name);
+        if (existsSync(target)) continue;
+        const content = await store.getFile(name);
+        if (!content) continue;
+        atomicWrite(target, content);
+        restored.push(name);
+      }
+    } catch (error) {
+      options.log?.(`Database restore skipped (${safeDbError(error)}); continuing with local files`);
+    } finally {
+      await store.close().catch(() => undefined);
     }
-    if (restored.length) options.log?.(`Restored ${restored.length} state file(s) from MySQL`);
-  } catch (error) {
-    options.log?.(`MySQL restore skipped (${safeDbError(error)}); continuing with local files`);
-  } finally {
-    await store.close().catch(() => undefined);
   }
+  if (restored.length) options.log?.(`Restored ${restored.length} state file(s) from configured SQL database(s)`);
   return restored;
 }
 
 export class PersistenceMirror {
+  private postgres?: PostgresStore;
   private mysql?: MySqlStore;
   private mongo?: MongoDocStore;
   private timer?: NodeJS.Timeout;
   private running = false;
-  private readonly fileHashes = new Map<string, string>();
+  private readonly fileHashes = { postgres: new Map<string, string>(), mysql: new Map<string, string>() };
   private status: MirrorStatus;
 
   constructor(private readonly options: MirrorOptions) {
     this.status = {
+      postgres: options.config.postgresUrl ? 'down' : 'off',
       mysql: options.config.mysqlUrl ? 'down' : 'off',
       mongo: options.config.mongoUri ? 'down' : 'off',
       synced: { files: 0, conversations: 0, approvals: 0, captures: 0, documents: 0 },
@@ -112,6 +132,11 @@ export class PersistenceMirror {
 
   private async connect(): Promise<void> {
     const { config, ownerControlToken } = this.options;
+    if (config.postgresUrl && !this.postgres) {
+      const store = new PostgresStore(config.postgresUrl, ownerControlToken);
+      try { await store.connect(); this.postgres = store; this.status.postgres = 'up'; this.log('PostgreSQL persistence connected'); }
+      catch (error) { this.status.postgres = 'down'; this.status.lastError = `postgres:${safeDbError(error)}`; await store.close().catch(() => undefined); }
+    }
     if (config.mysqlUrl && !this.mysql) {
       const store = new MySqlStore(config.mysqlUrl, ownerControlToken);
       try { await store.connect(); this.mysql = store; this.status.mysql = 'up'; this.log('MySQL persistence connected'); }
@@ -126,7 +151,7 @@ export class PersistenceMirror {
 
   /** Starts the periodic sync (first run migrates everything already on disk). */
   async start(): Promise<void> {
-    if (this.status.mysql === 'off' && this.status.mongo === 'off') return;
+    if (this.status.postgres === 'off' && this.status.mysql === 'off' && this.status.mongo === 'off') return;
     await this.syncOnce();
     this.timer = setInterval(() => { void this.syncOnce(); }, this.options.config.syncIntervalMs);
     this.timer.unref();
@@ -136,8 +161,10 @@ export class PersistenceMirror {
     if (this.timer) clearInterval(this.timer);
     this.timer = undefined;
     await this.syncOnce().catch(() => undefined);
+    await this.postgres?.close().catch(() => undefined);
     await this.mysql?.close().catch(() => undefined);
     await this.mongo?.close().catch(() => undefined);
+    this.postgres = undefined;
     this.mysql = undefined;
     this.mongo = undefined;
   }
@@ -148,8 +175,12 @@ export class PersistenceMirror {
     this.running = true;
     try {
       await this.connect();
+      if (this.postgres) {
+        try { await this.syncRelational(this.postgres, this.fileHashes.postgres); this.status.postgres = 'up'; }
+        catch (error) { this.status.postgres = 'down'; this.status.lastError = `postgres:${safeDbError(error)}`; await this.postgres.close().catch(() => undefined); this.postgres = undefined; }
+      }
       if (this.mysql) {
-        try { await this.syncMysql(this.mysql); this.status.mysql = 'up'; }
+        try { await this.syncRelational(this.mysql, this.fileHashes.mysql); this.status.mysql = 'up'; }
         catch (error) { this.status.mysql = 'down'; this.status.lastError = `mysql:${safeDbError(error)}`; await this.mysql.close().catch(() => undefined); this.mysql = undefined; }
       }
       if (this.mongo) {
@@ -163,12 +194,12 @@ export class PersistenceMirror {
     return this.getStatus();
   }
 
-  private async syncMysql(store: MySqlStore): Promise<void> {
+  private async syncRelational(store: RelationalStore, fileHashes: Map<string, string>): Promise<void> {
     const { statePath, auditPath, sources } = this.options;
     const dir = dirname(resolve(statePath));
     const stateBase = basename(statePath);
     const auditBase = basename(auditPath);
-    if (this.fileHashes.size === 0) for (const [name, hash] of await store.fileHashes()) this.fileHashes.set(name, hash);
+    if (fileHashes.size === 0) for (const [name, hash] of await store.fileHashes()) fileHashes.set(name, hash);
     const candidates = new Map<string, string>();
     if (existsSync(dir)) for (const name of readdirSync(dir)) if (isMirroredStateFile(name, stateBase, auditBase)) candidates.set(name, join(dir, name));
     if (existsSync(auditPath)) candidates.set(auditBase, resolve(auditPath));
@@ -178,9 +209,9 @@ export class PersistenceMirror {
       if (!stat.isFile() || stat.size > MAX_FILE_BYTES) continue;
       let content: Buffer; try { content = readFileSync(path); } catch { continue; }
       const hash = sha(content);
-      if (this.fileHashes.get(name) === hash) continue;
+      if (fileHashes.get(name) === hash) continue;
       await store.putFile(name, content, stat.mtimeMs);
-      this.fileHashes.set(name, hash);
+      fileHashes.set(name, hash);
       files++;
     }
     this.status.synced.files += files;
