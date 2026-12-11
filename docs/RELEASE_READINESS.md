@@ -41,16 +41,13 @@ Release may move from NO-GO only when:
 
 A green unit-test job alone is insufficient. A conditional release, if ever considered, must document non-P0 exclusions, mitigations, expiry and owner approval. No such exception is currently approved.
 
-
 ## Update 2026-11-13: post-merge local evidence
 
 PRs #63/#64 are merged into `new`; the historical six failures pass. Local final results: lint, build, 497 tests (one environment-sensitive Notepad E2E flake that passes alone), 3 script tests, browser smoke, 33 Python tests and a clean `npm audit`. Decision remains **NO-GO**: GitHub exact-head CI, physical MSI voice/desktop acceptance, two-phone acceptance, Jenkins/Nexus live evidence and owner sign-off are outstanding.
 
-
 ## Update 2026-11-14: batch reconciliation
 
 Coordinator rerun at `66b3411`: lint pass, 546/546 node tests, 3/3 script tests. Documentation-owner run at `3e4b9d1`: lint pass, 543 of 547 node tests, with 4 `e2e_recovery` failures caused by a fixed-port (3899) collision with a concurrent process. Not CI VERIFIED. New local evidence: signed release bundle (GAP-018), macOS/Linux adapters with mocked runner only (GAP-019/020, NOT TESTED on hardware), adapter-contract suite (GAP-022), offline evaluation harness and performance baseline (GAP-006/007/015). Decision remains **NO-GO**.
-
 
 ## Update 2026-11-15
 
@@ -74,14 +71,11 @@ Physical Windows voice and desktop acceptance, two Android-device acceptance, re
 
 Release remains withheld pending Windows and two-Android physical acceptance, cross-platform adapter validation, DAG recovery/operations evidence and owner approval. Jenkins is in use; paid Nexus remains intentionally paused, not a blocker.
 
-
-
 ## Monitoring release-gate reconciliation — 2026-12-04 08:38 IST
 
 **Decision: NO-GO.** JARVIS CI run [47025612957](https://github.com/ASAA1229/JARVIS/actions/runs/47025612957) passed on exact `new` head `aee3d168338b6cecdcf8ff5999d123d9501964d1`. Android build, validate (including dependency audit, tests, browser security smoke, Python release tooling and SHA-256 manifest/provenance upload) and VS Code extension tests passed; the extension-host job was skipped.
 
 Release remains withheld pending physical Windows voice/desktop acceptance, two-Android-device enrollment/session/authenticator/recovery acceptance, real-platform adapter validation, DAG crash/recovery evidence, live Jenkins/artifact integration, privacy/operations review and explicit owner acceptance. Nexus is intentionally paused and is not a blocker.
-
 
 ## Monitoring release-gate reconciliation — 2026-12-06 08:36 IST
 
@@ -90,7 +84,6 @@ Release remains withheld pending physical Windows voice/desktop acceptance, two-
 Release remains withheld pending physical Windows voice/desktop acceptance, both Android-device enrollment/session/authenticator/recovery acceptance, extension-host verification, real-platform adapter validation, DAG crash/recovery evidence, live Jenkins/artifact integration, privacy/operations review and explicit owner acceptance. Jenkins remains in use; paid Nexus is intentionally paused and is not a blocker. Branch promotion timing remains owner-controlled and is not a blocker.
 
 See the [2026-12-06 organization monitoring report](https://github.com/ASAA1229/organization/blob/new/reports/ORGANIZATION_MONITORING_2026-12-06_0836IST.md).
-
 
 ## Monitoring release-gate reconciliation — final documentation-head CI poll, 2026-12-06
 
@@ -142,7 +135,6 @@ JARVIS CI run [48221224610](https://github.com/ASAA1229/JARVIS/actions/runs/4822
 
 **Release gate: FAIL / NO-GO.** Current exact-head validation fails on the critical MongoDB dependency audit. Android CI build and VS Code extension tests passed, but extension-host was skipped. Physical-device, cross-platform, separate Organization Policy/Governance and owner-acceptance gates remain open. Do not use the forced breaking upgrade without review.
 
-
 ## Monitoring reconciliation — 2026-12-10 08:17 IST
 
 The current `new` branch head is `a00112996a522751cffeba3e17ae8c92385d73ca` (2026-12-09 17:19:54 UTC; commit message: `docs: update OLLAMA_TIMEOUT to 180 seconds across configuration files and documentation`). Commit inspection shows nine changed paths: `.env.example`, `README.md`, `docs/ARCHITECTURE.md`, `docs/DEVELOPMENT.md`, `src/ai/providerRouter.ts`, `src/pipeline/pipeline.ts`, `src/pipeline/types.ts`, `src/server/ideRoutes.ts`, and `test/ide.test.ts`. This is pre-existing repository history observed by monitoring, not a change made by this monitoring update; no non-Markdown path was edited by this update.
@@ -177,3 +169,16 @@ Branch comparison `main` → `new`: `new` is 63 commits ahead and 12 behind; `ma
 Remaining work: owner-reviewed compatible MongoDB remediation without a forced breaking update; rerun audit, SBOM, TypeScript, build, automated tests, browser smoke, Python release tooling and provenance on one exact candidate; execute extension-host coverage; complete physical Windows and both Android-device acceptance; validate real macOS/Linux adapters; complete DAG crash/restart/checkpoint/approval-resume and owner-reconciled recovery; obtain separate Organization Policy/Governance evidence; complete privacy/operations review and explicit owner acceptance. Jenkins remains in use; paid Nexus is intentionally paused and is not a blocker; branch-promotion timing is owner-controlled and is not a blocker.
 
 This monitoring reconciliation is documentation-only. No source, configuration, script, workflow, test, dependency, secret or other implementation file was modified by this update.
+
+## Cross-repository policy and post-documentation CI update — 2026-12-11 08:16 IST
+
+The JARVIS documentation-only head after this refresh is `aa7ea489dcc7d32ea25227a39ed4d715a19a2215`. Its push workflow [48701445320](https://github.com/ASAA1229/JARVIS/actions/runs/48701445320) was **PENDING** with no jobs returned at the last poll; final result is **NOT VERIFIED**. The latest completed application-evidence run remains [48628263779](https://github.com/ASAA1229/JARVIS/actions/runs/48628263779), which failed the critical MongoDB audit as recorded above.
+
+A cross-repository policy check on Configuration documentation head `b40a48ea84f3049c18d739d14767f3a02e4ee0ce`, run [48701565291](https://github.com/ASAA1229/Configuration/actions/runs/48701565291), now also flags JARVIS dependency changes:
+- `@types/pg ^8.23.1` is a new dependency awaiting approval.
+- The `mongodb` dependency specification differs from the approved policy snapshot.
+- The policy job failed; this is not owner approval. Existing Configuration approval conflicts/missing references and other pending dependency requests remain separately recorded.
+
+The `mongodb@6.22.0` declared in the JARVIS implementation commit remains within the current audit's reported affected range `>=3.3.3 <7.8.0`. No automatic or forced update was applied. JARVIS remains **65.0%**; the new persistence work and tests are not credited as verified because validation failed before the test/build steps. Release remains **NO-GO**.
+
+Remaining owner/governance work includes review of `@types/pg`, reconciliation of the changed MongoDB specification, compatible security remediation, and a passing exact-candidate CI/security/test/provenance matrix. The pending documentation-head run must reach a terminal result before it can be treated as evidence. No dependency, source, test or policy file was changed by this monitoring update.
