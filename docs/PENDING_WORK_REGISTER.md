@@ -181,3 +181,26 @@ Weighted epic progress remains **65.0%**: four complete × 1.00, five partial ×
 Remaining work: review the MongoDB dependency ancestry and select a compatible, non-forced remediation with owner review; rerun dependency audit, tests, build, SBOM and provenance on the resulting exact candidate; execute extension-host coverage; complete physical Windows and both Android-device acceptance; validate real macOS/Linux adapters; complete DAG crash/restart/checkpoint/approval-resume and owner-reconciled recovery; obtain separate Organization Policy/Governance evidence; complete privacy/operations review and explicit owner acceptance. Jenkins remains in use. Paid Nexus is intentionally paused and is not a blocker. Branch promotion timing remains owner-controlled and is not a blocker.
 
 This monitoring update changes Markdown documentation only; it does not modify source code, configuration code, scripts, workflows, tests, dependencies, secrets or repository settings.
+
+## Monitoring reconciliation — 2026-12-11 08:16 IST
+
+**Current branch:** `new`  
+**Exact current head:** `012fe700605b0a3c2b0b7297364e6d3ae106281d` (2026-12-10 19:27:03 UTC; merge commit). The preceding implementation commit `fe06424fb50bb60ea5c00a6f13c258677666283c` (2026-12-10 19:27:01 UTC, `feat: enhance database persistence with PostgreSQL support`) adds optional PostgreSQL persistence, PostgreSQL/MySQL structured-record mirrors, persistent app-launch approval grants, and associated tests. It also changes the declared MongoDB dependency from 6.12.0 to 6.22.0. These are pre-existing branch changes observed by monitoring, not changes made by this documentation update.
+
+**Exact-head CI:** [JARVIS CI run 48628263779](https://github.com/ASAA1229/JARVIS/actions/runs/48628263779) completed **FAILURE** on this exact SHA (created 2026-12-10 19:27:06 UTC; completed 19:28:57 UTC).
+- Validation job 149444848844: **FAIL** at dependency security audit. SBOM generation and lockfile verification passed; TypeScript check/build, automated tests, browser security smoke, Python release-tooling tests, SHA-256 manifest and provenance upload were **SKIPPED** after the audit failure.
+- Android build job 149444848766: **PASS**; debug APK artifact publication step passed.
+- VS Code extension job 149444848341: **PASS**.
+- VS Code extension-host job 149444852368: **SKIPPED**.
+
+The current validation log reports one **CRITICAL** MongoDB Node.js driver SRV-validation finding, affected range `mongodb >=3.3.3 <7.8.0`, advisory [GHSA-qmhq-mh7j-xr7c](https://github.com/advisories/GHSA-qmhq-mh7j-xr7c). The installed/locked version remains within that affected range. `npm audit fix --force` proposes `mongodb@7.10.0` and is explicitly a breaking change; do not apply automatically. The earlier GHSA-77w5-j825-v4qm finding was present in a preceding run; it is not listed in the current run's log and is not asserted as a current-head finding.
+
+The PostgreSQL persistence and persistent-approval tests are present in the new implementation commit but were not executed by the failed validation job. They remain **NOT TESTED** on this exact head. Do not promote the new persistence work to accepted or verified.
+
+**Weighted epic progress remains 65.0%**: four complete × 1.00, five partial × 0.50, one externally blocked × 0.00, divided by ten. The new code changes development evidence but does not change an epic's verified/accepted classification. **Release remains NO-GO.**
+
+Branch comparison `main` → `new`: `new` is 63 commits ahead and 12 behind; `main` head `681673dc3b1fadeb75b498e4969d9fb356680bee`; `new` head `012fe700605b0a3c2b0b7297364e6d3ae106281d`. No merge or promotion was performed.
+
+Remaining work: owner-reviewed compatible MongoDB remediation without a forced breaking update; rerun audit, SBOM, TypeScript, build, automated tests, browser smoke, Python release tooling and provenance on one exact candidate; execute extension-host coverage; complete physical Windows and both Android-device acceptance; validate real macOS/Linux adapters; complete DAG crash/restart/checkpoint/approval-resume and owner-reconciled recovery; obtain separate Organization Policy/Governance evidence; complete privacy/operations review and explicit owner acceptance. Jenkins remains in use; paid Nexus is intentionally paused and is not a blocker; branch-promotion timing is owner-controlled and is not a blocker.
+
+This monitoring reconciliation is documentation-only. No source, configuration, script, workflow, test, dependency, secret or other implementation file was modified by this update.
