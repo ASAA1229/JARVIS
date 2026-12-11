@@ -21,17 +21,14 @@
 
 **Reconciled 2026-11-15 (documentation owner):** development, testing, integration and acceptance columns updated to the verified evidence in PROJECT_STATUS.md. Local evidence is not CI evidence (no GitHub Actions run observed; `gh` unauthenticated) and nothing here is CI VERIFIED.
 
-
 ---
 
 ## 2026-11-19 discovery reconciliation note
 
 Sets 1–12 are complete; all questions were answered “all of the above.” These are candidate requirements only. Existing status rows and evidence remain authoritative and are not upgraded by questionnaire answers. New cross-cutting domains to map: architecture/integration; data governance; security/privacy; CI/CD/infrastructure; quality engineering and acceptance. Requirement-to-epic/story/task/evidence mapping, ownership, dependencies, prioritization and acceptance criteria remain pending.
 
-
 ## Project-specific pending work carried forward (not a status promotion)
 Re-run exact-head CI after DAG hardening; verify physical MSI Windows voice/microphone/wake-word behavior; complete two-Android-phone per-device session acceptance; measure physical false-accept/false-reject voice rates; resolve remaining Notepad E2E environment sensitivity; complete owner-labelled retrieval corpus/thresholds; verify Jenkins/Nexus only with authorized live infrastructure; finish owner acceptance and release gates.
-
 
 ## Evidence reconciliation — 2026-11-20
 
@@ -45,7 +42,6 @@ Re-run exact-head CI after DAG hardening; verify physical MSI Windows voice/micr
 | Release acceptance | Not accepted | Close P0 security, privacy, device, operations and owner gates |
 
 A green `new` CI run must not be generalized to other branches or physical devices. See [Project Status](PROJECT_STATUS.md) and [Pending Work](PENDING_WORK_REGISTER.md).
-
 
 ## Owner decision update — 2026-11-27
 
@@ -73,17 +69,13 @@ Physical Windows and Android validation, real-platform adapters, DAG recovery ac
 
 The 10-epic weighted score remains **65.0%**: JAR-E02/E03/E07/E08 complete (4 × 1.00), five partial (5 × 0.50), and JAR-E05 externally blocked (0.00). The exact-head JARVIS CI pass (run 46798481767 on `b9642ec96869e72ecd73d2258725ccd845e6b40d`) improves CI evidence only; it does not promote device, integration or owner-acceptance classifications. The Organization policy gate on this exact SHA is **NOT TESTED**.
 
-
-
 ## Epic scoring reconciliation — 2026-12-04 08:38 IST
 
 The weighted epic score remains **65.0%**: JAR-E02/E03/E07/E08 complete (4 × 1.00), five partial (5 × 0.50), and JAR-E05 externally blocked (0.00), divided by 10. Exact `new` head `aee3d168338b6cecdcf8ff5999d123d9501964d1` passed JARVIS CI run 47025612957. The VS Code extension-host job was skipped. This improves product-pipeline evidence only; no device, live-integration, DAG recovery or owner-acceptance epic state is promoted. Release remains NO-GO.
 
-
 ## Epic scoring reconciliation — 2026-12-06 08:36 IST
 
 The 10-epic weighted score remains **65.0%**: JAR-E02/E03/E07/E08 complete locally (4 × 1.00), five partial (5 × 0.50), and JAR-E05 externally blocked (0.00), divided by 10. Exact `new` head `1181edc2344cf50bd3a00555194663847904fc99` passed JARVIS CI run 47257366494. Validation, Android build and VS Code extension unit tests passed; the extension-host job was skipped. This improves current product-CI evidence only; no device, live-integration, DAG recovery or owner-acceptance state is promoted. Release remains **NO-GO**.
-
 
 ## Epic scoring reconciliation — final documentation-head CI poll, 2026-12-06
 
@@ -116,7 +108,6 @@ This is verification evidence only; no epic is upgraded to DEVICE VERIFIED, ACCE
 The final documentation-head workflow [48221046049](https://github.com/ASAA1229/JARVIS/actions/runs/48221046049) on exact `new` head `8ad5e3aac8959c98b4a0a9dcc54f0fd3345b0a63` started 2026-12-09 03:27:43 UTC and was **IN PROGRESS** at the last poll. Validation job 148021039592 **FAILED** at `npm audit --audit-level=moderate`; the audit reported one **CRITICAL** `mongodb` finding for versions `>=3.3.3 <7.8.0 || >=6.11.0 <6.22.0`, including GHSA-qmhq-mh7j-xr7c and GHSA-77w5-j825-v4qm. The suggested `npm audit fix --force` would install `mongodb@7.10.0` (breaking change); do not apply automatically. VS Code extension job 148021039615 passed; extension-host job 148021040829 was **SKIPPED**; Android build job 148021039242 was still **IN PROGRESS** at last poll. This supersedes the earlier successful exact-head run as the latest security-gate evidence; preserve run 47977352189 as historical success before the advisory state was refreshed. No dependency or implementation changes were made. Progress remains **65.0%**; release remains **NO-GO**.
 
 No epic is promoted to ACCEPTED or RELEASED. The audit failure and skipped/in-progress jobs update the verification state only; weighted epic progress remains **65.0%**.
-
 
 ## Monitoring reconciliation — 2026-12-10 08:17 IST
 
@@ -152,3 +143,16 @@ Branch comparison `main` → `new`: `new` is 63 commits ahead and 12 behind; `ma
 Remaining work: owner-reviewed compatible MongoDB remediation without a forced breaking update; rerun audit, SBOM, TypeScript, build, automated tests, browser smoke, Python release tooling and provenance on one exact candidate; execute extension-host coverage; complete physical Windows and both Android-device acceptance; validate real macOS/Linux adapters; complete DAG crash/restart/checkpoint/approval-resume and owner-reconciled recovery; obtain separate Organization Policy/Governance evidence; complete privacy/operations review and explicit owner acceptance. Jenkins remains in use; paid Nexus is intentionally paused and is not a blocker; branch-promotion timing is owner-controlled and is not a blocker.
 
 This monitoring reconciliation is documentation-only. No source, configuration, script, workflow, test, dependency, secret or other implementation file was modified by this update.
+
+## Cross-repository policy and post-documentation CI update — 2026-12-11 08:16 IST
+
+The JARVIS documentation-only head after this refresh is `aa7ea489dcc7d32ea25227a39ed4d715a19a2215`. Its push workflow [48701445320](https://github.com/ASAA1229/JARVIS/actions/runs/48701445320) was **PENDING** with no jobs returned at the last poll; final result is **NOT VERIFIED**. The latest completed application-evidence run remains [48628263779](https://github.com/ASAA1229/JARVIS/actions/runs/48628263779), which failed the critical MongoDB audit as recorded above.
+
+A cross-repository policy check on Configuration documentation head `b40a48ea84f3049c18d739d14767f3a02e4ee0ce`, run [48701565291](https://github.com/ASAA1229/Configuration/actions/runs/48701565291), now also flags JARVIS dependency changes:
+- `@types/pg ^8.23.1` is a new dependency awaiting approval.
+- The `mongodb` dependency specification differs from the approved policy snapshot.
+- The policy job failed; this is not owner approval. Existing Configuration approval conflicts/missing references and other pending dependency requests remain separately recorded.
+
+The `mongodb@6.22.0` declared in the JARVIS implementation commit remains within the current audit's reported affected range `>=3.3.3 <7.8.0`. No automatic or forced update was applied. JARVIS remains **65.0%**; the new persistence work and tests are not credited as verified because validation failed before the test/build steps. Release remains **NO-GO**.
+
+Remaining owner/governance work includes review of `@types/pg`, reconciliation of the changed MongoDB specification, compatible security remediation, and a passing exact-candidate CI/security/test/provenance matrix. The pending documentation-head run must reach a terminal result before it can be treated as evidence. No dependency, source, test or policy file was changed by this monitoring update.
