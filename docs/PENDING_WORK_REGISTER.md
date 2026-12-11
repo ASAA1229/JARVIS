@@ -19,7 +19,6 @@ All answers were “all of the above”; these are candidate requirements, not i
 
 Master Requirements Baseline v1.0 remains unchanged. Documentation only: no code, tests, deployment, merge, paid services or release are authorized.
 
-
 ## Organization verification update — 2026-11-20
 
 - Re-run and record CI on `dev` and `main`; the current organization audit found no workflow runs for those branches, so they remain NOT TESTED.
@@ -68,8 +67,6 @@ Keep local-first/no-paid-cloud defaults and explicit approval for sensitive acti
 
 Jenkins remains in use. Paid Nexus is intentionally paused and is not a blocker. No code, workflow, test, dependency or configuration changes were made.
 
-
-
 ## Monitoring pending-work update — 2026-12-04 08:38 IST
 
 1. Complete physical MSI Windows 11 microphone, wake-word, STT, voice interruption and desktop-action acceptance.
@@ -82,7 +79,6 @@ Jenkins remains in use. Paid Nexus is intentionally paused and is not a blocker.
 
 Exact `new` head `aee3d168338b6cecdcf8ff5999d123d9501964d1` passed JARVIS CI run 47025612957. This does not close physical-device or owner gates. No source, configuration, script, workflow, test, dependency or secret was changed.
 
-
 ## Monitoring pending-work update — 2026-12-06 08:36 IST
 
 1. Run the VS Code extension-host suite; job 144787955262 in exact-head JARVIS CI run 47257366494 was **SKIPPED**. Preserve the successful validation, Android build and extension unit-test evidence from the same run.
@@ -93,7 +89,6 @@ Exact `new` head `aee3d168338b6cecdcf8ff5999d123d9501964d1` passed JARVIS CI run
 6. Complete privacy/security and operational recovery review, owner-labelled evaluation corpus/thresholds, owner-approved performance budgets and explicit owner acceptance.
 
 The weighted epic score remains 65.0%; no epic status is promoted from CI alone. See the [2026-12-06 organization monitoring report](https://github.com/ASAA1229/organization/blob/new/reports/ORGANIZATION_MONITORING_2026-12-06_0836IST.md).
-
 
 ## Monitoring pending-work update — final documentation-head CI poll, 2026-12-06
 
@@ -169,7 +164,6 @@ JARVIS CI run [48221224610](https://github.com/ASAA1229/JARVIS/actions/runs/4822
 2. Run extension-host coverage; complete physical Windows and both Android-device acceptance; validate real macOS/Linux adapters; complete DAG recovery, privacy/operations and owner acceptance.
 3. Obtain separate Organization Policy/Governance evidence for the candidate SHA (**NOT TESTED**).
 
-
 ## Monitoring reconciliation — 2026-12-10 08:17 IST
 
 The current `new` branch head is `a00112996a522751cffeba3e17ae8c92385d73ca` (2026-12-09 17:19:54 UTC; commit message: `docs: update OLLAMA_TIMEOUT to 180 seconds across configuration files and documentation`). Commit inspection shows nine changed paths: `.env.example`, `README.md`, `docs/ARCHITECTURE.md`, `docs/DEVELOPMENT.md`, `src/ai/providerRouter.ts`, `src/pipeline/pipeline.ts`, `src/pipeline/types.ts`, `src/server/ideRoutes.ts`, and `test/ide.test.ts`. This is pre-existing repository history observed by monitoring, not a change made by this monitoring update; no non-Markdown path was edited by this update.
@@ -204,3 +198,16 @@ Branch comparison `main` → `new`: `new` is 63 commits ahead and 12 behind; `ma
 Remaining work: owner-reviewed compatible MongoDB remediation without a forced breaking update; rerun audit, SBOM, TypeScript, build, automated tests, browser smoke, Python release tooling and provenance on one exact candidate; execute extension-host coverage; complete physical Windows and both Android-device acceptance; validate real macOS/Linux adapters; complete DAG crash/restart/checkpoint/approval-resume and owner-reconciled recovery; obtain separate Organization Policy/Governance evidence; complete privacy/operations review and explicit owner acceptance. Jenkins remains in use; paid Nexus is intentionally paused and is not a blocker; branch-promotion timing is owner-controlled and is not a blocker.
 
 This monitoring reconciliation is documentation-only. No source, configuration, script, workflow, test, dependency, secret or other implementation file was modified by this update.
+
+## Cross-repository policy and post-documentation CI update — 2026-12-11 08:16 IST
+
+The JARVIS documentation-only head after this refresh is `aa7ea489dcc7d32ea25227a39ed4d715a19a2215`. Its push workflow [48701445320](https://github.com/ASAA1229/JARVIS/actions/runs/48701445320) was **PENDING** with no jobs returned at the last poll; final result is **NOT VERIFIED**. The latest completed application-evidence run remains [48628263779](https://github.com/ASAA1229/JARVIS/actions/runs/48628263779), which failed the critical MongoDB audit as recorded above.
+
+A cross-repository policy check on Configuration documentation head `b40a48ea84f3049c18d739d14767f3a02e4ee0ce`, run [48701565291](https://github.com/ASAA1229/Configuration/actions/runs/48701565291), now also flags JARVIS dependency changes:
+- `@types/pg ^8.23.1` is a new dependency awaiting approval.
+- The `mongodb` dependency specification differs from the approved policy snapshot.
+- The policy job failed; this is not owner approval. Existing Configuration approval conflicts/missing references and other pending dependency requests remain separately recorded.
+
+The `mongodb@6.22.0` declared in the JARVIS implementation commit remains within the current audit's reported affected range `>=3.3.3 <7.8.0`. No automatic or forced update was applied. JARVIS remains **65.0%**; the new persistence work and tests are not credited as verified because validation failed before the test/build steps. Release remains **NO-GO**.
+
+Remaining owner/governance work includes review of `@types/pg`, reconciliation of the changed MongoDB specification, compatible security remediation, and a passing exact-candidate CI/security/test/provenance matrix. The pending documentation-head run must reach a terminal result before it can be treated as evidence. No dependency, source, test or policy file was changed by this monitoring update.
