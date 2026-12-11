@@ -156,3 +156,13 @@ A cross-repository policy check on Configuration documentation head `b40a48ea84f
 The `mongodb@6.22.0` declared in the JARVIS implementation commit remains within the current audit's reported affected range `>=3.3.3 <7.8.0`. No automatic or forced update was applied. JARVIS remains **65.0%**; the new persistence work and tests are not credited as verified because validation failed before the test/build steps. Release remains **NO-GO**.
 
 Remaining owner/governance work includes review of `@types/pg`, reconciliation of the changed MongoDB specification, compatible security remediation, and a passing exact-candidate CI/security/test/provenance matrix. The pending documentation-head run must reach a terminal result before it can be treated as evidence. No dependency, source, test or policy file was changed by this monitoring update.
+
+## Latest documentation-head workflow poll — 2026-12-11 08:16 IST
+
+The latest JARVIS documentation head is `1ffd4118fa0ad69d57e87e2594c3ec6731d1d2a7`. Push run [48701965960](https://github.com/ASAA1229/JARVIS/actions/runs/48701965960) was **IN PROGRESS** at the last poll. Validation job 149703925097 had already **FAILED** at `npm audit --audit-level=moderate`; the log reports one **CRITICAL** MongoDB vulnerability covering `>=3.3.3 <7.8.0 || >=6.7.0 <7.9.0`, with advisories [GHSA-qmhq-mh7j-xr7c](https://github.com/advisories/GHSA-qmhq-mh7j-xr7c) and [GHSA-c5cf-gf4q-92vj](https://github.com/advisories/GHSA-c5cf-gf4q-92vj). The second advisory concerns OIDC ENVIRONMENT confusion that can bypass ALLOWED_HOSTS and expose human-callback bearer tokens. `npm audit fix --force` proposes mongodb@7.10.0 and is a breaking change.
+
+VS Code extension job 149703925329 and Android build job 149703925411 were still running; extension-host job 149703926742 was **SKIPPED**. TypeScript/build, automated tests, browser security, Python release tooling and manifest/provenance steps were skipped after the audit failure. The run-level result remains **IN PROGRESS / NOT FINAL** at this poll. The completed code-head run 48628263779 remains **FAILURE**.
+
+Configuration run [48702006883](https://github.com/ASAA1229/Configuration/actions/runs/48702006883) on the Configuration documentation head independently flags JARVIS `@types/pg ^8.23.1` as a new dependency and the MongoDB dependency specification as changed from the approved policy. These require owner/governance decisions; no approval is implied.
+
+JARVIS weighted epic progress remains **65.0%**; the new PostgreSQL persistence work and its tests remain NOT TESTED because the validation gate failed before the test suite. Release remains **NO-GO**. Do not apply the forced breaking update or bypass the Configuration approval gate.
