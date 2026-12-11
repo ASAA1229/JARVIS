@@ -108,7 +108,6 @@ Mean: **6.1/10**.
 
 - **2026-11-13 (final re-run on head):** after making a probabilistic ciphertext-substring assertion in `learning_quality_evaluator.test.ts` deterministic (it failed about 1 run in 10 by chance), a full re-run gave `npm test` 497/497 pass plus 3/3 script tests, lint and build clean. The earlier real-Notepad `E2E-LIVE-01` flake did not recur but remains environment-sensitive.
 
-
 ---
 
 ## ASAA Master Requirements Baseline v1.0 — 2026-11-14
@@ -128,7 +127,6 @@ Head at time of writing: `3e4b9d1`. The earlier text above (2026-11-13) is prese
 | GitHub Actions | Not observed (`gh` is unauthenticated). Nothing is CI VERIFIED. |
 
 Gap tally (24): COMPLETE AND VERIFIED 12 (001, 002, 003, 008, 009, 010, 013, 014, 016, 017, 018, 022); PARTIALLY COMPLETE 5 (005, 006, 007, 011, 015); BLOCKED BY EXTERNAL DEPENDENCY 4 (004, 012, 023, 024); IMPLEMENTED — NOT TESTED 2 (019, 020); NOT IMPLEMENTED 1 (021). Maturity remains 6.1/10 (baseline 5.7); it was not re-scored for this batch. Also added: `test/privacy_log_exclusion.test.ts` (commit 3e4b9d1), a sentinel scan showing request, transcript and document text stay out of the audit log and plaintext state. Decision remains NO-GO.
-
 
 ## 2026-11-15 reconciliation (documentation owner)
 
@@ -151,7 +149,6 @@ The 2026-11-14 record of four `e2e_recovery` failures from port 3899 collisions 
 
 **Current phase: DEVELOPMENT** (owner direction: DEVELOPMENT, then TESTING, then DEPLOYMENT). Features added in this phase carry the status **IMPLEMENTED — NOT FULLY TESTED** until the testing phase runs. Test-phase and deployment-phase items that are not yet due (full-suite reruns, CI runs, hosted or staging verification, hosting, live providers, production rehearsal) are **deferred to test phase** or **deferred to deployment phase**; they are not failures. Evidence classes used in these documents: coordinator-verified, agent-reported, in progress, CI not observed.
 
-
 ## Organization verification update — 2026-11-20
 
 **Assessed branch:** `new`  
@@ -167,7 +164,6 @@ The 2026-11-14 record of four `e2e_recovery` failures from port 3899 collisions 
 A passing CI run on `new` is limited to the checks in that workflow. Physical Windows 11 laptop and Android device verification remains outstanding for wake-word activation, voice interaction, device pairing/QR-authenticator flow, offline/local-cloud behavior, privacy controls and session handling. Jenkins integration, artifact publishing/retrieval/recovery, and full end-to-end operational acceptance are not established by the current CI run.
 
 **Release status: NO-GO / NOT ACCEPTED.** Do not claim device verification, production readiness, or end-to-end acceptance until the relevant physical-device and integration evidence is attached to an exact commit.
-
 
 ## Owner requirements reconciliation — 2026-11-27
 
@@ -205,8 +201,6 @@ Jenkins remains in use; paid Nexus is intentionally paused and is not a blocker.
 
 **Release:** NO-GO. Physical Windows 11 voice/microphone/wake-word acceptance, two Android phone enrollment/session/authenticator/recovery acceptance, real-world cross-platform adapter validation, DAG crash/restart acceptance and owner approval remain open. Jenkins is in use; paid Nexus is intentionally paused and is not a blocker.
 
-
-
 ## Monitoring reconciliation — 2026-12-04 08:38 IST
 
 **Weighted epic progress: 65.0% (unchanged).** The 10-epic calculation remains four complete × 1.00, five partial × 0.50 and one externally blocked × 0.00, divided by 10. This is separate from the maturity score above and does not imply device acceptance or release readiness.
@@ -217,7 +211,6 @@ The product CI pass does not establish physical Windows voice/wake acceptance, t
 
 Jenkins remains in use. Paid Nexus remains intentionally paused and is not a blocker. No implementation files were changed.
 
-
 ## Monitoring reconciliation — 2026-12-06 08:36 IST
 
 **Weighted epic progress remains 65.0%**: four complete locally × 1.00, five partial × 0.50 and one externally blocked × 0.00, divided by ten epics. No development, integration, device or owner-acceptance classification changed.
@@ -225,7 +218,6 @@ Jenkins remains in use. Paid Nexus remains intentionally paused and is not a blo
 **Assessed branch:** `new`, exact head `1181edc2344cf50bd3a00555194663847904fc99`. JARVIS CI run [47257366494](https://github.com/ASAA1229/JARVIS/actions/runs/47257366494) was created 2026-12-04 03:12:02Z and completed successfully at 03:14:30Z UTC on this exact SHA. Validation (job 144787953827), Android build (144787953802) and VS Code extension tests (144787953506) passed. The VS Code extension-host job 144787955262 was **SKIPPED**. No Organization Policy/Governance workflow run was found on this JARVIS head.
 
 **Release remains NO-GO.** CI success does not establish physical Windows/Android acceptance, live platform integration, crash/recovery acceptance or owner approval. See the [2026-12-06 organization monitoring report](https://github.com/ASAA1229/organization/blob/new/reports/ORGANIZATION_MONITORING_2026-12-06_0836IST.md).
-
 
 ## Monitoring reconciliation — final documentation-head CI poll, 2026-12-06
 
@@ -279,7 +271,6 @@ JARVIS CI run [48221224610](https://github.com/ASAA1229/JARVIS/actions/runs/4822
 
 Physical Windows and both Android-device acceptance, real-platform adapters, DAG recovery, separate Organization Policy/Governance evidence, privacy/operations review and owner acceptance remain open.
 
-
 ## Monitoring reconciliation — 2026-12-10 08:17 IST
 
 The current `new` branch head is `a00112996a522751cffeba3e17ae8c92385d73ca` (2026-12-09 17:19:54 UTC; commit message: `docs: update OLLAMA_TIMEOUT to 180 seconds across configuration files and documentation`). Commit inspection shows nine changed paths: `.env.example`, `README.md`, `docs/ARCHITECTURE.md`, `docs/DEVELOPMENT.md`, `src/ai/providerRouter.ts`, `src/pipeline/pipeline.ts`, `src/pipeline/types.ts`, `src/server/ideRoutes.ts`, and `test/ide.test.ts`. This is pre-existing repository history observed by monitoring, not a change made by this monitoring update; no non-Markdown path was edited by this update.
@@ -314,3 +305,16 @@ Branch comparison `main` → `new`: `new` is 63 commits ahead and 12 behind; `ma
 Remaining work: owner-reviewed compatible MongoDB remediation without a forced breaking update; rerun audit, SBOM, TypeScript, build, automated tests, browser smoke, Python release tooling and provenance on one exact candidate; execute extension-host coverage; complete physical Windows and both Android-device acceptance; validate real macOS/Linux adapters; complete DAG crash/restart/checkpoint/approval-resume and owner-reconciled recovery; obtain separate Organization Policy/Governance evidence; complete privacy/operations review and explicit owner acceptance. Jenkins remains in use; paid Nexus is intentionally paused and is not a blocker; branch-promotion timing is owner-controlled and is not a blocker.
 
 This monitoring reconciliation is documentation-only. No source, configuration, script, workflow, test, dependency, secret or other implementation file was modified by this update.
+
+## Cross-repository policy and post-documentation CI update — 2026-12-11 08:16 IST
+
+The JARVIS documentation-only head after this refresh is `aa7ea489dcc7d32ea25227a39ed4d715a19a2215`. Its push workflow [48701445320](https://github.com/ASAA1229/JARVIS/actions/runs/48701445320) was **PENDING** with no jobs returned at the last poll; final result is **NOT VERIFIED**. The latest completed application-evidence run remains [48628263779](https://github.com/ASAA1229/JARVIS/actions/runs/48628263779), which failed the critical MongoDB audit as recorded above.
+
+A cross-repository policy check on Configuration documentation head `b40a48ea84f3049c18d739d14767f3a02e4ee0ce`, run [48701565291](https://github.com/ASAA1229/Configuration/actions/runs/48701565291), now also flags JARVIS dependency changes:
+- `@types/pg ^8.23.1` is a new dependency awaiting approval.
+- The `mongodb` dependency specification differs from the approved policy snapshot.
+- The policy job failed; this is not owner approval. Existing Configuration approval conflicts/missing references and other pending dependency requests remain separately recorded.
+
+The `mongodb@6.22.0` declared in the JARVIS implementation commit remains within the current audit's reported affected range `>=3.3.3 <7.8.0`. No automatic or forced update was applied. JARVIS remains **65.0%**; the new persistence work and tests are not credited as verified because validation failed before the test/build steps. Release remains **NO-GO**.
+
+Remaining owner/governance work includes review of `@types/pg`, reconciliation of the changed MongoDB specification, compatible security remediation, and a passing exact-candidate CI/security/test/provenance matrix. The pending documentation-head run must reach a terminal result before it can be treated as evidence. No dependency, source, test or policy file was changed by this monitoring update.
