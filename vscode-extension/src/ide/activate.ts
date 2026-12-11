@@ -1,5 +1,5 @@
 import { promises as fs } from 'node:fs';
-import { join } from 'node:path';
+import { basename, join, resolve } from 'node:path';
 import * as vscode from 'vscode';
 import type { Episode } from '../episodes';
 import { COMMAND_ID, CommandRegistry } from './commands/registry';
@@ -116,6 +116,35 @@ export function activateIde(host: IdeHost): { controller: IdeController } {
     vscode.commands.registerCommand('jarvis.agentTask', async () => {
       const task = await vscode.window.showInputBox({ title: 'JARVIS agent', prompt: 'Describe the change. JARVIS proposes a plan and file diffs; you approve each file and each command.', ignoreFocusOut: true });
       if (task) { await open(); await controller.sendFromCommand(task, 'agent'); }
+    }),
+    vscode.commands.registerCommand('jarvis.addWorkspaceFolders', async () => {
+      const selected = await vscode.window.showOpenDialog({
+        canSelectFiles: false, canSelectFolders: true, canSelectMany: true,
+        openLabel: 'Add folders to the JARVIS workspace',
+      });
+      if (!selected?.length) return;
+      const current = vscode.workspace.workspaceFolders ?? [];
+      const pathKey = (path: string) => {
+        const normalized = resolve(path);
+        return process.platform === 'win32' ? normalized.toLowerCase() : normalized;
+      };
+      const existingPaths = new Set(current.map((folder) => pathKey(folder.uri.fsPath)));
+      const names = new Set(current.map((folder) => folder.name.toLowerCase()));
+      const additions: Array<{ uri: vscode.Uri; name: string }> = [];
+      for (const uri of selected) {
+        if (existingPaths.has(pathKey(uri.fsPath))) continue;
+        const base = basename(uri.fsPath) || uri.fsPath;
+        let name = base;
+        let suffix = 2;
+        while (names.has(name.toLowerCase())) name = `${base} (${suffix++})`;
+        names.add(name.toLowerCase());
+        existingPaths.add(pathKey(uri.fsPath));
+        additions.push({ uri, name });
+      }
+      if (!additions.length) { void vscode.window.showInformationMessage('Those folders are already in the VS Code workspace.'); return; }
+      const added = vscode.workspace.updateWorkspaceFolders(current.length, 0, ...additions);
+      if (!added) { void vscode.window.showErrorMessage('VS Code could not add the selected folders to the workspace.'); return; }
+      void vscode.window.showInformationMessage(`Added ${additions.length} folder(s). JARVIS will index eligible files; secrets and excluded paths remain blocked.`);
     }),
     vscode.commands.registerCommand('jarvis.setIdeKey', async () => {
       const value = await vscode.window.showInputBox({

@@ -21,7 +21,7 @@ hostTest('every contributed command is registered after activation (Learn, chat,
   const registered = new Set(await vscode.commands.getCommands(true));
   const missing = manifest().contributes.commands.map((c) => c.command).filter((id) => !registered.has(id));
   assert.deepEqual(missing, []);
-  for (const id of ['jarvisLearn.togglePause', 'jarvis.openChat', 'jarvis.slashCommands', 'jarvis.agentTask']) assert.ok(registered.has(id), id);
+  for (const id of ['jarvisLearn.togglePause', 'jarvis.openChat', 'jarvis.slashCommands', 'jarvis.agentTask', 'jarvis.addWorkspaceFolders']) assert.ok(registered.has(id), id);
 });
 
 hostTest('settings: jarvis.url defaults to loopback and its pattern refuses non-loopback hosts', () => {

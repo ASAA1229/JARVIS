@@ -61,10 +61,13 @@ Placeholders: `{{path}}`, `{{language}}`, `{{code}}`, `{{args}}`, `{{problems}}`
 
 Describe a task. JARVIS returns a plan and structured file changes.
 
-- Each changed file opens in the VS Code diff editor. Changes are applied with a WorkspaceEdit only for the files you accept, and the edits can be undone.
+- JARVIS reads and proposes changes only inside folders in the current VS Code workspace. Use **JARVIS: Add project folders to workspace...** to choose additional projects; the local index updates for those folders.
+- The default review opens one combined before/after diff for the whole task, then asks once before applying all changes. You can instead review each file separately. Changes use a WorkspaceEdit and can be undone.
 - Each command the agent wants to run needs your approval and runs in a visible terminal.
 - If a test or build command fails, the agent may try to fix it up to `jarvis.agent.maxFixIterations` times (at most 5). Commands and model calls per task are capped too.
 - Secret files (`.env*`, keys, certificates, `Token.txt`, credentials) and excluded paths are never read, sent or changed.
+
+Use `/git-diff` in chat to show the active workspace repository's current status and staged/unstaged tracked-file diff. Secret and excluded paths are filtered. Untracked file contents are not part of `git diff`.
 
 ## Workspace index
 
