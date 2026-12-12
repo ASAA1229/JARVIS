@@ -3,6 +3,8 @@ import { renameSync } from 'node:fs';
 /** Transient Windows sharing violations (indexer, antivirus, OneDrive sync holding the target). */
 const TRANSIENT_CODES = new Set(['EPERM', 'EACCES', 'EBUSY']);
 const sleeper = new Int32Array(new SharedArrayBuffer(4));
+/** Longest single wait between attempts, so a large attempt budget stays bounded (linear back-off, then flat). */
+export const MAX_BACKOFF_MS = 200;
 
 /**
  * Atomically replace `target` with `temporary`, retrying briefly on transient
@@ -20,7 +22,7 @@ export function renameWithRetry(temporary: string, target: string, attempts = 6,
     } catch (error) {
       const code = (error as NodeJS.ErrnoException).code;
       if (platform !== 'win32' || !code || !TRANSIENT_CODES.has(code) || attempt >= attempts) throw error;
-      sleep(15 * attempt);
+      sleep(Math.min(15 * attempt, MAX_BACKOFF_MS));
     }
   }
 }

@@ -17,6 +17,21 @@ export type IntegrationMethod =
   | 'official-api' | 'oauth2' | 'mcp' | 'webhook' | 'local-api' | 'browser-automation' | 'desktop-gui'
   | 'android-companion' | 'ios' | 'filesystem' | 'os' | 'mailto-handoff' | 'none';
 
+/**
+ * How the owner links an account to JARVIS (preferred first). These are the vendor's own sign-in flows:
+ *  - qr-code: scan a code shown by JARVIS with the phone app (WhatsApp/Signal "Linked devices");
+ *  - phone-code: enter the owner's phone number, then a code on the phone (WhatsApp "Link with phone number
+ *    instead"), or a code the service sends to the phone (Telegram login);
+ *  - device-code: open a short URL on any device and type the code JARVIS shows (OAuth 2.0 device authorization);
+ *  - browser-oauth: sign in on the vendor's own page in a browser and grant the listed scopes;
+ *  - bot-token / api-key: a credential the owner creates in the vendor's developer portal;
+ *  - companion-pairing: the JARVIS Android companion app's signed enrollment;
+ *  - none: nothing to link (local OS facilities).
+ * JARVIS never asks for or stores an account password.
+ */
+export type LinkMethod =
+  | 'qr-code' | 'phone-code' | 'device-code' | 'browser-oauth' | 'bot-token' | 'api-key' | 'companion-pairing' | 'none';
+
 export type IntegrationPlatform = 'windows' | 'linux' | 'macos' | 'android' | 'ios' | 'web';
 
 /** implemented: code exists and is tested; partial: some operations only; planned: designed, no code; blocked: no
@@ -46,6 +61,8 @@ export interface IntegrationDescriptor {
   readonly platforms: readonly IntegrationPlatform[];
   /** Preferred method first; alternatives follow. */
   readonly methods: readonly IntegrationMethod[];
+  /** How the owner links the account, preferred first; empty when no acceptable linking path exists. */
+  readonly linking: readonly LinkMethod[];
   readonly status: ImplementationStatus;
   readonly testing: TestingStatus;
   readonly operations: readonly IntegrationOperation[];

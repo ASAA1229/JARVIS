@@ -3,7 +3,7 @@
  *
  * Topology: JARVIS -> (MCP over stdio) -> whatsapp-mcp-server (Python) -> (HTTP 127.0.0.1 + shared secret) -> bridge
  * (Go, whatsmeow linked device). The bridge is started by the owner (scripts/integrations/whatsapp/whatsapp-mcp.mjs
- * bridge) because pairing needs a QR scan; JARVIS starts the MCP server on demand.
+ * bridge) because linking needs the owner at the phone (QR scan or phone-number pairing code); JARVIS starts the MCP server on demand.
  *
  * Every operation is declared in the policy tool registry; sending, file sending, media download and logout need a
  * fresh owner approval bound to the exact parameters. Message text read from WhatsApp is untrusted third-party data.
@@ -138,10 +138,10 @@ export class WhatsAppAdapter implements IntegrationAdapter {
       return { state: 'not_running', detail: `The WhatsApp bridge is not running on 127.0.0.1:${this.config.port} (start it with scripts/integrations/whatsapp/whatsapp-mcp.mjs bridge).`, checkedAt };
     }
     if (response.status === 403) return { state: 'error', detail: 'The bridge rejected the JARVIS secret (token mismatch).', checkedAt };
-    if (response.status === 404) return { state: 'awaiting_authentication', detail: 'The bridge is waiting for the QR pairing scan, or another service is using the port.', checkedAt };
+    if (response.status === 404) return { state: 'awaiting_authentication', detail: 'The bridge is waiting to be linked (QR code or phone-number pairing code), or another service is using the port.', checkedAt };
     if (!response.ok) return { state: 'error', detail: `The bridge answered HTTP ${response.status}.`, checkedAt };
     const body = await response.json().catch(() => null) as { connected?: unknown; loggedIn?: unknown } | null;
-    if (body?.loggedIn !== true) return { state: 'awaiting_authentication', detail: 'No WhatsApp account is linked; scan the QR code shown by the bridge.', checkedAt };
+    if (body?.loggedIn !== true) return { state: 'awaiting_authentication', detail: 'No WhatsApp account is linked; scan the QR code shown by the bridge, or start it with --phone and enter the pairing code under Link with phone number instead.', checkedAt };
     if (body.connected !== true) return { state: 'error', detail: 'The account is linked but the bridge is not connected to WhatsApp (reconnecting).', checkedAt };
     return { state: 'connected', detail: 'Bridge connected and account linked.', checkedAt };
   }

@@ -11,6 +11,8 @@ import { McpCallError, McpStdioConnection, type McpConnection, type McpToolResul
 import { normalizeRecipient, WhatsAppAdapter, type WhatsAppConfig } from '../src/integrations/whatsapp/whatsappAdapter.js';
 import { LocalHeuristicPlanner } from '../src/planner/planner.js';
 import type { IntegrationAdapter } from '../src/integrations/types.js';
+// @ts-expect-error - plain ESM script without type declarations
+import { normalizePairPhone, parseBridgeArgs } from '../scripts/integrations/whatsapp/whatsapp-mcp.mjs';
 
 /** Universal integration framework and the WhatsApp adapter, against fakes (no real account is touched). */
 const dirs: string[] = [];
@@ -201,6 +203,53 @@ test('planner: exact-number sends are approval-bound to the text; names and vagu
   assert.equal((await planner.generatePlan('list my whatsapp chats', ctx)).operations[0]?.operation, 'whatsapp:list_chats');
   assert.equal((await planner.generatePlan('list integrations', ctx)).operations[0]?.operation, 'integrations:list');
   assert.equal((await planner.generatePlan('unlink whatsapp', ctx)).operations[0]?.operation, 'whatsapp:logout');
+});
+
+test('linking: only blocked integrations lack a linking path; WhatsApp offers QR and phone number; social networks link by sign-in page', () => {
+  const allowed = new Set(['qr-code', 'phone-code', 'device-code', 'browser-oauth', 'bot-token', 'api-key', 'companion-pairing', 'none']);
+  for (const entry of INTEGRATIONS) {
+    for (const method of entry.linking) assert.ok(allowed.has(method), `${entry.id}: unknown link method ${method}`);
+    if (entry.linking.length === 0) assert.equal(entry.status, 'blocked', `${entry.id}: only a blocked integration may have no linking path`);
+  }
+  for (const id of ['snapchat', 'ios-apps']) assert.deepEqual([...INTEGRATIONS.find((entry) => entry.id === id)!.linking], [], id);
+  const whatsapp = INTEGRATIONS.find((entry) => entry.id === 'whatsapp')!;
+  assert.deepEqual([...whatsapp.linking], ['qr-code', 'phone-code']);
+  assert.ok(INTEGRATIONS.find((entry) => entry.id === 'telegram')!.linking.includes('phone-code'));
+  // No social network offers phone-number device linking to third-party apps: they link through their sign-in page.
+  for (const id of ['instagram', 'facebook', 'x', 'linkedin', 'reddit']) {
+    assert.deepEqual([...INTEGRATIONS.find((entry) => entry.id === id)!.linking], ['browser-oauth'], id);
+  }
+});
+
+test('linking by phone number: the bridge launcher validates the number and never accepts junk', () => {
+  assert.equal(normalizePairPhone(''), null);
+  assert.equal(normalizePairPhone('+91 98765 43210'), '919876543210');
+  assert.equal(normalizePairPhone('+1 (555) 000-1111'), '15550001111');
+  for (const bad of ['09876543210', '12345', '1234567890123456', '+91abc9876543', '91+9876543210', '919876543210; rm -rf']) {
+    assert.throws(() => normalizePairPhone(bad), undefined, bad);
+  }
+  assert.deepEqual(parseBridgeArgs([]), { phone: null });
+  assert.deepEqual(parseBridgeArgs(['--phone', '+91 98765 43210']), { phone: '919876543210' });
+  assert.deepEqual(parseBridgeArgs(['--phone=447700900123']), { phone: '447700900123' });
+  assert.throws(() => parseBridgeArgs(['--phone']), /needs a number/);
+  assert.throws(() => parseBridgeArgs(['--verbose']), /unknown option/);
+});
+
+test('planner: linking requests get the QR and phone-number steps, and JARVIS never asks for the pairing code', async () => {
+  const planner = new LocalHeuristicPlanner();
+  const ctx = { requesterName: 'owner', timestamp: Date.now() };
+  for (const request of ['link whatsapp with my phone number', 'connect my whatsapp', 'how do I log in to whatsapp by number?', 'pair whatsapp']) {
+    const plan = await planner.generatePlan(request, ctx);
+    assert.deepEqual(plan.operations, [], request);
+    assert.match(plan.explanation ?? '', /Link with phone number instead/, request);
+    assert.match(plan.explanation ?? '', /--phone/, request);
+    assert.match(plan.explanation ?? '', /never asks for your WhatsApp password or the code/, request);
+  }
+  assert.equal((await planner.generatePlan('is whatsapp connected?', ctx)).operations[0]?.operation, 'whatsapp:status');
+  assert.equal((await planner.generatePlan('unlink whatsapp', ctx)).operations[0]?.operation, 'whatsapp:logout');
+  assert.equal((await planner.generatePlan('disconnect whatsapp', ctx)).operations[0]?.operation, 'whatsapp:logout');
+  const send = await planner.generatePlan('send whatsapp message to +91 98765 43210 saying "connect at 5"', ctx);
+  assert.equal(send.operations[0]?.operation, 'whatsapp:send_message');
 });
 
 // ------------------------------------------------------------------ real MCP stdio transport

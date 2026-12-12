@@ -4,6 +4,9 @@
  *
  *   node scripts/integrations/whatsapp/whatsapp-mcp.mjs setup    clone the pinned commit, apply hardening.patch, build
  *   node scripts/integrations/whatsapp/whatsapp-mcp.mjs bridge   run the bridge in this terminal (shows the pairing QR)
+ *   node scripts/integrations/whatsapp/whatsapp-mcp.mjs bridge --phone +<country code><number>
+ *        also link by phone number: prints an 8-character pairing code to enter on the phone under
+ *        Linked devices > Link a device > "Link with phone number instead" (the QR code still works too)
  *   node scripts/integrations/whatsapp/whatsapp-mcp.mjs paths    print the local paths JARVIS uses (no secrets)
  *
  * Everything lives under %LOCALAPPDATA%\JARVIS (never in the repository or a synced folder): the WhatsApp session keys
@@ -92,12 +95,44 @@ function setup() {
   console.log(`WhatsApp MCP ready (pinned ${UPSTREAM.commit.slice(0, 7)} + JARVIS hardening). Next: node ${join('scripts', 'integrations', 'whatsapp', 'whatsapp-mcp.mjs')} bridge`);
 }
 
-function bridge() {
+/**
+ * Validate a phone number for WhatsApp phone-number linking (same rules as the bridge): international format,
+ * digits only after removing a leading +, spaces, dashes, dots and brackets; 7 to 15 digits; no leading 0.
+ * Returns the digits, or null when no number was given. Throws with a plain-language reason otherwise.
+ */
+export function normalizePairPhone(raw) {
+  const text = String(raw ?? '').trim();
+  if (!text) return null;
+  if (!/^\+?[\d\s\-.()]+$/.test(text)) throw new Error('the phone number may contain only digits, a leading +, spaces and dashes');
+  const digits = text.replace(/\D/g, '');
+  if (digits.length < 7 || digits.length > 15) throw new Error('use the full international number with country code (7 to 15 digits)');
+  if (digits.startsWith('0')) throw new Error('start with the country code (for example 91 for India), not 0');
+  return digits;
+}
+
+/** Parse the bridge command's options: [--phone <number>] or [--phone=<number>]. */
+export function parseBridgeArgs(args) {
+  let phone = null;
+  for (let i = 0; i < args.length; i += 1) {
+    const arg = args[i];
+    if (arg === '--phone') { phone = args[i + 1] ?? ''; i += 1; }
+    else if (arg.startsWith('--phone=')) phone = arg.slice('--phone='.length);
+    else throw new Error(`unknown option ${arg} (usage: bridge [--phone +<country code><number>])`);
+  }
+  if (phone !== null && !String(phone).trim()) throw new Error('--phone needs a number, for example --phone +919876543210');
+  return { phone: normalizePairPhone(phone) };
+}
+
+function bridge(args = []) {
+  const { phone } = parseBridgeArgs(args);
   const paths = whatsappPaths();
   if (!existsSync(paths.bridgeExe)) throw new Error('bridge is not built; run the setup command first');
   mkdirSync(paths.outboxDir, { recursive: true });
   const env = { ...process.env, WHATSAPP_BRIDGE_TOKEN: ensureToken(paths), WHATSAPP_BRIDGE_PORT: String(paths.port), WHATSAPP_OUTBOX_DIR: paths.outboxDir };
+  delete env.WHATSAPP_PAIR_PHONE;
+  if (phone) env.WHATSAPP_PAIR_PHONE = phone;
   console.log('Starting the WhatsApp bridge on 127.0.0.1. On first run, scan the QR code with WhatsApp > Settings > Linked devices > Link a device.');
+  if (phone) console.log(`A pairing code for the number ending ${phone.slice(-4)} will also be shown, to enter on that phone with "Link with phone number instead". If this computer is already linked, the number is not used.`);
   const child = spawn(paths.bridgeExe, [], { cwd: paths.bridgeDir, env, stdio: 'inherit' });
   child.on('exit', (code) => { process.exitCode = code ?? 0; });
 }
@@ -106,9 +141,9 @@ if (import.meta.url === `file:///${process.argv[1]?.replace(/\\/g, '/').replace(
   const command = process.argv[2];
   try {
     if (command === 'setup') setup();
-    else if (command === 'bridge') bridge();
+    else if (command === 'bridge') bridge(process.argv.slice(3));
     else if (command === 'paths') { const { root, bridgeDir, serverDir, outboxDir, port } = whatsappPaths(); console.log(JSON.stringify({ root, bridgeDir, serverDir, outboxDir, port }, null, 2)); }
-    else { console.error('usage: whatsapp-mcp.mjs setup | bridge | paths'); process.exitCode = 2; }
+    else { console.error('usage: whatsapp-mcp.mjs setup | bridge [--phone +<country code><number>] | paths'); process.exitCode = 2; }
   } catch (error) {
     console.error(`whatsapp-mcp: ${error instanceof Error ? error.message : String(error)}`);
     process.exitCode = 1;

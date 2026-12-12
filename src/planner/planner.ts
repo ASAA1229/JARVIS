@@ -278,6 +278,12 @@ export class LocalHeuristicPlanner implements IAIPlannerProvider {
       return { intent: 'Show application integrations', operations: [{ operation: 'integrations:list', parameters: {}, justification: 'Owner asked for the integration registry' }], confidence: 0.9, explanation: 'Will list every integration with its implementation status and, where an adapter exists, its verified connection state.' };
     }
     if (/\bwhatsapp\b/i.test(requestText)) {
+      // Linking happens in the bridge terminal (QR code or phone-number pairing code), never through chat: a pairing
+      // code is a credential, so JARVIS explains the steps and never asks for, stores or relays the code.
+      if (/\b(?:link|connect|pair|log ?in|sign ?in|set ?up)\b/i.test(requestText) && !/\b(?:unlink|disconnect|log ?out|sign ?out)\b/i.test(requestText)
+        && !/\b(?:send|text|message)\b[\s\S]*\bto\b/i.test(requestText)) {
+        return { intent: 'Link WhatsApp by QR code or phone number', operations: [], confidence: 0.9, explanation: 'To link WhatsApp, run in the JARVIS folder: node scripts/integrations/whatsapp/whatsapp-mcp.mjs bridge --phone +<country code><number>. It shows a QR code and an 8-character pairing code. Either scan the QR code, or on your phone open WhatsApp > Settings > Linked devices > Link a device > Link with phone number instead, and type the pairing code. Codes expire in about 2-3 minutes. JARVIS never asks for your WhatsApp password or the code; do not share the code with anyone.' };
+      }
       const waSend = requestText.match(/\b(?:send|text|message)\b(?:\s+(?:a|an))?(?:\s+whatsapp)?(?:\s+message)?\s+to\s+(\+?[\d][\d\s()-]{5,22}\d|[0-9A-Za-z._-]{3,64}@(?:s\.whatsapp\.net|g\.us))\s+(?:on\s+whatsapp\s+)?(?:saying|that says|with(?: the)? (?:text|message)|:)\s*["“]?([\s\S]+?)["”]?\s*$/i);
       if (waSend && /\bwhatsapp\b/i.test(requestText)) {
         const recipient = waSend[1]!.replace(/[\s()-]/g, '');
@@ -287,7 +293,7 @@ export class LocalHeuristicPlanner implements IAIPlannerProvider {
         return { intent: 'WhatsApp send needs an exact recipient and text', operations: [], confidence: 0.9, explanation: 'Say: send whatsapp message to +<country code><number> saying "<text>". Contact names are not resolved automatically, so the recipient is exactly what you approve.' };
       }
       if (/\b(?:log\s*out|logout|unlink|disconnect)\b/i.test(requestText)) {
-        return { intent: 'Unlink JARVIS from WhatsApp', operations: [{ operation: 'whatsapp:logout', parameters: {}, justification: 'Owner asked to revoke the WhatsApp link' }], confidence: 0.9, explanation: 'After approval, JARVIS unlinks its linked device from your WhatsApp account and verifies the link is gone. Pairing again needs a new QR scan.' };
+        return { intent: 'Unlink JARVIS from WhatsApp', operations: [{ operation: 'whatsapp:logout', parameters: {}, justification: 'Owner asked to revoke the WhatsApp link' }], confidence: 0.9, explanation: 'After approval, JARVIS unlinks its linked device from your WhatsApp account and verifies the link is gone. Linking again needs a new QR scan or phone-number pairing code.' };
       }
       const waContacts = requestText.match(/\b(?:search|find)\s+(?:my\s+)?whatsapp\s+contacts?\s+(?:for\s+)?["“]?(.{1,100}?)["”]?\s*$/i);
       if (waContacts) {

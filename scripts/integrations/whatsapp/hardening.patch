@@ -352,7 +352,7 @@ index 0000000..1a3f6d9
 +	}
 +}
 diff --git a/whatsapp-bridge/main.go b/whatsapp-bridge/main.go
-index d1e0270..71ef7f8 100644
+index d1e0270..f0f7365 100644
 --- a/whatsapp-bridge/main.go
 +++ b/whatsapp-bridge/main.go
 @@ -2,6 +2,7 @@ package main
@@ -485,9 +485,7 @@ index d1e0270..71ef7f8 100644
  		})
 -	})
 +	}))
- 
--	// Start the server
--	serverAddr := fmt.Sprintf(":%d", port)
++
 +	// JARVIS hardening: real connection state, so JARVIS never reports a connection it has not verified.
 +	http.HandleFunc("/api/status", requireBridgeToken(func(w http.ResponseWriter, r *http.Request) {
 +		if r.Method != http.MethodGet {
@@ -512,7 +510,9 @@ index d1e0270..71ef7f8 100644
 +		}
 +		json.NewEncoder(w).Encode(map[string]any{"success": true})
 +	}))
-+
+ 
+-	// Start the server
+-	serverAddr := fmt.Sprintf(":%d", port)
 +	// Start the server (JARVIS hardening: loopback only, never all interfaces)
 +	serverAddr := fmt.Sprintf("127.0.0.1:%d", port)
  	fmt.Printf("Starting REST API server on %s...\n", serverAddr)
@@ -535,7 +535,52 @@ index d1e0270..71ef7f8 100644
  	if err != nil {
  		if err == sql.ErrNoRows {
  			// No device exists, create one
-@@ -897,6 +984,7 @@ func main() {
+@@ -849,7 +936,7 @@ func main() {
+ 			logger.Infof("Connected to WhatsApp")
+ 
+ 		case *events.LoggedOut:
+-			logger.Warnf("Device logged out, please scan QR code to log in again")
++			logger.Warnf("Device logged out; link again by QR code or by phone number")
+ 		}
+ 	})
+ 
+@@ -866,14 +953,35 @@ func main() {
+ 			return
+ 		}
+ 
++		// JARVIS: optional linking by phone number (WhatsApp "Link with phone number
++		// instead"). The QR code keeps being shown, so scanning still works.
++		pairPhone, pairPhoneErr := normalizePairPhone(os.Getenv("WHATSAPP_PAIR_PHONE"))
++		if pairPhoneErr != nil {
++			logger.Errorf("WHATSAPP_PAIR_PHONE: %v", pairPhoneErr)
++			return
++		}
++		pairCodeRequested := false
++
+ 		// Print QR code for pairing with phone
+ 		for evt := range qrChan {
+ 			if evt.Event == "code" {
+ 				fmt.Println("\nScan this QR code with your WhatsApp app:")
+ 				qrterminal.GenerateHalfBlock(evt.Code, qrterminal.L, os.Stdout)
++				if pairPhone != "" && !pairCodeRequested {
++					pairCodeRequested = true
++					code, err := client.PairPhone(context.Background(), pairPhone, true, whatsmeow.PairClientChrome, "Chrome (Windows)")
++					if err != nil {
++						fmt.Printf("\nCould not get a pairing code for %s: %v\nYou can still scan the QR code.\n", maskPhone(pairPhone), err)
++					} else {
++						fmt.Println(pairingInstructions(code, pairPhone))
++					}
++				}
+ 			} else if evt.Event == "success" {
+ 				connected <- true
+ 				break
++			} else if evt.Event == "timeout" {
++				fmt.Println("\nThe QR code and pairing code expired (WhatsApp allows about 160 seconds). Start the bridge again for a new one.")
++				return
+ 			}
+ 		}
+ 
+@@ -897,6 +1005,7 @@ func main() {
  
  	// Wait a moment for connection to stabilize
  	time.Sleep(2 * time.Second)
@@ -543,7 +588,7 @@ index d1e0270..71ef7f8 100644
  
  	if !client.IsConnected() {
  		logger.Errorf("Failed to establish stable connection")
-@@ -906,7 +994,11 @@ func main() {
+@@ -906,7 +1015,11 @@ func main() {
  	fmt.Println("\n✓ Connected to WhatsApp! Type 'help' for commands.")
  
  	// Start REST API server
@@ -556,7 +601,7 @@ index d1e0270..71ef7f8 100644
  
  	// Create a channel to keep the main goroutine alive
  	exitChan := make(chan os.Signal, 1)
-@@ -927,9 +1019,9 @@ func GetChatName(client *whatsmeow.Client, messageStore *MessageStore, jid types
+@@ -927,9 +1040,9 @@ func GetChatName(client *whatsmeow.Client, messageStore *MessageStore, jid types
  	// First, check if chat already exists in database with a name
  	var existingName string
  	err := messageStore.db.QueryRow("SELECT name FROM chats WHERE jid = ?", chatJID).Scan(&existingName)
@@ -569,7 +614,7 @@ index d1e0270..71ef7f8 100644
  		return existingName
  	}
  
-@@ -938,7 +1030,6 @@ func GetChatName(client *whatsmeow.Client, messageStore *MessageStore, jid types
+@@ -938,7 +1051,6 @@ func GetChatName(client *whatsmeow.Client, messageStore *MessageStore, jid types
  
  	if jid.Server == "g.us" {
  		// This is a group chat
@@ -577,7 +622,7 @@ index d1e0270..71ef7f8 100644
  
  		// Use conversation data if provided (from history sync)
  		if conversation != nil {
-@@ -973,7 +1064,7 @@ func GetChatName(client *whatsmeow.Client, messageStore *MessageStore, jid types
+@@ -973,7 +1085,7 @@ func GetChatName(client *whatsmeow.Client, messageStore *MessageStore, jid types
  
  		// If we didn't get a name, try group info
  		if name == "" {
@@ -586,7 +631,7 @@ index d1e0270..71ef7f8 100644
  			if err == nil && groupInfo.Name != "" {
  				name = groupInfo.Name
  			} else {
-@@ -982,15 +1073,10 @@ func GetChatName(client *whatsmeow.Client, messageStore *MessageStore, jid types
+@@ -982,15 +1094,10 @@ func GetChatName(client *whatsmeow.Client, messageStore *MessageStore, jid types
  			}
  		}
  
@@ -605,7 +650,7 @@ index d1e0270..71ef7f8 100644
  		} else if sender != "" {
  			// Fallback to sender
  			name = sender
-@@ -999,12 +1085,75 @@ func GetChatName(client *whatsmeow.Client, messageStore *MessageStore, jid types
+@@ -999,12 +1106,127 @@ func GetChatName(client *whatsmeow.Client, messageStore *MessageStore, jid types
  			name = jid.User
  		}
  
@@ -615,6 +660,58 @@ index d1e0270..71ef7f8 100644
  	return name
  }
  
++// normalizePairPhone validates a phone number for WhatsApp phone-number linking:
++// international format, digits only (a leading +, spaces, dashes, dots and
++// brackets are removed), 7 to 15 digits, not starting with 0. Empty means
++// "not requested".
++func normalizePairPhone(raw string) (string, error) {
++	raw = strings.TrimSpace(raw)
++	if raw == "" {
++		return "", nil
++	}
++	var digits strings.Builder
++	for i, r := range raw {
++		switch {
++		case r >= '0' && r <= '9':
++			digits.WriteRune(r)
++		case r == '+' && i == 0, r == ' ', r == '-', r == '.', r == '(', r == ')':
++		default:
++			return "", fmt.Errorf("the phone number may contain only digits, a leading +, spaces and dashes")
++		}
++	}
++	d := digits.String()
++	if len(d) < 7 || len(d) > 15 {
++		return "", fmt.Errorf("use the full international number with country code (7 to 15 digits)")
++	}
++	if d[0] == '0' {
++		return "", fmt.Errorf("start with the country code (for example 91 for India), not 0")
++	}
++	return d, nil
++}
++
++// maskPhone shows only the last 4 digits so the number is not written in full to logs.
++func maskPhone(d string) string {
++	if len(d) <= 4 {
++		return d
++	}
++	return strings.Repeat("*", len(d)-4) + d[len(d)-4:]
++}
++
++// pairingInstructions formats the 8-character pairing code as XXXX-XXXX with the steps to enter it.
++func pairingInstructions(code, phone string) string {
++	shown := code
++	if len(code) == 8 && !strings.Contains(code, "-") {
++		shown = code[:4] + "-" + code[4:]
++	}
++	return fmt.Sprintf("\n========================================\n"+
++		"  WhatsApp pairing code for %s:  %s\n"+
++		"========================================\n"+
++		"On that phone: WhatsApp > Settings > Linked devices > Link a device >\n"+
++		"'Link with phone number instead', then enter the code above.\n"+
++		"WhatsApp may also show a notification asking you to enter it.\n"+
++		"The code expires in about 2-3 minutes. Never share it with anyone.", maskPhone(phone), shown)
++}
++
 +// contactDisplayName returns the saved name for an individual chat. WhatsApp now
 +// identifies most one-to-one chats by a LID (user@lid) instead of a phone number;
 +// contacts are stored by phone number, so a LID is first mapped to its phone
@@ -682,7 +779,7 @@ index d1e0270..71ef7f8 100644
  // Handle history sync events
  func handleHistorySync(client *whatsmeow.Client, messageStore *MessageStore, historySync *events.HistorySync, logger waLog.Logger) {
  	fmt.Printf("Received history sync event with %d conversations\n", len(historySync.Data.Conversations))
-@@ -1145,6 +1294,7 @@ func handleHistorySync(client *whatsmeow.Client, messageStore *MessageStore, his
+@@ -1145,6 +1367,7 @@ func handleHistorySync(client *whatsmeow.Client, messageStore *MessageStore, his
  	}
  
  	fmt.Printf("History sync complete. Stored %d messages.\n", syncedCount)
@@ -690,6 +787,57 @@ index d1e0270..71ef7f8 100644
  }
  
  // Request history sync from the server
+diff --git a/whatsapp-bridge/pairphone_test.go b/whatsapp-bridge/pairphone_test.go
+new file mode 100644
+index 0000000..86de95e
+--- /dev/null
++++ b/whatsapp-bridge/pairphone_test.go
+@@ -0,0 +1,45 @@
++package main
++
++// JARVIS tests: phone-number linking input validation and code display.
++
++import (
++	"strings"
++	"testing"
++)
++
++func TestNormalizePairPhone(t *testing.T) {
++	ok := map[string]string{
++		"":                  "",
++		"+91 98765 43210":   "919876543210",
++		"+1 (555) 000-1111": "15550001111",
++		"447700900123":      "447700900123",
++		" +49.30.1234567 ":  "49301234567",
++	}
++	for in, want := range ok {
++		got, err := normalizePairPhone(in)
++		if err != nil || got != want {
++			t.Errorf("normalizePairPhone(%q) = %q, %v; want %q", in, got, err, want)
++		}
++	}
++	for _, bad := range []string{"09876543210", "12345", "1234567890123456", "+91abc9876543", "91+9876543210", "919876543210; rm"} {
++		if got, err := normalizePairPhone(bad); err == nil {
++			t.Errorf("normalizePairPhone(%q) = %q, want an error", bad, got)
++		}
++	}
++}
++
++func TestPairingDisplayNeverShowsFullNumber(t *testing.T) {
++	if got := maskPhone("919876543210"); got != "********3210" {
++		t.Fatalf("maskPhone = %q", got)
++	}
++	text := pairingInstructions("ABCD1234", "919876543210")
++	if !strings.Contains(text, "ABCD-1234") {
++		t.Fatalf("code not formatted as XXXX-XXXX: %q", text)
++	}
++	if strings.Contains(text, "919876543210") {
++		t.Fatalf("full phone number shown: %q", text)
++	}
++	if !strings.Contains(text, "Link with phone number instead") {
++		t.Fatalf("missing instructions: %q", text)
++	}
++}
 diff --git a/whatsapp-mcp-server/main.py b/whatsapp-mcp-server/main.py
 index ce1b85b..cc5f11a 100644
 --- a/whatsapp-mcp-server/main.py

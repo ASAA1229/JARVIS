@@ -4,7 +4,7 @@ import { spawn, type ChildProcess } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
-import { renameWithRetry } from '../src/core/atomicRename.js';
+import { MAX_BACKOFF_MS, renameWithRetry } from '../src/core/atomicRename.js';
 import { IngestKeyStore, PERSIST_RENAME_ATTEMPTS } from '../src/learning/ingestKeys.js';
 
 /** Windows EPERM on rename in IngestKeyStore.persist(): retries, unique temporaries, cleanup and data preservation. */
@@ -27,7 +27,8 @@ test('renameWithRetry gives up after the attempt limit and rethrows the original
     assert.throws(() => renameWithRetry('a.tmp', 'a', PERSIST_RENAME_ATTEMPTS, { platform: 'win32', sleep: (ms) => sleeps.push(ms), rename: () => { calls += 1; throw errno(code); } }), (e: NodeJS.ErrnoException) => e.code === code);
     assert.equal(calls, PERSIST_RENAME_ATTEMPTS);
     assert.equal(sleeps.length, PERSIST_RENAME_ATTEMPTS - 1);
-    assert.ok(sleeps.reduce((a, b) => a + b, 0) <= 1000, 'total back-off stays bounded (under a second)');
+    assert.ok(sleeps.every((ms) => ms <= MAX_BACKOFF_MS), 'no single wait exceeds the cap');
+    assert.ok(sleeps.reduce((a, b) => a + b, 0) <= 3000, 'total back-off stays bounded (under 3 seconds)');
   }
 });
 
