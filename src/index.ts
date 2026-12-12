@@ -3,12 +3,12 @@ import { loadLocalEnvironmentFile, ownerEnrollmentStatusMessage, readRuntimeConf
 async function main() {
   loadLocalEnvironmentFile();
   const config = readRuntimeConfig();
-  // Database persistence (MySQL + MongoDB, optional): rebuild any state file missing locally BEFORE the
+  // Database persistence (PostgreSQL/MySQL + MongoDB, optional): rebuild any state file missing locally BEFORE the
   // server opens its stores. Local files stay the working copy and the fallback if a database is down.
   const { readPersistenceConfig } = await import('./persistence/config.js');
   const persistenceConfig = readPersistenceConfig();
   const persistenceLog = (message: string) => console.log(`[persistence] ${message}`);
-  if ((persistenceConfig.mysqlUrl || persistenceConfig.mongoUri) && config.ownerControlToken) {
+  if ((persistenceConfig.postgresUrl || persistenceConfig.mysqlUrl || persistenceConfig.mongoUri) && config.ownerControlToken) {
     const { restoreMissingStateFiles } = await import('./persistence/mirror.js');
     await restoreMissingStateFiles({ config: persistenceConfig, ownerControlToken: config.ownerControlToken, statePath: config.deviceStatePath, auditPath: config.auditPath, log: persistenceLog });
   }
@@ -31,7 +31,7 @@ async function main() {
   await server.start();
   console.log(`✅ JARVIS Core service is listening on http://127.0.0.1:${config.port}`);
 
-  if ((persistenceConfig.mysqlUrl || persistenceConfig.mongoUri) && config.ownerControlToken) {
+  if ((persistenceConfig.postgresUrl || persistenceConfig.mysqlUrl || persistenceConfig.mongoUri) && config.ownerControlToken) {
     const { PersistenceMirror } = await import('./persistence/mirror.js');
     const mirror = new PersistenceMirror({
       config: persistenceConfig, ownerControlToken: config.ownerControlToken, statePath: config.deviceStatePath, auditPath: config.auditPath,
@@ -39,7 +39,7 @@ async function main() {
     });
     await mirror.start();
     const status = mirror.getStatus();
-    persistenceLog(`MySQL ${status.mysql}, MongoDB ${status.mongo} (local files remain the fallback)`);
+    persistenceLog(`PostgreSQL ${status.postgres}, MySQL ${status.mysql}, MongoDB ${status.mongo} (local files remain the fallback)`);
     let stopping = false;
     const shutdown = () => {
       if (stopping) return;
@@ -48,7 +48,7 @@ async function main() {
     };
     process.once('SIGINT', shutdown);
     process.once('SIGTERM', shutdown);
-  } else if (persistenceConfig.mysqlUrl || persistenceConfig.mongoUri) {
+  } else if (persistenceConfig.postgresUrl || persistenceConfig.mysqlUrl || persistenceConfig.mongoUri) {
     persistenceLog('Database persistence needs JARVIS_OWNER_CONTROL_TOKEN; it is disabled');
   }
 

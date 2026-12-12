@@ -22,6 +22,7 @@ interface RememberedGrant {
   parametersHash: string;
   createdAt: number;
   expiresAt: number;
+  persistent?: boolean;
 }
 
 export class PolicyGateway {
@@ -35,10 +36,10 @@ export class PolicyGateway {
   private readonly pendingPath: string;
   private readonly pendingKey?: Buffer;
   private pendingStateHealthy = true;
-  // Remembered approvals are enabled for app launches only, for 30 minutes by
-  // default. Set JARVIS_REMEMBER_LAUNCH_MINUTES=0 to disable or 1-240 to choose
-  // a duration. Grants are bound to the exact device, operation and app parameters.
+  // Remembered approvals are app-launch-only and bound to exact device and parameters.
+  // Persistent grants require explicit opt-in and owner-token-backed state integrity.
   // All other state-changing operations continue to require fresh task-scoped approval.
+  private readonly persistentLaunchGrants = process.env.JARVIS_REMEMBER_LAUNCH_PERSISTENT === 'true';
   private readonly rememberedGrantTtlMs = PolicyGateway.readRememberTtlMs();
 
   private static readRememberTtlMs(): number {
@@ -80,12 +81,19 @@ export class PolicyGateway {
       if (supplied.length !== expected.length || !timingSafeEqual(supplied, expected)) throw new Error('Approval grant integrity check failed');
       const parsed = JSON.parse(envelope.payload) as { grants?: RememberedGrant[] };
       if (!Array.isArray(parsed.grants)) throw new Error('Invalid approval grant state');
+      let discardedPersistentGrant = false;
       for (const grant of parsed.grants) {
         if (!grant || typeof grant.deviceId !== 'string' || grant.operation !== 'app:launch' ||
             typeof grant.parametersHash !== 'string' || typeof grant.expiresAt !== 'number' ||
-            grant.expiresAt <= Date.now()) continue;
+            (grant.persistent !== undefined && typeof grant.persistent !== 'boolean')) continue;
+        if (grant.persistent && !this.persistentLaunchGrants) {
+          discardedPersistentGrant = true;
+          continue;
+        }
+        if (!grant.persistent && grant.expiresAt <= Date.now()) continue;
         this.rememberedGrants.set(this.grantIdentity(grant), grant);
       }
+      if (discardedPersistentGrant) this.persistRememberedGrants();
     } catch {
       this.grantStateHealthy = false;
       this.audit.record('REMEMBERED_APPROVAL_STATE_INVALID', { reason: 'INTEGRITY_OR_FORMAT_FAILURE' });
@@ -96,7 +104,9 @@ export class PolicyGateway {
     // Without the owner control secret, grants are intentionally session-local.
     if (!this.grantKey) return true;
     if (!this.grantStateHealthy) return false;
-    const grants = Array.from(this.rememberedGrants.values()).filter((grant) => grant.expiresAt > Date.now());
+    const grants = Array.from(this.rememberedGrants.values()).filter((grant) => grant.persistent
+      ? this.persistentLaunchGrants
+      : grant.expiresAt > Date.now());
     const payload = JSON.stringify({ version: 1, grants, persistedAt: Date.now() });
     const mac = createHmac('sha256', this.grantKey).update(payload).digest('hex');
     const temporaryPath = `${this.grantPath}.tmp-${CryptoUtil.randomToken(4)}`;
@@ -279,14 +289,14 @@ export class PolicyGateway {
 
     // A prior owner approval may be remembered for this exact app/device/parameter
     // tuple. It never authorizes a different app or a different device.
-    if (req.operation === 'app:launch' && !existingApprovalId && this.rememberedGrantTtlMs > 0) {
+    if (req.operation === 'app:launch' && !existingApprovalId && (this.rememberedGrantTtlMs > 0 || this.persistentLaunchGrants)) {
       if (!this.grantStateHealthy) {
         return { allowed: false, requiresApproval: true, riskTier: rule.riskTier, reason: 'Remembered approval state is unhealthy; fresh approval required' };
       }
       const parametersHash = CryptoUtil.canonicalHash(req.parameters);
       const grantKey = this.grantIdentity({ deviceId: device.id, operation: req.operation, parametersHash });
       const grant = this.rememberedGrants.get(grantKey);
-      if (grant && grant.expiresAt > Date.now()) {
+      if (grant && (grant.persistent ? this.persistentLaunchGrants : grant.expiresAt > Date.now())) {
         this.audit.record('REMEMBERED_APPROVAL_REUSED', { operation: req.operation, expiresAt: grant.expiresAt }, device.id, taskId);
         return { allowed: true, requiresApproval: false, riskTier: rule.riskTier };
       }
@@ -470,13 +480,17 @@ export class PolicyGateway {
     // Remembered app-launch approvals default to 30 minutes (0 disables; 1-240
     // configures the duration), bound to this exact device and parameter hash.
     // Persist the grant before reporting approval success.
-    if (approved && approval.operation === 'app:launch' && this.rememberedGrantTtlMs > 0) {
+    if (approved && approval.operation === 'app:launch' && (this.rememberedGrantTtlMs > 0 || this.persistentLaunchGrants)) {
+      if (this.persistentLaunchGrants && !this.grantKey) {
+        return { success: false, error: 'Persistent remembered approval requires owner-token-protected state' };
+      }
       const grant: RememberedGrant = {
         deviceId: approval.deviceId,
         operation: approval.operation,
         parametersHash: approval.parametersHash,
         createdAt: Date.now(),
-        expiresAt: Date.now() + this.rememberedGrantTtlMs,
+        expiresAt: this.persistentLaunchGrants ? Number.MAX_SAFE_INTEGER : Date.now() + this.rememberedGrantTtlMs,
+        ...(this.persistentLaunchGrants ? { persistent: true } : {}),
       };
       const key = this.grantIdentity(grant);
       const previous = this.rememberedGrants.get(key);

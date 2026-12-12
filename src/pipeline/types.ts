@@ -41,6 +41,8 @@ export interface PipelineRequest {
   source: 'studio' | 'ide';
   project?: string | undefined;
   model?: string | undefined;
+  /** Bound local inference when a caller knows the expected response size. */
+  maxTokens?: number | undefined;
   /** Prior turns, most recent last. Studio reads them from its store; the IDE extension sends them. */
   history: Array<{ role: 'user' | 'assistant'; content: string }>;
   persona: string;
@@ -80,5 +82,5 @@ export interface PipelineLimits {
 }
 
 export const DEFAULT_LIMITS: PipelineLimits = {
-  maxPromptChars: 48_000, maxContextItems: 14, maxItemChars: 2500, maxReplyChars: 20_000, firstTokenTimeoutMs: 45_000, totalTimeoutMs: 300_000,
+  maxPromptChars: 48_000, maxContextItems: 14, maxItemChars: 2500, maxReplyChars: 20_000, firstTokenTimeoutMs: 90_000, totalTimeoutMs: 300_000,
 };

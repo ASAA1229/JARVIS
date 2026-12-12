@@ -16,7 +16,7 @@ export type CommandKind =
   | 'org'
   /** Handled by an extension action (run, commit, deploy, rag-search, knowledge-search). */
   | 'action';
-export type CommandAction = 'run' | 'commit' | 'deploy' | 'search-code' | 'rag-search' | 'knowledge-search';
+export type CommandAction = 'run' | 'commit' | 'deploy' | 'search-code' | 'rag-search' | 'knowledge-search' | 'git-diff';
 export type OrgTopic = 'org-standards' | 'architecture' | 'coding-guidelines' | 'security-policy' | 'project-context';
 
 export interface SlashCommand {
@@ -54,6 +54,7 @@ export const BUILTIN_COMMANDS: readonly SlashCommand[] = [
   b('optimize', 'Suggest performance improvements', `Analyse this code for performance (time, memory, I/O). List the real bottlenecks, then show an optimised version of the hot parts. Do not suggest micro-optimisations without a reason. ${CODE_RULES}\n\nFile: {{path}}\n{{args}}\n\n{{code}}`, { requires: ['file'] }),
   b('security-check', 'Check code for security problems', `Audit this code for security problems (injection, unsafe deserialisation, path traversal, secrets, authz, unsafe dependencies, unsafe defaults). For each finding give severity, the vulnerable snippet and a fix. If you find nothing, say what you checked. ${CODE_RULES}\n\nFile: {{path}}\n{{args}}\n\n{{code}}`, { requires: ['file'] }),
   b('search-code', 'Search the workspace index', '', { kind: 'local', action: 'search-code', requires: ['workspace'], hint: 'keywords' }),
+  b('git-diff', 'Show current staged and unstaged Git changes', '', { kind: 'local', action: 'git-diff', requires: ['workspace'] }),
   b('run', 'Propose a terminal command (runs only when you click Run)', `The user wants to do this in a terminal: {{args}}\nPlatform: {{platform}}. Propose exactly one command in a single fenced sh code block, then explain what it does and any risk. Do not claim to have run it. Prefer commands defined in the project (for example package.json scripts) when the context shows them.`, { action: 'run', hint: 'what to do' }),
   b('commit', 'Draft a commit message from the staged diff', `Write a commit message for the staged changes below. First line: imperative, at most 72 characters. Then a blank line and a short body of bullet points for what changed and why. Output only the message inside a single fenced text code block.\n\nStaged diff:\n{{diff}}`, { action: 'commit', requires: ['staged-diff'] }),
   b('create-api', 'Scaffold an API endpoint as multi-file changes', `Scaffold this API endpoint following the conventions of this project (routing style, validation, error handling, tests): {{args}}\nReturn the new and changed files as one jarvis-edits change. ${CODE_RULES}`, { kind: 'edits', requires: ['workspace'], hint: 'endpoint description' }),

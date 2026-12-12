@@ -167,7 +167,10 @@ export class ChatPipeline {
     }
     yield meta(first.model, first.local);
     let reply = '';
-    const stream = streamWithFallback(candidates, turn.messages, { temperature: request.temperature ?? 0.4 }, signal, {
+    const stream = streamWithFallback(candidates, turn.messages, {
+      temperature: request.temperature ?? 0.4,
+      ...(request.maxTokens !== undefined ? { maxTokens: request.maxTokens } : {}),
+    }, signal, {
       firstTokenMs: this.limits.firstTokenTimeoutMs, totalMs: this.limits.totalTimeoutMs,
     });
     try {

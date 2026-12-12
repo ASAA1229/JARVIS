@@ -49,6 +49,7 @@
       { "command": "jarvis.generateTests", "title": "Generate tests", "category": "JARVIS" },
       { "command": "jarvis.reviewFile", "title": "Review", "category": "JARVIS" },
       { "command": "jarvis.agentTask", "title": "Agent task...", "category": "JARVIS" },
+      { "command": "jarvis.addWorkspaceFolders", "title": "Add project folders to workspace...", "category": "JARVIS" },
       { "command": "jarvis.setIdeKey", "title": "Set IDE key", "category": "JARVIS" },
       { "command": "jarvis.clearIdeKey", "title": "Remove IDE key", "category": "JARVIS" },
       { "command": "jarvis.rebuildIndex", "title": "Rebuild workspace index", "category": "JARVIS" },

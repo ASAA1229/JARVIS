@@ -15,6 +15,7 @@ import { readPersistenceConfig, safeDbError } from '../src/persistence/config.js
 import { isMirroredStateFile, PersistenceMirror, restoreMissingStateFiles } from '../src/persistence/mirror.js';
 import { MySqlStore } from '../src/persistence/mysqlStore.js';
 import { MongoDocStore } from '../src/persistence/mongoStore.js';
+import { PostgresStore } from '../src/persistence/postgresStore.js';
 import type { StudioConversation } from '../src/studio/studioStore.js';
 import type { StoredEpisode } from '../src/learning/episodeStore.js';
 
@@ -74,7 +75,7 @@ test('mirrored state files: only this install, never temp, sqlite or path tricks
 
 async function reachable(port: number): Promise<boolean> {
   return new Promise((resolve) => {
-    const socket = createConnection({ host: '127.0.0.1', port, timeout: 800 }, () => { socket.destroy(); resolve(true); });
+    const socket = createConnection({ host: '127.0.0.1', port, timeout: 5000 }, () => { socket.destroy(); resolve(true); });
     socket.on('error', () => resolve(false));
     socket.on('timeout', () => { socket.destroy(); resolve(false); });
   });
@@ -99,15 +100,116 @@ test('unreachable databases never block or lose local data (fallback to files)',
   await mirror.stop();
 });
 
+test('unreachable PostgreSQL never blocks or loses local data', async () => {
+  const dir = tmp('jarvis-postgres-down-');
+  const statePath = join(dir, 'devices.json');
+  writeFileSync(statePath, '{"local":true}');
+  const dead = await freePort();
+  const config = readPersistenceConfig({ JARVIS_POSTGRES_URL: `postgresql://probe:pw@127.0.0.1:${dead}/jarvis_test_down` });
+  const mirror = new PersistenceMirror({ config, ownerControlToken: TOKEN, statePath, auditPath: join(dir, 'audit.log') });
+  const status = await mirror.syncOnce();
+  assert.equal(status.postgres, 'down');
+  assert.equal(readFileSync(statePath, 'utf8'), '{"local":true}');
+  await mirror.stop();
+});
+
 // Integration test uses the owner's local databases (credentials come from the gitignored .env, never from code);
 // it creates and drops a throwaway jarvis_test_* database and skips when they are not configured or not running.
 try { loadLocalEnvironmentFile(); } catch { /* no usable .env */ }
+const postgresBase = process.env.JARVIS_POSTGRES_URL ? new URL(process.env.JARVIS_POSTGRES_URL) : undefined;
 const mysqlBase = process.env.JARVIS_MYSQL_URL ? new URL(process.env.JARVIS_MYSQL_URL) : undefined;
 const mongoBase = process.env.MONGODB_URI;
+const postgresUp = Boolean(postgresBase) && await reachable(Number(postgresBase!.port || 5432));
 const mysqlUp = Boolean(mysqlBase) && await reachable(Number(mysqlBase!.port || 3306));
 const mongoUp = Boolean(mongoBase) && await reachable(Number(new URL(mongoBase!).port || 27017));
+const postgresMongoSkip = !postgresBase ? 'JARVIS_POSTGRES_URL is not configured'
+  : !postgresUp ? 'PostgreSQL TCP endpoint is not reachable'
+  : !mongoBase ? 'MONGODB_URI is not configured'
+  : !mongoUp ? 'MongoDB TCP endpoint is not reachable'
+  : false;
+const mysqlMongoSkip = !mysqlBase ? 'JARVIS_MYSQL_URL is not configured'
+  : !mysqlUp ? 'MySQL TCP endpoint is not reachable'
+  : !mongoBase ? 'MONGODB_URI is not configured'
+  : !mongoUp ? 'MongoDB TCP endpoint is not reachable'
+  : false;
 
-test('MySQL + MongoDB round trip: migrate, sync, lose local files, restore, read history back', { skip: !(mysqlUp && mongoUp) && 'local MySQL/MongoDB not configured or not running' }, async () => {
+test('PostgreSQL + MongoDB round trip stores and restores supported JARVIS state', { skip: postgresMongoSkip }, async () => {
+  const suffix = randomUUID().replace(/-/g, '').slice(0, 10);
+  const database = `jarvis_test_${suffix}`;
+  const postgresUrl = new URL(postgresBase!.href);
+  postgresUrl.pathname = `/${database}`;
+  const config = readPersistenceConfig({
+    JARVIS_POSTGRES_URL: postgresUrl.href,
+    MONGODB_URI: mongoBase!,
+    JARVIS_MONGODB_DB: database,
+  });
+  const dir = tmp('jarvis-persist-postgres-');
+  const statePath = join(dir, 'devices.json');
+  const auditPath = join(dir, 'audit.log');
+  const approvalPath = `${statePath}.approvals`;
+  const stateBytes = Buffer.from('{"devices":[]}');
+  const grantBytes = Buffer.from('integrity-protected-app-launch-grants');
+  const auditBytes = Buffer.from('{"index":0}\n');
+  writeFileSync(statePath, stateBytes);
+  writeFileSync(approvalPath, grantBytes);
+  writeFileSync(auditPath, auditBytes);
+  const conversation: StudioConversation = {
+    id: randomUUID(), title: 'Private conversation', createdAt: 1, updatedAt: 2, useForTraining: false,
+    messages: [{ id: randomUUID(), role: 'user', content: 'private message text', createdAt: 1 }],
+  };
+  const episode = {
+    id: 'ep-postgres', receivedAt: new Date(1000).toISOString(), status: 'approved', keyId: 'key-1',
+    episode: { id: 'ep-postgres', source: 'vscode', prompt: 'private prompt', steps: [] },
+  } as unknown as StoredEpisode;
+  const mirror = new PersistenceMirror({
+    config, ownerControlToken: TOKEN, statePath, auditPath,
+    sources: {
+      studioConversations: () => [conversation],
+      episodes: () => [episode],
+      repositoryExport: () => ({
+        format: 'jarvis-storage-export', version: 1, schemaVersion: 1, exportedAt: '',
+        memoryItems: [], learningEvents: [], metrics: [], batches: [],
+        approvals: [{ id: 'approval-1', queue: 'learning', itemId: 'ep-postgres', status: 'approved', summary: 'owner approval', createdAt: 5 }],
+      }),
+    },
+  });
+  const postgres = new PostgresStore(config.postgresUrl!, TOKEN);
+  const mongo = new MongoDocStore(config.mongoUri!, config.mongoDb, TOKEN);
+  try {
+    const status = await mirror.syncOnce();
+    assert.equal(status.postgres, 'up', String(status.lastError));
+    assert.equal(status.mongo, 'up', String(status.lastError));
+
+    await postgres.connect();
+    await mongo.connect();
+    assert.equal(await postgres.schemaVersion(), 1);
+    assert.equal((await postgres.listConversations())[0]?.title, 'Private conversation');
+    assert.equal((await postgres.listMessages(conversation.id))[0]?.content, 'private message text');
+    assert.equal(await postgres.countApprovals(), 1);
+    assert.equal((await postgres.listCaptures())[0]?.prompt, 'private prompt');
+    assert.equal((await mongo.list('episodes'))[0]?.id, 'ep-postgres');
+    assert.ok((await postgres.listFiles()).includes('devices.json.approvals'));
+
+    const again = await mirror.syncOnce();
+    assert.equal(again.synced.files, status.synced.files);
+    rmSync(statePath);
+    rmSync(approvalPath);
+    rmSync(auditPath);
+    const restored = await restoreMissingStateFiles({ config, ownerControlToken: TOKEN, statePath, auditPath });
+    assert.deepEqual(restored.sort(), ['audit.log', 'devices.json', 'devices.json.approvals']);
+    assert.deepEqual(readFileSync(statePath), stateBytes);
+    assert.deepEqual(readFileSync(approvalPath), grantBytes);
+    assert.deepEqual(readFileSync(auditPath), auditBytes);
+  } finally {
+    await mirror.stop();
+    await postgres.dropDatabaseForTests().catch(() => undefined);
+    await mongo.dropDatabaseForTests().catch(() => undefined);
+    await postgres.close().catch(() => undefined);
+    await mongo.close().catch(() => undefined);
+  }
+});
+
+test('MySQL + MongoDB round trip: migrate, sync, lose local files, restore, read history back', { skip: mysqlMongoSkip }, async () => {
   const suffix = randomUUID().replace(/-/g, '').slice(0, 10);
   const database = `jarvis_test_${suffix}`;
   const config = readPersistenceConfig({ JARVIS_MYSQL_URL: (() => { const u = new URL(mysqlBase!.href); u.pathname = '/' + database; return u.href; })(), MONGODB_URI: mongoBase!, JARVIS_MONGODB_DB: database });

@@ -8,7 +8,7 @@ import { freePort } from './helpers/freePort.js';
 import { JarvisServer } from '../src/server/server.js';
 import { CryptoUtil } from '../src/crypto/crypto.js';
 import { Permission } from '../src/core/types.js';
-import type { AIMessage, AIProvider } from '../src/ai/aiProvider.js';
+import type { AIChatOptions, AIMessage, AIProvider } from '../src/ai/aiProvider.js';
 import { IdeKeyStore } from '../src/ide/ideKeys.js';
 import { buildIdeMessages, parseIdeChatRequest, sanitizeEditorContext } from '../src/ide/ideChat.js';
 import { readStandard, listStandards } from '../src/ide/standards.js';
@@ -23,6 +23,7 @@ const ENV = ['JARVIS_OWNER_CONTROL_TOKEN', 'JARVIS_INGEST_KEYS_PATH', 'JARVIS_EP
 const base = `http://127.0.0.1:${PORT}`;
 const FAKE_KEY = 'sk-' + 'a1b2c3d4e5f6g7h8i9j0k1l2';
 const seenPrompts: AIMessage[][] = [];
+const seenOptions: AIChatOptions[] = [];
 const factoryCalls: Array<{ model?: string; containsPrivateData: boolean }> = [];
 
 type Who = { sessionId: string; privateKey: string };
@@ -68,8 +69,9 @@ const fakeProvider: AIProvider = {
   id: 'fake', model: 'fake-model',
   async chat() { return 'unused'; },
   async healthCheck() { return { available: true, modelAvailable: true, model: 'fake-model' }; },
-  async *stream(messages: AIMessage[]) {
+  async *stream(messages: AIMessage[], options: AIChatOptions = {}) {
     seenPrompts.push(messages);
+    seenOptions.push(options);
     yield 'Here is ';
     yield 'the answer.';
   },
@@ -124,6 +126,7 @@ test('IDE key is stored hashed, owner-created, and a store reload honours revoca
 
 test('IDE chat streams over SSE with editor context, redaction and secret-file exclusion', async () => {
   seenPrompts.length = 0;
+  seenOptions.length = 0;
   const response = await ide('POST', '/api/ide/chat', {
     text: 'explain this', command: 'explain', mode: 'chat',
     history: [{ role: 'user', content: 'earlier question' }, { role: 'assistant', content: 'earlier answer' }],
@@ -144,6 +147,7 @@ test('IDE chat streams over SSE with editor context, redaction and secret-file e
   assert.deepEqual(events.map((e) => e.event), ['meta', 'delta', 'delta', 'done']);
   assert.equal(events[0]!.data['model'], 'fake-model');
   assert.equal(events[0]!.data['droppedContext'], 3);
+  assert.equal(seenOptions[0]!.maxTokens, 768);
   assert.equal(events.filter((e) => e.event === 'delta').map((e) => e.data['text']).join(''), 'Here is the answer.');
   const prompt = JSON.stringify(seenPrompts[0]);
   assert.equal(prompt.includes(FAKE_KEY), false);

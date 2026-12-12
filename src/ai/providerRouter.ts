@@ -88,7 +88,7 @@ export function loadProviders(env: Env = process.env): ProviderConfig[] {
   const localUrl = validBaseUrl(env['OLLAMA_URL'] || legacyUrl || 'http://localhost:11434', false);
   const localModel = env['OLLAMA_MODEL'] || env['JARVIS_AI_MODEL'] || 'llama3.2:latest';
   const timeoutRaw = env['OLLAMA_TIMEOUT'];
-  const timeoutSeconds = timeoutRaw === undefined ? 120 : Number(timeoutRaw);
+  const timeoutSeconds = timeoutRaw === undefined ? 180 : Number(timeoutRaw);
   const validTimeout = Number.isSafeInteger(timeoutSeconds) && timeoutSeconds >= 1 && timeoutSeconds <= 600;
   const rootEndpoint = localUrl ? new URL(localUrl.url).pathname === '/' : false;
   if (localUrl && rootEndpoint && validTimeout && MODEL_PATTERN.test(localModel) &&

@@ -27,7 +27,7 @@ test('mentions: @file, @folder, @symbol, quoted values and trailing punctuation'
 });
 
 test('the registry has every required built-in command and unique ids', () => {
-  const required = ['explain', 'fix', 'review', 'refactor', 'test', 'generate-tests', 'document', 'optimize', 'security-check', 'search-code', 'run', 'commit',
+  const required = ['explain', 'fix', 'review', 'refactor', 'test', 'generate-tests', 'document', 'optimize', 'security-check', 'search-code', 'git-diff', 'run', 'commit',
     'create-api', 'create-component', 'create-db', 'deploy', 'org-standards', 'architecture', 'coding-guidelines', 'security-policy', 'project-context', 'rag-search', 'knowledge-search'];
   const registry = new CommandRegistry();
   for (const id of required) {
@@ -51,6 +51,7 @@ test('commands that change files are edits, org commands answer only from source
   }
   assert.equal(registry.get('deploy')!.template, '');
   assert.equal(registry.get('deploy')!.action, 'deploy');
+  assert.equal(registry.get('git-diff')!.action, 'git-diff');
   assert.equal(registry.get('run')!.action, 'run');
   assert.equal(registry.get('commit')!.action, 'commit');
 });
