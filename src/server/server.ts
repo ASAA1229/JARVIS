@@ -1789,11 +1789,12 @@ export class JarvisServer {
               requestLength: text.trim().length,
               responseLength: conversationalResult.answer.length,
               persisted: conversationalResult.persistInHistory,
+              ...(conversationalResult.failure ? { modelFailure: conversationalResult.failure } : {}),
             }, authDevice.id);
             return this.jsonResponse(res, 200, {
               state: 'ANSWERED',
               message: conversationalResult.answer,
-              data: { kind: 'conversation', conversationId: conversation.id, ...(documentMatches.length ? { sources: documentMatches.map((item) => item.source) } : {}) },
+              data: { kind: 'conversation', conversationId: conversation.id, ...(conversationalResult.failure ? { modelFailure: conversationalResult.failure } : {}), ...(documentMatches.length ? { sources: documentMatches.map((item) => item.source) } : {}) },
             });
           }
           return this.jsonResponse(res, 200, await this.jarvis.submitRequest(sessionId, text.trim()));

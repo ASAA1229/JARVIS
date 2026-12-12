@@ -125,10 +125,11 @@ export class OllamaProvider implements AIProvider {
             model: this.model,
             messages: toOllamaMessages(messages),
             stream: false,
-            ...(options.json ? { format: 'json' } : {}),
+            ...(options.jsonSchema ? { format: options.jsonSchema } : options.json ? { format: 'json' } : {}),
             options: {
               ...(options.temperature !== undefined ? { temperature: options.temperature } : {}),
               ...(options.maxTokens !== undefined ? { num_predict: options.maxTokens } : {}),
+              ...(options.contextTokens !== undefined ? { num_ctx: options.contextTokens } : {}),
             },
           }),
           redirect: 'error',
