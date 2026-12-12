@@ -6,7 +6,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { ProviderRouter, cloudAllowedTasks, loadProviders } from '../src/ai/providerRouter.js';
-import { VoiceProviderRegistry, readVoicePrivacySettings, type SpeechToTextProvider } from '../src/voice/providers.js';
+import { VoiceProviderRegistry, WhisperCppProvider, readVoicePrivacySettings, type SpeechToTextProvider } from '../src/voice/providers.js';
 import { getAgentModelConfigStatus } from '../src/conversation/agentModelAdapter.js';
 import { JarvisServer } from '../src/server/server.js';
 import { CryptoUtil } from '../src/crypto/crypto.js';
@@ -55,7 +55,8 @@ test('API keys alone never enable cloud: without owner authorization a cloud pro
   assert.equal(router.route({ taskType: 'conversation', cloudAuthorized: true, containsPrivateData: false }).provider?.local, false, 'explicit authorization is the only way to a cloud provider');
 });
 
-test('speech defaults: cloud speech is off, no local STT is assumed, and cloud STT can only be registered after explicit opt-in', async () => {
+test('speech defaults: cloud speech is off, no local STT is assumed, and cloud STT can only be registered after explicit opt-in', async (t) => {
+  t.mock.method(WhisperCppProvider, 'fromEnvironment', () => undefined);
   const saved = process.env.JARVIS_ALLOW_CLOUD_SPEECH;
   delete process.env.JARVIS_ALLOW_CLOUD_SPEECH;
   try {

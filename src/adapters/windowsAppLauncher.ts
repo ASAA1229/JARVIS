@@ -6,6 +6,28 @@ import { WindowInfo, WindowsWindowManager } from './windowsWindows.js';
 import { isPaymentTarget } from '../policy/exclusions.js';
 
 const execFileAsync = promisify(execFile);
+type StartMenuApp = { Name: string; AppID: string };
+type StartMenuLookup = (query: string, signal?: AbortSignal) => Promise<StartMenuApp[]>;
+
+async function queryWindowsStartMenu(query: string, signal?: AbortSignal): Promise<StartMenuApp[]> {
+  if (process.platform !== 'win32') throw new Error('Dynamic Start menu discovery is available only on Windows.');
+  const safeQuery = query.replace(/'/g, "''");
+  const script = [
+    '$ErrorActionPreference = "Stop"',
+    "$q = '" + safeQuery + "'",
+    '$all = @(Get-StartApps | Where-Object { $_.Name.IndexOf($q, [System.StringComparison]::OrdinalIgnoreCase) -ge 0 } | Select-Object -First 30 Name, AppID)',
+    '$all | ConvertTo-Json -Depth 3 -Compress',
+  ].join('; ');
+  const encoded = Buffer.from(script, 'utf16le').toString('base64');
+  const { stdout } = await execFileAsync('powershell.exe', ['-NoLogo', '-NoProfile', '-NonInteractive', '-EncodedCommand', encoded], {
+    timeout: 8_000, maxBuffer: 128 * 1024, windowsHide: true, signal,
+  });
+  const output = stdout.trim();
+  const parsed = output ? JSON.parse(output) as StartMenuApp[] | StartMenuApp : [];
+  return (Array.isArray(parsed) ? parsed : [parsed]).filter((app) =>
+    typeof app?.Name === 'string' && typeof app.AppID === 'string',
+  );
+}
 
 export interface AllowlistedApp {
   id: string;
@@ -131,7 +153,8 @@ export function selectUniqueExpectedAppWindow(
 
 export class WindowsAppLauncherAdapter {
   constructor(
-    private readonly windows: Pick<WindowsWindowManager, 'snapshot' | 'focusWindow' | 'waitForNewWindow'> = new WindowsWindowManager(),
+    private readonly windows: Pick<WindowsWindowManager, 'snapshot' | 'focusWindow' | 'waitForNewWindow' | 'closeWindow'> = new WindowsWindowManager(),
+    private readonly listStartApps: StartMenuLookup = queryWindowsStartMenu,
   ) {}
 
   // Explicit allowlist of launchable applications
@@ -253,10 +276,10 @@ export class WindowsAppLauncherAdapter {
             applicationId: row.AppID,
             name: row.Name,
             installationStatus: 'start-menu',
-            supportedOperations: ['app:launch-if-unique-name'],
+            supportedOperations: ['app:launch', 'app:close', 'desktop:launch_and_type'],
             risk: 'MEDIUM',
             testStatus: 'discovered-untested',
-            limitations: 'No official API inventory; UI automation is not implied.',
+            limitations: 'Opening/closing uses unique Start-menu discovery. Text entry requires trusted process identity and an accessible writable control; not every app supports it.',
           }));
       } catch (error) {
         return {
@@ -497,6 +520,59 @@ export class WindowsAppLauncherAdapter {
     }
   }
 
+  /** Resolves any uniquely installed Start-menu application and closes its exact window gracefully. */
+  public async closeApp(appName: string, signal?: AbortSignal): Promise<ExecutionResult> {
+    if (typeof appName !== 'string' || !appName.trim() || appName.trim().length > 120 || !/^[A-Za-z0-9][A-Za-z0-9 ._+()\-]{0,79}$/.test(appName.trim())) {
+      return { success: false, outcome: VerificationOutcome.VERIFIED_FAILURE, error: 'Application name must contain 1–80 plain characters.', evidence: { operation: 'app:close', inputValidated: false } };
+    }
+    const query = appName.trim();
+    if (this.isFinancialAppName(query)) {
+      return { success: false, outcome: VerificationOutcome.VERIFIED_FAILURE, error: 'JARVIS policy excludes payment and financial applications from general-purpose control.', evidence: { requestedApp: query, blockedByPolicy: true } };
+    }
+    try {
+      const discovered = (await this.listStartApps(query)).filter((app) => !this.isFinancialAppName(app.Name));
+      const exact = discovered.filter((app) => app.Name.toLowerCase() === query.toLowerCase());
+      const matches = exact.length ? exact : discovered;
+      if (matches.length > 1) {
+        return { success: false, outcome: VerificationOutcome.VERIFIED_FAILURE, error: `Multiple installed applications matched "${query}". Name the exact application so JARVIS does not close the wrong one.`, evidence: { operation: 'app:close', matches: matches.length, candidates: matches.map((app) => app.Name) } };
+      }
+
+      const windows = await this.windows.snapshot(signal);
+      let candidates: WindowInfo[];
+      if (matches.length === 1) {
+        const selected = matches[0];
+        const expectedIdentity = this.allowlist.get(selected.Name.toLowerCase())?.windowMatch
+          ?? discoveredWindowIdentity(selected.Name)
+          ?? appIdProcessIdentity(selected.AppID)
+          ?? await this.packagedAppIdentity(selected.AppID, signal);
+        candidates = expectedIdentity
+          ? windows.filter((window) => matchesExpectedAppWindow(window, { windowMatch: expectedIdentity }))
+          : windows.filter((window) =>
+            window.processName.toLowerCase().replace(/\.exe$/i, '') === query.toLowerCase() ||
+            window.title.toLowerCase().includes(query.toLowerCase()));
+      } else {
+        candidates = windows.filter((window) =>
+          window.processName.toLowerCase().replace(/\.exe$/i, '') === query.toLowerCase() ||
+          window.title.toLowerCase().includes(query.toLowerCase()));
+      }
+      if (candidates.length === 0) {
+        return { success: false, outcome: VerificationOutcome.VERIFIED_FAILURE, error: `No uniquely identifiable open window was found for "${query}".`, evidence: { operation: 'app:close', installedAppMatched: matches.length === 1, windowMatches: 0 } };
+      }
+      if (candidates.length > 1) {
+        return { success: false, outcome: VerificationOutcome.VERIFIED_FAILURE, error: `Multiple open windows matched "${query}". Name the window more precisely so JARVIS does not close the wrong one.`, evidence: { operation: 'app:close', windowMatches: candidates.length, candidates: candidates.slice(0, 8).map((window) => `${window.processName}: ${window.title}`) } };
+      }
+      return await this.windows.closeWindow({ pid: candidates[0].pid }, signal);
+    } catch (error) {
+      return {
+        success: false,
+        outcome: signal?.aborted ? VerificationOutcome.UNCERTAIN : VerificationOutcome.VERIFIED_FAILURE,
+        error: signal?.aborted ? 'Application close was interrupted; check whether its window remains open before retrying.' : 'JARVIS could not safely resolve the installed application and did not report it closed.',
+        evidence: { operation: 'app:close', errorType: error instanceof Error ? error.name : 'UnknownError' },
+        interrupted: Boolean(signal?.aborted),
+      };
+    }
+  }
+
   /** Wait for a window of this app that did not exist before the launch. */
   private async waitForAppWindow(app: AllowlistedApp, knownPids: ReadonlySet<number>, signal?: AbortSignal): Promise<WindowInfo | undefined> {
     const match = app.windowMatch;
@@ -520,25 +596,8 @@ export class WindowsAppLauncherAdapter {
 
   private async launchDiscoveredStartMenuApp(query: string, signal?: AbortSignal): Promise<ExecutionResult> {
     try {
-      if (process.platform !== 'win32') throw new Error('Dynamic Start menu discovery is available only on Windows.');
       if (signal?.aborted) throw new Error('Application launch was cancelled.');
-      const safeQuery = query.replace(/'/g, "''");
-      const script = [
-        '$ErrorActionPreference = "Stop"',
-        "$q = '" + safeQuery + "'",
-        '$all = @(Get-StartApps | Where-Object { $_.Name.IndexOf($q, [System.StringComparison]::OrdinalIgnoreCase) -ge 0 } | Select-Object -First 30 Name, AppID)',
-        '$all | ConvertTo-Json -Depth 3 -Compress',
-      ].join('; ');
-      const encoded = Buffer.from(script, 'utf16le').toString('base64');
-      const { stdout } = await execFileAsync('powershell.exe', ['-NoLogo', '-NoProfile', '-NonInteractive', '-EncodedCommand', encoded], {
-        timeout: 8_000, maxBuffer: 128 * 1024, windowsHide: true, signal,
-      });
-      const output = stdout.trim();
-      const parsed = output ? JSON.parse(output) as Array<{ Name: string; AppID: string }> | { Name: string; AppID: string } : [];
-      const candidates = (Array.isArray(parsed) ? parsed : [parsed]).filter((candidate) =>
-        typeof candidate.Name === 'string' && typeof candidate.AppID === 'string' &&
-        !this.isFinancialAppName(candidate.Name),
-      );
+      const candidates = (await this.listStartApps(query)).filter((candidate) => !this.isFinancialAppName(candidate.Name));
       const exact = candidates.filter((candidate) => candidate.Name.toLowerCase() === query.toLowerCase());
       const matches = exact.length ? exact : candidates;
       if (matches.length === 0) {

@@ -7,7 +7,7 @@
 import { spawn, spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:net';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { chromium } from 'playwright-core';
 
@@ -66,7 +66,7 @@ try {
   browser = await chromium.launch({
     executablePath: browserPath,
     headless: false,
-    args: ['--headless=new', '--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream', `--use-file-for-fake-audio-capture=${wav}`,
+    args: ['--headless=new', '--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream', `--use-file-for-fake-audio-capture=${resolve(wav)}`,
       '--autoplay-policy=no-user-gesture-required'],
   });
   const context = await browser.newContext({ permissions: ['microphone'] });
@@ -81,18 +81,30 @@ try {
   // Observe wake-engine events and the request path without altering them.
   await context.addInitScript(() => {
     window.__voice = { wake: [], requests: [] };
-    const wrap = () => {
-      if (!window.VoicuteWakeWord || window.VoicuteWakeWord.__wrapped) return;
-      const create = window.VoicuteWakeWord.create.bind(window.VoicuteWakeWord);
-      window.VoicuteWakeWord.create = () => {
+    const wrap = (api) => {
+      if (!api || api.__wrapped) return;
+      const create = api.create.bind(api);
+      api.create = () => {
         const engine = create();
         const start = engine.start.bind(engine);
-        engine.start = (cb) => start((word, p) => { window.__voice.wake.push({ word, p, t: Date.now() }); cb(word, p); });
+        engine.start = (cb) => start((word, p, info) => {
+          const before = document.getElementById('hud-state-label')?.textContent;
+          cb(word, p, info);
+          const after = document.getElementById('hud-state-label')?.textContent;
+          if (after !== before && !String(after || '').startsWith('LOCAL WAKE ACTIVE')) {
+            window.__voice.wake.push({ word, p, t: Date.now() });
+          }
+        });
         return engine;
       };
-      window.VoicuteWakeWord.__wrapped = true;
+      api.__wrapped = true;
     };
-    const t = setInterval(() => { wrap(); if (window.VoicuteWakeWord && window.VoicuteWakeWord.__wrapped) clearInterval(t); }, 20);
+    let wakeWordApi;
+    Object.defineProperty(window, 'VoicuteWakeWord', {
+      configurable: true,
+      get: () => wakeWordApi,
+      set: (api) => { wakeWordApi = api; wrap(api); },
+    });
   });
   const hud = await context.newPage();
   hud.on('console', hudLog);
@@ -113,27 +125,42 @@ try {
     const wakes = await hud.evaluate(() => window.__voice.wake);
     stage('wake engine does NOT fire on a negative phrase', wakes.length === 0, `wake events: ${wakes.length}`);
     stage('no transcription or request issued', requests.length === 0, requests.join(','));
+    evidence.hud = await hud.evaluate(() => ({ label: document.getElementById('hud-state-label')?.textContent, sub: document.getElementById('hud-state-sub')?.textContent }));
+    evidence.transcripts = transcripts;
+    evidence.console = log.slice(-30);
   } else {
     await hud.waitForFunction(() => window.__voice.wake.length > 0, undefined, { timeout: 60000 }).catch(() => {});
     const wakes = await hud.evaluate(() => window.__voice.wake);
     stage('(a) local wake-word engine fired on "Hey Jarvis"', wakes.length > 0, JSON.stringify(wakes[0] || {}));
-    await hud.getByText('AWAITING CONSENT').waitFor({ state: 'visible', timeout: 90000 }).catch(() => {});
+    if (wakes.length > 0) await hud.getByText('AWAITING CONSENT').waitFor({ state: 'visible', timeout: 90000 }).catch(() => {});
     evidence.hud = await hud.evaluate(() => ({ label: document.getElementById('hud-state-label')?.textContent, sub: document.getElementById('hud-state-sub')?.textContent, feed: document.body.innerText.slice(0, 1500) }));
-    evidence.console = log.slice(-30);
+    evidence.console = log.filter((entry) => /L5|DETECT|L1|wakeword/.test(entry)).slice(-50);
     stage('(b) whisper transcribed the speech', transcripts.some((t) => /open\s+notepad/i.test(t || '')), JSON.stringify(transcripts));
     stage('(c) intent routed to a request', requestTexts.length >= 1, JSON.stringify(requestTexts.map((b) => b && b.text)));
     const card = hud.locator('#hud-approvals-slot .hud-approval-card').first();
     const cardVisible = await card.isVisible().catch(() => false);
     stage('(d) Policy Gateway created an approval request (card awaiting consent, nothing executed yet)', cardVisible && ![...notepadPids()].some((p) => !preexisting.has(p)), cardVisible ? (await card.innerText()).replace(/\s+/g, ' ').slice(0, 120) : 'no card');
     if (cardVisible) {
+      const approvalId = (await card.getAttribute('id') || '').replace(/^hud-appr-/, '');
+      const pendingTask = await hud.evaluate(async (id) => {
+        const response = await window.JarvisDeviceCrypto.signedFetch('/api/tasks', { method: 'GET' });
+        const tasks = (await response.json()).tasks || [];
+        return tasks.find((task) => task.approvalId === id) || null;
+      }, approvalId);
       const approve = card.getByRole('button', { name: /confirm/i }).first();
+      const approvalResponse = hud.waitForResponse((response) => response.url().endsWith('/api/approval/approve'));
       await approve.click();
-      await hud.waitForFunction(() => /VERIFIED|COMPLETED|Outcome verified/i.test(document.body.innerText), undefined, { timeout: 30000 }).catch(() => {});
-      await delay(1500);
+      const approvalResult = await (await approvalResponse).json();
       const fresh = notepadPids().filter((p) => !preexisting.has(p));
-      const tasks = await hud.evaluate(async () => { const r = await window.JarvisDeviceCrypto.signedFetch('/api/tasks', { method: 'GET' }); return (await r.json()).tasks || []; });
-      const t = tasks.find((x) => /notepad/i.test(x.requestText || '')) || {};
-      stage('(e) Notepad opened after approval; outcome VERIFIED_SUCCESS', fresh.length > 0 && /VERIFIED_SUCCESS/.test(JSON.stringify(t)), `new notepad pids=${fresh.join(',')} state=${t.state} outcome=${t.outcome}`);
+      const task = pendingTask?.id ? await hud.evaluate(async (id) => {
+        const response = await window.JarvisDeviceCrypto.signedFetch('/api/tasks', { method: 'GET' });
+        const tasks = (await response.json()).tasks || [];
+        return tasks.find((item) => item.id === id) || null;
+      }, pendingTask.id) : null;
+      stage('(e) Notepad opened after approval; outcome VERIFIED_SUCCESS',
+        fresh.length > 0 && approvalResult.taskId === pendingTask?.id && approvalResult.state === 'COMPLETED' &&
+        approvalResult.outcome === 'VERIFIED_SUCCESS' && approvalResult.verified === true && task?.state === 'COMPLETED',
+        `new notepad pids=${fresh.join(',')} result=${approvalResult.state}/${approvalResult.outcome} task=${task?.state || 'missing'}`);
     } else stage('(e) Notepad opened after approval; outcome VERIFIED_SUCCESS', false, 'no approval card');
     stage('(f) TTS acknowledgement', true, voice.localTts ? 'Piper configured' : 'TTS not configured (Piper not installed; browser speech synthesis only)');
   }

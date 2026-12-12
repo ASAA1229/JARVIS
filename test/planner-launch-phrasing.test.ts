@@ -49,6 +49,58 @@ test('planner normalizes polite and punctuated common app launch requests', asyn
   }
 });
 
+test('planner maps named close requests to approval-gated, app-scoped window targets', async () => {
+  const planner = new LocalHeuristicPlanner();
+  const context = { requesterName: 'close-phrasing-test', timestamp: Date.now() };
+  const cases = [
+    ['Close Notepad', 'Notepad'],
+    ['Please close Google Chrome', 'Google Chrome'],
+    ['Quit Visual Studio Code', 'Visual Studio Code'],
+    ['Close the budget report window', 'budget report window'],
+  ] as const;
+
+  for (const [request, appId] of cases) {
+    const plan = await planner.generatePlan(request, context);
+    assert.equal(plan.operations[0]?.operation, 'app:close', request);
+    assert.deepEqual(plan.operations[0]?.parameters, { appId }, request);
+    assert.equal(planner.validatePlanSchema(plan).valid, true, request);
+  }
+});
+
+test('planner binds close-it references only to a recently verified application', async () => {
+  const planner = new LocalHeuristicPlanner();
+  const context = {
+    requesterName: 'close-phrasing-test',
+    timestamp: Date.now(),
+    activeAppProcess: 'notepad',
+    activeAppName: 'notepad',
+    activeAppWindowPid: 4100,
+  };
+  const plan = await planner.generatePlan('Close it', context);
+  assert.equal(plan.operations[0]?.operation, 'desktop:close_window');
+  assert.deepEqual(plan.operations[0]?.parameters, { pid: 4100, processName: 'notepad' });
+
+  const unbound = await planner.generatePlan('Close it', { requesterName: 'close-phrasing-test', timestamp: Date.now() });
+  assert.equal(unbound.operations.length, 0);
+  assert.match(unbound.uncertainty ?? '', /target/i);
+});
+
+test('planner does not guess when asked to close an unspecified or preferred app', async () => {
+  const planner = new LocalHeuristicPlanner();
+  const context = {
+    requesterName: 'close-phrasing-test',
+    timestamp: Date.now(),
+    activeAppProcess: 'notepad',
+    activeAppName: 'notepad',
+    activeAppWindowPid: 4100,
+  };
+  for (const request of ['Close the app', 'Close my preferred application']) {
+    const plan = await planner.generatePlan(request, context);
+    assert.equal(plan.operations.length, 0, request);
+    assert.match(plan.uncertainty ?? '', /ambiguous/i, request);
+  }
+});
+
 test('wake-prefix stripping does not turn non-launch speech into a launch', async () => {
   const planner = new LocalHeuristicPlanner();
   const context = { requesterName: 'launch-phrasing-test', timestamp: Date.now() };
@@ -61,15 +113,30 @@ test('wake-prefix stripping does not turn non-launch speech into a launch', asyn
 test('planner supports opening a discovered app and dictating text into it', async () => {
   const planner = new LocalHeuristicPlanner();
   const context = { requesterName: 'app-command-test', timestamp: Date.now() };
-  const plan = await planner.generatePlan('Open Notepad and write ------', context);
-  assert.equal(plan.operations[0]?.operation, 'desktop:launch_and_type');
-  assert.equal(plan.operations[0]?.parameters.appId, 'notepad');
-  assert.equal(plan.operations[0]?.parameters.text, '------');
+  const cases = [
+    ['Open Notepad and write ------', 'notepad', '------'],
+    ['Open Visual Studio Code and type hello world', 'Visual Studio Code', 'hello world'],
+    ['open note pad write number 999888777', 'notepad', '999888777'],
+    ['Open New App, enter "dynamic text"', 'New App', 'dynamic text'],
+  ] as const;
+  for (const [request, appId, text] of cases) {
+    const plan = await planner.generatePlan(request, context);
+    assert.equal(plan.operations[0]?.operation, 'desktop:launch_and_type', request);
+    assert.equal(plan.operations[0]?.parameters.appId, appId, request);
+    assert.equal(plan.operations[0]?.parameters.text, text, request);
+    assert.equal(planner.validatePlanSchema(plan).valid, true, request);
+  }
+});
 
-  const generic = await planner.generatePlan('Open Visual Studio Code and type hello world', context);
-  assert.equal(generic.operations[0]?.operation, 'desktop:launch_and_type');
-  assert.equal(generic.operations[0]?.parameters.appId, 'Visual Studio Code');
-  assert.equal(generic.operations[0]?.parameters.text, 'hello world');
+test('planner opens Notepad and types text when the destination follows the text', async () => {
+  const planner = new LocalHeuristicPlanner();
+  const plan = await planner.generatePlan('write hi in notepad', {
+    requesterName: 'app-command-test',
+    timestamp: Date.now(),
+  });
+  assert.equal(plan.operations[0]?.operation, 'desktop:launch_and_type');
+  assert.deepEqual(plan.operations[0]?.parameters, { appId: 'notepad', text: 'hi' });
+  assert.equal(planner.validatePlanSchema(plan).valid, true);
 });
 
 test('planner creates a browser-scoped web search operation', async () => {
