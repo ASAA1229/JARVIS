@@ -38,7 +38,7 @@ export interface ApprovalRuntime {
 export function taskHostFor(jarvis: JarvisCoreService): TaskApprovalHost {
   return {
     listTasks: () => jarvis.listTasks(),
-    approveTask: (approvalId, sessionId) => jarvis.approveTask(approvalId, sessionId),
+    approveTask: (approvalId, sessionId, confirmation) => jarvis.approveTask(approvalId, sessionId, confirmation),
     rejectTask: (approvalId, sessionId) => jarvis.rejectTask(approvalId, sessionId),
     approvalRiskTier: (approvalId) => jarvis.policy.getApproval(approvalId)?.riskTier,
   };

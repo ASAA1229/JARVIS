@@ -5,7 +5,7 @@ import { timingSafeEqual } from 'node:crypto';
 import { readFileSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
 import QRCode from 'qrcode';
-import { JarvisCoreService } from '../core/service.js';
+import { ApprovalConfirmationRequiredError, JarvisCoreService } from '../core/service.js';
 import { LocalHeuristicPlanner } from '../planner/planner.js';
 import { Permission, TaskState } from '../core/types.js';
 import { needsOwnerReview } from '../core/commandLifecycle.js';
@@ -1818,7 +1818,16 @@ export class JarvisServer {
         if (!auth.valid || !auth.device) {
           return this.jsonResponse(res, 401, { error: auth.error || 'Signed request authentication failed' });
         }
-        const result = await this.jarvis.approveTask(approvalId, sessionId);
+        const confirmation = (body as { confirmation?: unknown }).confirmation;
+        let result;
+        try {
+          result = await this.jarvis.approveTask(approvalId, sessionId, typeof confirmation === 'string' ? confirmation : undefined);
+        } catch (error) {
+          if (error instanceof ApprovalConfirmationRequiredError) {
+            return this.jsonResponse(res, 428, { error: error.message, confirmationRequired: error.confirmationRequired });
+          }
+          throw error;
+        }
         // An expired approval is a conflict, not a successful approval. The full
         // task result (state EXPIRED) is included so clients can retire the card.
         if (result.state === TaskState.EXPIRED) {

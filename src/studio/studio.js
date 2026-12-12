@@ -503,8 +503,15 @@ function fmtDate(value) {
 async function approveTask(approvalId, button) {
   button.disabled = true;
   try {
-    const result = await stepUpPost('/api/approval/approve', { approvalId });
-    return result;
+    try {
+      return await stepUpPost('/api/approval/approve', { approvalId });
+    } catch (error) {
+      // Email needs the exact approval word typed by the owner (HTTP 428); ask once and resend.
+      if (error.status !== 428 || !error.data?.confirmationRequired) throw error;
+      const word = window.prompt(error.message + '\nType it to continue, or cancel to keep the draft unsent.');
+      if (word === null) throw new Error('Approval cancelled; the email draft was not sent.');
+      return await stepUpPost('/api/approval/approve', { approvalId, confirmation: word });
+    }
   } finally { button.disabled = false; }
 }
 

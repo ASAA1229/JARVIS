@@ -142,6 +142,19 @@ const RETRYABLE_READ_ONLY = new Set([
   'workflow:history',
 ]);
 
+
+/** Operations that need the exact approval word, not only a signed approve action. */
+export const EXACT_APPROVAL_WORD = 'approved';
+export const EXACT_APPROVAL_WORD_OPERATIONS: ReadonlySet<string> = new Set(['comms:handoff_email']);
+
+export class ApprovalConfirmationRequiredError extends Error {
+  readonly confirmationRequired = EXACT_APPROVAL_WORD;
+  constructor() {
+    super(`Type the exact word "${EXACT_APPROVAL_WORD}" to approve sending this email draft.`);
+    this.name = 'ApprovalConfirmationRequiredError';
+  }
+}
+
 export class JarvisCoreService {
   /** Optional ecosystem event sink (ASAA events); undefined means standalone and nothing is emitted. */
   public integrationSink?: IntegrationEventSink;
@@ -1538,7 +1551,8 @@ export class JarvisCoreService {
    */
   public async approveTask(
     approvalId: string,
-    approverSessionId: SessionId
+    approverSessionId: SessionId,
+    confirmation?: string
   ): Promise<TaskResult & { success: boolean }> {
     const approverAuth = this.identity.validateDeviceSession(approverSessionId);
     const approver = approverAuth.device;
@@ -1622,6 +1636,14 @@ export class JarvisCoreService {
         outcome: VerificationOutcome.VERIFIED_FAILURE,
         verified: true,
       };
+    }
+
+    // Sending email needs the owner to type the exact approval word: a button press alone is not enough.
+    // Refused before the approval is consumed, so the owner can retry with the word.
+    const operations = [approval.operation, pendingTask.operation, ...(pendingTask.operations ?? []).map((op) => op.operation)];
+    if (operations.some((op) => op !== undefined && EXACT_APPROVAL_WORD_OPERATIONS.has(op)) && confirmation?.trim() !== EXACT_APPROVAL_WORD) {
+      this.audit.record('APPROVAL_FAILED_CONFIRMATION_WORD', { approvalId, operation: approval.operation }, approver.id, pendingTask.id);
+      throw new ApprovalConfirmationRequiredError();
     }
 
     const resolveRes = this.policy.resolveApproval(approvalId, true, approver.id);
