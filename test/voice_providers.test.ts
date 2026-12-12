@@ -1,8 +1,11 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { existsSync } from 'node:fs';
+import { join } from 'node:path';
 import {
   TranscriptWakePhrase,
   VoiceProviderRegistry,
+  WhisperCppProvider,
   validateWav16kMono,
   type SpeechToTextProvider,
 } from '../src/voice/providers.ts';
@@ -72,7 +75,9 @@ test('local STT selection never returns a cloud provider even when cloud speech 
   };
   registry.register(cloud);
   registry.register(local);
-  assert.equal((await registry.pickLocalStt())?.id, 'local-whisper');
+  const selected = await registry.pickLocalStt();
+  assert.equal(selected?.local, true);
+  assert.notEqual(selected?.id, 'cloud-first');
 });
 
 test('voice diagnostics distinguish transcript matching from raw-audio wake detection', async () => {
@@ -81,6 +86,30 @@ test('voice diagnostics distinguish transcript matching from raw-audio wake dete
   assert.equal(status.wake.operatesOnAudio, false);
   assert.match(status.browserRecognition, /may send audio to a vendor service/i);
   assert.equal(status.cloudSpeechAllowed, false);
+});
+
+test('Whisper discovery uses the standard Windows per-user install when no paths are configured', async () => {
+  const savedCli = process.env.JARVIS_WHISPER_CLI;
+  const savedModel = process.env.JARVIS_WHISPER_MODEL;
+  delete process.env.JARVIS_WHISPER_CLI;
+  delete process.env.JARVIS_WHISPER_MODEL;
+
+  try {
+    const provider = WhisperCppProvider.fromEnvironment();
+    if (process.platform === 'win32' && process.env.LOCALAPPDATA) {
+      assert.ok(provider);
+      const directory = join(process.env.LOCALAPPDATA, 'JARVIS', 'tools', 'whisper');
+      assert.equal(await provider.isAvailable(),
+        existsSync(join(directory, 'whisper-cli.exe')) && existsSync(join(directory, 'ggml-base.en.bin')));
+    } else {
+      assert.equal(provider, undefined);
+    }
+  } finally {
+    if (savedCli === undefined) delete process.env.JARVIS_WHISPER_CLI;
+    else process.env.JARVIS_WHISPER_CLI = savedCli;
+    if (savedModel === undefined) delete process.env.JARVIS_WHISPER_MODEL;
+    else process.env.JARVIS_WHISPER_MODEL = savedModel;
+  }
 });
 
 test('cloud speech providers are rejected unless explicitly enabled', () => {

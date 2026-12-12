@@ -10,7 +10,7 @@
 import { VerificationOutcome, type ExecutionResult } from '../core/types.js';
 
 export type DesktopPlatform = 'windows' | 'macos' | 'linux';
-export type PlatformOperation = 'app:launch' | 'desktop:list_windows' | 'desktop:focus_window' | 'system:get_info';
+export type PlatformOperation = 'app:launch' | 'desktop:list_windows' | 'desktop:focus_window' | 'desktop:close_window' | 'system:get_info';
 
 export interface PlatformAdapterInfo {
   platform: DesktopPlatform;
@@ -62,7 +62,7 @@ export class WindowsPlatformAdapter implements DesktopPlatformAdapter {
   constructor(private readonly executor: (operation: PlatformOperation, parameters: Record<string, unknown>, signal?: AbortSignal) => Promise<ExecutionResult>) {}
 
   describe(): PlatformAdapterInfo {
-    return { platform: 'windows', implemented: true, supportedOperations: ['app:launch', 'desktop:list_windows', 'desktop:focus_window', 'system:get_info'], blockers: [] };
+    return { platform: 'windows', implemented: true, supportedOperations: ['app:launch', 'desktop:list_windows', 'desktop:focus_window', 'desktop:close_window', 'system:get_info'], blockers: [] };
   }
 
   execute(operation: PlatformOperation, parameters: Record<string, unknown>, signal?: AbortSignal): Promise<ExecutionResult> {

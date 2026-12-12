@@ -219,3 +219,41 @@ test('supported browser discovery maps each known browser to its process identit
   assert.deepEqual(discoveredWindowIdentity('Brave'), { processNames: ['brave'] });
   assert.deepEqual(discoveredWindowIdentity('Opera'), { processNames: ['opera'] });
 });
+
+test('dynamic app close resolves a newly installed Start-menu entry to its executable window', async () => {
+  const targets: Array<{ pid?: number }> = [];
+  const windows = {
+    snapshot: async () => [{ pid: 8300, processName: 'NewEditor', title: 'Untitled - New Editor' }],
+    closeWindow: async (target: { pid?: number }) => {
+      targets.push(target);
+      return { success: true, outcome: VerificationOutcome.VERIFIED_SUCCESS, evidence: { windowClosed: true } };
+    },
+  } as unknown as import('../src/adapters/windowsWindows.js').WindowsWindowManager;
+  const adapter = new WindowsAppLauncherAdapter(windows, async (query) => {
+    assert.equal(query, 'New Editor');
+    return [{ Name: 'New Editor', AppID: 'C:\\Apps\\NewEditor.exe' }];
+  });
+
+  const result = await adapter.closeApp('New Editor');
+  assert.equal(result.success, true);
+  assert.deepEqual(targets, [{ pid: 8300 }]);
+});
+
+test('dynamic app close does not choose among multiple matching windows', async () => {
+  let closed = false;
+  const windows = {
+    snapshot: async () => [
+      { pid: 8300, processName: 'NewEditor', title: 'Untitled - New Editor' },
+      { pid: 8301, processName: 'NewEditor', title: 'Draft - New Editor' },
+    ],
+    closeWindow: async () => { closed = true; return { success: true, outcome: VerificationOutcome.VERIFIED_SUCCESS }; },
+  } as unknown as import('../src/adapters/windowsWindows.js').WindowsWindowManager;
+  const adapter = new WindowsAppLauncherAdapter(windows, async () => [
+    { Name: 'New Editor', AppID: 'C:\\Apps\\NewEditor.exe' },
+  ]);
+
+  const result = await adapter.closeApp('New Editor');
+  assert.equal(result.success, false);
+  assert.match(result.error ?? '', /multiple open windows/i);
+  assert.equal(closed, false);
+});

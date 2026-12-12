@@ -68,6 +68,22 @@ export function isStudioStaticPath(pathname: string): boolean {
   return pathname === '/studio' || pathname.startsWith('/studio/');
 }
 
+export function redirectStudioStatic(url: URL, res: ServerResponse): void {
+  const configuredHost = process.env['JARVIS_STUDIO_HOST']?.trim() || '127.0.0.1';
+  const rawHost = ['127.0.0.1', 'localhost', '::1'].includes(configuredHost) ? configuredHost : '127.0.0.1';
+  const host = rawHost.includes(':') && !rawHost.startsWith('[') ? `[${rawHost}]` : rawHost;
+  const rawPort = process.env['JARVIS_STUDIO_PORT'];
+  const port = rawPort && /^\d+$/.test(rawPort) && Number(rawPort) >= 1 && Number(rawPort) <= 65535
+    ? Number(rawPort)
+    : 54403;
+  const protocol = process.env['JARVIS_STUDIO_TLS_CERT'] && process.env['JARVIS_STUDIO_TLS_KEY'] ? 'https:' : 'http:';
+  const target = new URL(`${protocol}//${host}:${port}`);
+  target.pathname = url.pathname === '/studio' ? '/studio/' : url.pathname;
+  target.search = url.search;
+  res.writeHead(302, { Location: target.href, 'Cache-Control': 'no-store' });
+  res.end();
+}
+
 /** Static Studio shell. No secrets live in these files; every API call is session-authenticated. */
 export function serveStudioStatic(url: URL, res: ServerResponse): void {
   const notFound = () => { res.writeHead(404, { 'Content-Type': 'text/plain' }); res.end('File not found'); };

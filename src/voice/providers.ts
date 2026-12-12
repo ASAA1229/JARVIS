@@ -15,8 +15,9 @@ import { cloudRoutingAllowed } from '../ai/providerRouter.js';
  *
  * What is real today:
  *  - WhisperCppProvider: genuinely local, offline speech-to-text, but only when
- *    the owner installs whisper.cpp and a model and sets JARVIS_WHISPER_CLI and
- *    JARVIS_WHISPER_MODEL. It is reported unavailable otherwise.
+ *    the owner installs whisper.cpp and a model in the standard Windows per-user
+ *    location, or configures JARVIS_WHISPER_CLI and JARVIS_WHISPER_MODEL.
+ *    It is reported unavailable otherwise.
  *  - TranscriptWakePhrase: a configurable wake-phrase matcher over a transcript.
  *    It does NOT listen to audio itself; the transcript comes from whichever STT
  *    is in use (today the browser's recognizer, which may use a vendor cloud).
@@ -110,8 +111,13 @@ export class WhisperCppProvider implements SpeechToTextProvider {
   constructor(private readonly cliPath: string, private readonly modelPath: string, private readonly language = 'en') {}
 
   public static fromEnvironment(): WhisperCppProvider | undefined {
-    const cli = process.env.JARVIS_WHISPER_CLI;
-    const model = process.env.JARVIS_WHISPER_MODEL;
+    let cli = process.env.JARVIS_WHISPER_CLI;
+    let model = process.env.JARVIS_WHISPER_MODEL;
+    if (!cli && !model && process.platform === 'win32' && process.env.LOCALAPPDATA) {
+      const whisperDirectory = join(process.env.LOCALAPPDATA, 'JARVIS', 'tools', 'whisper');
+      cli = join(whisperDirectory, 'whisper-cli.exe');
+      model = join(whisperDirectory, 'ggml-base.en.bin');
+    }
     if (!cli || !model) return undefined;
     return new WhisperCppProvider(cli, model, process.env.JARVIS_WHISPER_LANGUAGE || 'en');
   }
