@@ -42,5 +42,8 @@ export function readPersistenceConfig(env: NodeJS.ProcessEnv = process.env): Per
 export function safeDbError(error: unknown): string {
   const code = (error as { code?: unknown })?.code;
   if (typeof code === 'string' && /^[A-Z0-9_]{2,40}$/.test(code)) return code;
+  // Driver timeouts (pg "Query read timeout", "timeout exceeded when trying to connect", ...) carry no code; report the
+  // class only, never the message, which may contain connection details.
+  if (error instanceof Error && /time(?:d)?\s*out/i.test(error.message)) return 'TIMEOUT';
   return error instanceof Error ? error.name : 'error';
 }

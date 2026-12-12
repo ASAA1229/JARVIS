@@ -41,6 +41,9 @@ export interface PgConversationRow { id: string; title: string; createdAt: numbe
 export interface PgApprovalRow { id: string; queue: string; itemId: string; status: string; batchId?: string | undefined; summary?: string | undefined; createdAt: number }
 export interface PgCaptureRow { id: string; status: string; source?: string | undefined; keyId?: string | undefined; receivedAt: string; prompt?: string | undefined }
 
+export const PROVISION_CONNECT_TIMEOUT_MS = 10_000;
+export const PROVISION_QUERY_TIMEOUT_MS = 30_000;
+
 export class PostgresStore {
   private pool?: PgPool;
   private readonly cipher: ColumnCipher;
@@ -57,7 +60,9 @@ export class PostgresStore {
     const target = new URL(this.url);
     const adminUrl = new URL(target);
     adminUrl.pathname = '/postgres';
-    const admin = new Client({ connectionString: adminUrl.href, connectionTimeoutMillis: 4000, query_timeout: 5000 });
+    // One-time provisioning: CREATE DATABASE copies a template and can take several seconds on a busy host, so the
+    // admin connection gets a longer budget than the runtime pool (whose short timeouts keep the mirror responsive).
+    const admin = new Client({ connectionString: adminUrl.href, connectionTimeoutMillis: PROVISION_CONNECT_TIMEOUT_MS, query_timeout: PROVISION_QUERY_TIMEOUT_MS });
     await admin.connect();
     try {
       const exists = await admin.query('SELECT 1 FROM pg_database WHERE datname = $1', [this.database]);

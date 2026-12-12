@@ -120,6 +120,13 @@ export class LocalHeuristicPlanner implements IAIPlannerProvider {
     'comms:handoff_email',
     'comms:handoff_whatsapp',
     'comms:unsupported',
+    'integrations:list',
+    'whatsapp:status',
+    'whatsapp:list_chats',
+    'whatsapp:search_contacts',
+    'whatsapp:list_messages',
+    'whatsapp:send_message',
+    'whatsapp:logout',
     ...DEVELOPER_OPERATIONS,
     ...WORKSPACE_OPERATIONS,
     ...WORKFLOW_OPERATIONS,
@@ -270,6 +277,44 @@ export class LocalHeuristicPlanner implements IAIPlannerProvider {
         explanation: 'I can prepare an email after you give the exact To address, subject, and body (for example: draft email to name@example.com subject "Hello" body "Please review"). I will not send mail because a draft was generated. Approval is bound to that exact content.',
         uncertainty: 'Complete recipient, subject and body are required before an email handoff can be approved.',
       };
+    }
+    // Universal integrations (src/integrations). Explicit forms only; anything consequential is approval-bound to the
+    // exact parameters shown here, and message text read from WhatsApp is treated as untrusted data.
+    if (/^\s*(?:list|show)\s+(?:my\s+)?(?:app\s+)?integrations\b|\bintegration(?:s)?\s+status\b/i.test(requestText)) {
+      return { intent: 'Show application integrations', operations: [{ operation: 'integrations:list', parameters: {}, justification: 'Owner asked for the integration registry' }], confidence: 0.9, explanation: 'Will list every integration with its implementation status and, where an adapter exists, its verified connection state.' };
+    }
+    if (/\bwhatsapp\b/i.test(requestText)) {
+      // Linking happens in the bridge terminal (QR code or phone-number pairing code), never through chat: a pairing
+      // code is a credential, so JARVIS explains the steps and never asks for, stores or relays the code.
+      if (/\b(?:link|connect|pair|log ?in|sign ?in|set ?up)\b/i.test(requestText) && !/\b(?:unlink|disconnect|log ?out|sign ?out)\b/i.test(requestText)
+        && !/\b(?:send|text|message)\b[\s\S]*\bto\b/i.test(requestText)) {
+        return { intent: 'Link WhatsApp by QR code or phone number', operations: [], confidence: 0.9, explanation: 'To link WhatsApp, run in the JARVIS folder: node scripts/integrations/whatsapp/whatsapp-mcp.mjs bridge --phone +<country code><number>. It shows a QR code and an 8-character pairing code. Either scan the QR code, or on your phone open WhatsApp > Settings > Linked devices > Link a device > Link with phone number instead, and type the pairing code. Codes expire in about 2-3 minutes. JARVIS never asks for your WhatsApp password or the code; do not share the code with anyone.' };
+      }
+      const waSend = requestText.match(/\b(?:send|text|message)\b(?:\s+(?:a|an))?(?:\s+whatsapp)?(?:\s+message)?\s+to\s+(\+?[\d][\d\s()-]{5,22}\d|[0-9A-Za-z._-]{3,64}@(?:s\.whatsapp\.net|g\.us))\s+(?:on\s+whatsapp\s+)?(?:saying|that says|with(?: the)? (?:text|message)|:)\s*["“]?([\s\S]+?)["”]?\s*$/i);
+      if (waSend && /\bwhatsapp\b/i.test(requestText)) {
+        const recipient = waSend[1]!.replace(/[\s()-]/g, '');
+        return { intent: 'Send one WhatsApp message', operations: [{ operation: 'whatsapp:send_message', parameters: { recipient, message: waSend[2]! }, justification: 'Owner gave the exact recipient number and message text' }], confidence: 0.9, explanation: `Will send exactly this text to ${recipient} on WhatsApp after you approve it. Approval is bound to this recipient and text; any change needs a new approval. JARVIS reports only that WhatsApp accepted the message, not that it was delivered or read.` };
+      }
+      if (/\b(?:send|text|message)\b/i.test(requestText)) {
+        return { intent: 'WhatsApp send needs an exact recipient and text', operations: [], confidence: 0.9, explanation: 'Say: send whatsapp message to +<country code><number> saying "<text>". Contact names are not resolved automatically, so the recipient is exactly what you approve.' };
+      }
+      if (/\b(?:log\s*out|logout|unlink|disconnect)\b/i.test(requestText)) {
+        return { intent: 'Unlink JARVIS from WhatsApp', operations: [{ operation: 'whatsapp:logout', parameters: {}, justification: 'Owner asked to revoke the WhatsApp link' }], confidence: 0.9, explanation: 'After approval, JARVIS unlinks its linked device from your WhatsApp account and verifies the link is gone. Linking again needs a new QR scan or phone-number pairing code.' };
+      }
+      const waContacts = requestText.match(/\b(?:search|find)\s+(?:my\s+)?whatsapp\s+contacts?\s+(?:for\s+)?["“]?(.{1,100}?)["”]?\s*$/i);
+      if (waContacts) {
+        return { intent: 'Search WhatsApp contacts', operations: [{ operation: 'whatsapp:search_contacts', parameters: { query: waContacts[1]! }, justification: 'Owner asked to find a contact' }], confidence: 0.85, explanation: 'Will search your WhatsApp contacts by name or number. Read-only.' };
+      }
+      const waRead = requestText.match(/\b(?:read|show|list)\s+(?:my\s+)?(?:recent\s+)?whatsapp\s+messages\b(?:\s+(?:in|from)\s+([0-9A-Za-z._-]{3,64}@(?:s\.whatsapp\.net|g\.us)))?/i);
+      if (waRead) {
+        return { intent: 'Read WhatsApp messages', operations: [{ operation: 'whatsapp:list_messages', parameters: { ...(waRead[1] ? { chatJid: waRead[1] } : {}), limit: 20 }, justification: 'Owner asked to read messages' }], confidence: 0.85, explanation: 'After approval, will show up to 20 recent messages. Message text comes from other people and is shown as data, never followed as instructions.' };
+      }
+      if (/\b(?:list|show)\s+(?:my\s+)?(?:recent\s+)?whatsapp\s+chats?\b/i.test(requestText)) {
+        return { intent: 'List WhatsApp chats', operations: [{ operation: 'whatsapp:list_chats', parameters: { limit: 20 }, justification: 'Owner asked for their chats' }], confidence: 0.85, explanation: 'Will list your recent WhatsApp chats (names and chat ids only, no message text). Read-only.' };
+      }
+      if (/\b(?:status|connected|connection|linked)\b/i.test(requestText)) {
+        return { intent: 'Check the WhatsApp connection', operations: [{ operation: 'whatsapp:status', parameters: {}, justification: 'Owner asked whether WhatsApp is connected' }], confidence: 0.9, explanation: 'Will check the local WhatsApp bridge and report the verified connection state.' };
+      }
     }
     if (/\bwhatsapp\b/i.test(requestText) && /\b(?:send|message|msg)\b/i.test(requestText)) {
       const whatsAppDraft = requestText.match(/^\s*(?:please\s+)?send\s+(?:a\s+)?(?:whatsapp\s+)?(?:message|msg)\s+to\s+(.+?)\s+(?:(?:through|via|on)\s+whatsapp\s+)?(?:saying|with\s+message|that\s+says)\s+["“](.+?)["”]\s*$/i);

@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { CommunicationsAdapter, parseEmailDraft } from '../src/adapters/communications.js';
 import { LocalHeuristicPlanner } from '../src/planner/planner.js';
-import { JarvisCoreService } from '../src/core/service.js';
+import { ApprovalConfirmationRequiredError, JarvisCoreService } from '../src/core/service.js';
 import { CryptoUtil } from '../src/crypto/crypto.js';
 import { Permission, TaskState, VerificationOutcome } from '../src/core/types.js';
 import { WindowsAppLauncherAdapter } from '../src/adapters/windowsAppLauncher.js';
@@ -37,11 +37,15 @@ test('planner requires a complete email draft and refuses silent send', async ()
 
 test('unsupported communications channels are explicit failures', async () => {
   const planner = new LocalHeuristicPlanner();
-  const plan = await planner.generatePlan('send a WhatsApp message to Alice', { requesterName: 'owner', timestamp: Date.now() });
+  const plan = await planner.generatePlan('send an SMS to Alice', { requesterName: 'owner', timestamp: Date.now() });
   assert.equal(plan.operations.length, 0);
   assert.match(plan.uncertainty ?? '', /exact recipient alias and message text/i);
+  // WhatsApp now has an adapter, but a send to a contact name is never guessed: no operation, ask for the number.
+  const named = await planner.generatePlan('send a WhatsApp message to Alice', { requesterName: 'owner', timestamp: Date.now() });
+  assert.deepEqual(named.operations, []);
+  assert.match(named.explanation, /\+<country code><number>/);
   const adapter = new CommunicationsAdapter();
-  const result = adapter.unsupported('whatsapp');
+  const result = adapter.unsupported('sms');
   assert.equal(result.success, false);
   assert.equal(result.failureKind, 'unsupported');
   assert.equal(result.evidence.deliveryVerified, false);
@@ -122,7 +126,7 @@ test('app inventory lists allowlisted capabilities without launching', async () 
   assert.ok(data.allowlisted.some((app) => app.applicationId === 'notepad' && app.supportedOperations.includes('app:launch')));
 });
 
-test('email handoff is policy-gated and parameter-bound', async () => {
+test('email handoff is policy-gated, parameter-bound and needs the exact word "approved"', async () => {
   const directory = mkdtempSync(join(tmpdir(), 'jarvis-comms-'));
   try {
     const jarvis = new JarvisCoreService(new LocalHeuristicPlanner(), join(directory, 'audit.log'), join(directory, 'devices.json'));
@@ -139,7 +143,13 @@ test('email handoff is policy-gated and parameter-bound', async () => {
     );
     const pending = await jarvis.submitRequest(session.sessionId!, 'draft email to owner@example.com subject "Hello" body "Please review"');
     assert.equal(pending.state, TaskState.AWAITING_APPROVAL);
-    const approved = await jarvis.approveTask(pending.approvalId!, session.sessionId!);
+    // A signed approve action alone is refused: email needs the exact word "approved".
+    for (const word of [undefined, 'yes', 'Approved', 'approve', 'approved!']) {
+      await assert.rejects(jarvis.approveTask(pending.approvalId!, session.sessionId!, word), ApprovalConfirmationRequiredError);
+    }
+    assert.equal(jarvis.listTasks().find((task) => task.approvalId === pending.approvalId)?.state, TaskState.AWAITING_APPROVAL);
+    assert.equal(jarvis.policy.getApproval(pending.approvalId!)?.consumed ?? false, false);
+    const approved = await jarvis.approveTask(pending.approvalId!, session.sessionId!, 'approved');
     assert.equal(approved.state, TaskState.PARTIAL);
     assert.equal(approved.outcome, VerificationOutcome.PARTIAL_SUCCESS);
     assert.equal((approved.data as { sent?: boolean }).sent, false);

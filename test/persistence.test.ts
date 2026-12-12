@@ -43,6 +43,10 @@ test('persistence config: validates names, keeps credentials out of error text',
   const withCode = Object.assign(new Error('connect ECONNREFUSED mysql://root:secret@x'), { code: 'ECONNREFUSED' });
   assert.equal(safeDbError(withCode), 'ECONNREFUSED');
   assert.equal(safeDbError(new Error('mysql://root:secret@x')), 'Error');
+  assert.equal(safeDbError(new Error('Query read timeout')), 'TIMEOUT');
+  assert.equal(safeDbError(new Error('timeout exceeded when trying to connect')), 'TIMEOUT');
+  assert.equal(safeDbError(new Error('Connection terminated due to connection timeout')), 'TIMEOUT');
+  assert.equal(safeDbError(new Error('connect timed out to postgresql://u:secret@h/db')), 'TIMEOUT');
 });
 
 test('database health probes run independently and redact failed connection details', () => {
@@ -73,7 +77,17 @@ test('mirrored state files: only this install, never temp, sqlite or path tricks
   assert.equal(isMirroredStateFile('../devices.json.x', 'devices.json', 'audit.log'), false);
 });
 
-async function reachable(port: number): Promise<boolean> {
+// A configured database that is briefly slow to accept (busy host, parallel suites) must not silently turn the
+// round-trip tests into skips, so the probe tries a few times before giving up.
+async function reachable(port: number, attempts = 3): Promise<boolean> {
+  for (let i = 0; i < attempts; i++) {
+    if (await probe(port)) return true;
+    await new Promise((r) => setTimeout(r, 500 * (i + 1)));
+  }
+  return false;
+}
+
+async function probe(port: number): Promise<boolean> {
   return new Promise((resolve) => {
     const socket = createConnection({ host: '127.0.0.1', port, timeout: 5000 }, () => { socket.destroy(); resolve(true); });
     socket.on('error', () => resolve(false));

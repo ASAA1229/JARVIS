@@ -42,6 +42,8 @@ import { PersonalMemoryStore, MemoryCategory, MemoryConflictError } from '../mem
 import { MemoryManager } from '../memory/memoryManager.js';
 import { WorkingMemory } from '../memory/workingMemory.js';
 import { CommunicationsAdapter } from '../adapters/communications.js';
+import { IntegrationHub } from '../integrations/hub.js';
+import { WhatsAppAdapter } from '../integrations/whatsapp/whatsappAdapter.js';
 import { TaskJournal } from './taskJournal.js';
 import { buildLocalModel } from '../studio/modelBuilder.js';
 import { TaskCoordinator } from './taskCoordinator.js';
@@ -142,6 +144,19 @@ const RETRYABLE_READ_ONLY = new Set([
   'workflow:history',
 ]);
 
+
+/** Operations that need the exact approval word, not only a signed approve action. */
+export const EXACT_APPROVAL_WORD = 'approved';
+export const EXACT_APPROVAL_WORD_OPERATIONS: ReadonlySet<string> = new Set(['comms:handoff_email']);
+
+export class ApprovalConfirmationRequiredError extends Error {
+  readonly confirmationRequired = EXACT_APPROVAL_WORD;
+  constructor() {
+    super(`Type the exact word "${EXACT_APPROVAL_WORD}" to approve sending this email draft.`);
+    this.name = 'ApprovalConfirmationRequiredError';
+  }
+}
+
 export class JarvisCoreService {
   /** Optional ecosystem event sink (ASAA events); undefined means standalone and nothing is emitted. */
   public integrationSink?: IntegrationEventSink;
@@ -158,6 +173,8 @@ export class JarvisCoreService {
   public readonly fileAdapter: WorkspaceFileAdapter;
   public readonly terminal: TerminalRunner;
   public readonly communications: CommunicationsAdapter;
+  /** Universal application integrations (src/integrations); every operation still passes the PolicyGateway. */
+  public readonly integrations = new IntegrationHub();
   public readonly verifier: OutcomeVerifier;
   /** Developer and coding assistant (JARVIS-US-063). */
   public readonly developer: DeveloperAssistant;
@@ -208,6 +225,7 @@ export class JarvisCoreService {
     this.fileAdapter = new WorkspaceFileAdapter();
     this.terminal = new TerminalRunner(this.fileAdapter);
     this.communications = new CommunicationsAdapter();
+    this.integrations.register(new WhatsAppAdapter());
     this.verifier = new OutcomeVerifier();
     this.workspace = new WorkspaceService(statePath ? statePath + '.workspace' : './data/workspace');
     this.developer = new DeveloperAssistant(statePath ? statePath + '.developer' : './data/developer', createConfiguredAgentModelAdapter);
@@ -334,6 +352,7 @@ export class JarvisCoreService {
   public stopBackgroundServices(): void {
     if (this.reconcileTimer) { clearInterval(this.reconcileTimer); this.reconcileTimer = undefined; }
     this.scheduler.stop();
+    void this.integrations.close();
     for (const controller of this.activeExecutionTokens.values()) controller.abort();
     for (const controller of this.activePlanningTokens.values()) controller.abort();
   }
@@ -1136,7 +1155,12 @@ export class JarvisCoreService {
           return this.gatewaySites.execute(opRequest.operation, parameters, taskRecord.deviceId);
         case 'ai:model_build':
           return buildLocalModel(parameters);
+        case 'integrations:list': {
+          const integrations = await this.integrations.list();
+          return { success: true, outcome: VerificationOutcome.VERIFIED_SUCCESS, data: { integrations }, evidence: { integrations: integrations.length, connected: integrations.filter((item) => item.connection?.state === 'connected').map((item) => item.id) } };
+        }
         default:
+          if (this.integrations.owns(opRequest.operation)) return this.integrations.execute(opRequest.operation, parameters, signal);
           throw new Error(`Execution adapter not found for ${opRequest.operation}`);
       }
     };
@@ -1525,8 +1549,9 @@ export class JarvisCoreService {
     const isMemory = approval.operation.startsWith('memory:');
     const needsManage = isMemory || approval.operation.startsWith('schedule:') ||
       approval.operation.startsWith('plugin:') || approval.operation.startsWith('workflow:') || approval.operation.startsWith('dev:') ||
-      approval.operation.startsWith('gateway:') || approval.operation.startsWith('workspace:');
-    const needsApp = approval.operation === 'app:launch' || approval.operation === 'app:close' || approval.operation.startsWith('desktop:') ||
+      approval.operation.startsWith('gateway:') || approval.operation.startsWith('workspace:') ||
+      approval.operation.startsWith('integrations:') || approval.operation.startsWith('whatsapp:');
+    const needsApp = approval.operation === 'app:launch' || approval.operation.startsWith('desktop:') ||
       approval.operation.startsWith('file:') || approval.operation.startsWith('terminal:') ||
       approval.operation.startsWith('comms:');
     if (needsManage && !approver.permissions.includes(Permission.DEVICE_MANAGE)) {
@@ -1544,7 +1569,8 @@ export class JarvisCoreService {
    */
   public async approveTask(
     approvalId: string,
-    approverSessionId: SessionId
+    approverSessionId: SessionId,
+    confirmation?: string
   ): Promise<TaskResult & { success: boolean }> {
     const approverAuth = this.identity.validateDeviceSession(approverSessionId);
     const approver = approverAuth.device;
@@ -1628,6 +1654,14 @@ export class JarvisCoreService {
         outcome: VerificationOutcome.VERIFIED_FAILURE,
         verified: true,
       };
+    }
+
+    // Sending email needs the owner to type the exact approval word: a button press alone is not enough.
+    // Refused before the approval is consumed, so the owner can retry with the word.
+    const operations = [approval.operation, pendingTask.operation, ...(pendingTask.operations ?? []).map((op) => op.operation)];
+    if (operations.some((op) => op !== undefined && EXACT_APPROVAL_WORD_OPERATIONS.has(op)) && confirmation?.trim() !== EXACT_APPROVAL_WORD) {
+      this.audit.record('APPROVAL_FAILED_CONFIRMATION_WORD', { approvalId, operation: approval.operation }, approver.id, pendingTask.id);
+      throw new ApprovalConfirmationRequiredError();
     }
 
     const resolveRes = this.policy.resolveApproval(approvalId, true, approver.id);
