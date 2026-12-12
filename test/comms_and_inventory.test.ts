@@ -37,10 +37,14 @@ test('planner requires a complete email draft and refuses silent send', async ()
 
 test('unsupported communications channels are explicit failures', async () => {
   const planner = new LocalHeuristicPlanner();
-  const plan = await planner.generatePlan('send a WhatsApp message to Alice', { requesterName: 'owner', timestamp: Date.now() });
+  const plan = await planner.generatePlan('send an SMS to Alice', { requesterName: 'owner', timestamp: Date.now() });
   assert.equal(plan.operations[0]?.operation, 'comms:unsupported');
+  // WhatsApp now has an adapter, but a send to a contact name is never guessed: no operation, ask for the number.
+  const named = await planner.generatePlan('send a WhatsApp message to Alice', { requesterName: 'owner', timestamp: Date.now() });
+  assert.deepEqual(named.operations, []);
+  assert.match(named.explanation, /\+<country code><number>/);
   const adapter = new CommunicationsAdapter();
-  const result = adapter.unsupported('whatsapp');
+  const result = adapter.unsupported('sms');
   assert.equal(result.success, false);
   assert.equal(result.failureKind, 'unsupported');
   assert.equal(result.evidence.deliveryVerified, false);
