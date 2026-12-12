@@ -177,8 +177,8 @@ test('PostgreSQL + MongoDB round trip stores and restores supported JARVIS state
   const mongo = new MongoDocStore(config.mongoUri!, config.mongoDb, TOKEN);
   try {
     const status = await mirror.syncOnce();
-    assert.equal(status.postgres, 'up');
-    assert.equal(status.mongo, 'up');
+    assert.equal(status.postgres, 'up', String(status.lastError));
+    assert.equal(status.mongo, 'up', String(status.lastError));
 
     await postgres.connect();
     await mongo.connect();
