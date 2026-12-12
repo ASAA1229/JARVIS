@@ -6,8 +6,9 @@
  * Only a SHA-256 hash is stored; the plaintext key is shown once at creation.
  */
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
-import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
+import { renameWithRetry } from '../core/atomicRename.js';
 
 export const INGEST_SCOPE = 'episodes:post' as const;
 
@@ -26,6 +27,11 @@ export type PublicIngestKey = Omit<IngestKeyRecord, 'keyHash'>;
 const KEY_PATTERN = /^jli_([a-f0-9]{12})_([A-Za-z0-9_-]{43})$/;
 const NAME_PATTERN = /^[a-z0-9][a-z0-9-]{1,47}$/;
 const MAX_KEYS = 50;
+/**
+ * Rename attempts for transient Windows sharing violations: 15, 30, ... 135 ms back-off, about 0.7 s in total. Measured
+ * locally: four processes writing concurrently while another process reads every 50 ms needed at most 7 attempts.
+ */
+export const PERSIST_RENAME_ATTEMPTS = 10;
 const hashKey = (key: string) => createHash('sha256').update(key, 'utf8').digest('hex');
 const toPublic = ({ keyHash: _hash, ...rest }: IngestKeyRecord): PublicIngestKey => ({ ...rest, usage: { ...rest.usage } });
 
@@ -48,11 +54,26 @@ export class IngestKeyStore {
     this.keys = parsed.keys;
   }
 
+  /**
+   * Atomic replace: write a uniquely named temporary file, then rename it over the store. On Windows the rename fails
+   * with EPERM/EACCES/EBUSY while another process (OneDrive sync, the search indexer, antivirus, a concurrent
+   * JARVIS process) holds the target open without delete sharing; those transient errors are retried a bounded number
+   * of times (about 0.7 s worst case). Any failure removes this writer's temporary file and is rethrown, so the
+   * previous store file stays intact and the next load() discards the unsaved in-memory change.
+   */
   private persist(): void {
     mkdirSync(dirname(this.path), { recursive: true });
-    const temporary = `${this.path}.${process.pid}.tmp`;
-    writeFileSync(temporary, JSON.stringify({ schemaVersion: 1, keys: this.keys }, null, 2) + '\n', { encoding: 'utf8', mode: 0o600 });
-    renameSync(temporary, this.path);
+    const temporary = `${this.path}.${process.pid}.${randomBytes(6).toString('hex')}.tmp`;
+    try {
+      writeFileSync(temporary, JSON.stringify({ schemaVersion: 1, keys: this.keys }, null, 2) + '\n', { encoding: 'utf8', mode: 0o600, flag: 'wx' });
+      renameWithRetry(temporary, this.path, PERSIST_RENAME_ATTEMPTS);
+    } catch (error) {
+      // 'wx' never opens another writer's file, so EEXIST means the temporary is not ours to remove.
+      if ((error as NodeJS.ErrnoException).code !== 'EEXIST') {
+        try { rmSync(temporary, { force: true }); } catch { /* best effort; the original error matters */ }
+      }
+      throw error;
+    }
   }
 
   list(): PublicIngestKey[] { this.load(); return this.keys.map(toPublic); }

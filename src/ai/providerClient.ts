@@ -26,6 +26,10 @@ export interface ChatOptions {
   /** Ask for a JSON object (OpenAI response_format; Anthropic relies on the prompt). */
   json?: boolean;
   maxTokens?: number;
+  /** Ollama context window (num_ctx) in tokens; ignored by cloud formats. */
+  contextTokens?: number;
+  /** Ollama structured output schema; ignored by cloud formats. */
+  jsonSchema?: Record<string, unknown>;
 }
 
 const MAX_RESPONSE_CHARS = 256 * 1024;

@@ -116,6 +116,18 @@ export const TOOL_REGISTRY: ReadonlyMap<string, PolicyRule> = new Map<string, Po
     ['app:inventory', Permission.APP_LAUNCH, RiskTier.LOW, false, []],
     ['comms:handoff_email', Permission.APP_LAUNCH, RiskTier.HIGH, true, ['to', 'cc', 'subject', 'body']],
     ['comms:unsupported', Permission.SYSTEM_INFO_READ, RiskTier.LOW, false, ['channel', 'reason']],
+    // Universal integrations (src/integrations). Reading message content needs approval like file:read; anything
+    // visible to other people (send, file send) or account-level (logout) is HIGH and needs a fresh approval bound to
+    // the exact recipient and content.
+    ['integrations:list', Permission.DEVICE_MANAGE, RiskTier.LOW, false, []],
+    ['whatsapp:status', Permission.DEVICE_MANAGE, RiskTier.LOW, false, []],
+    ['whatsapp:list_chats', Permission.DEVICE_MANAGE, RiskTier.LOW, false, ['query', 'limit']],
+    ['whatsapp:search_contacts', Permission.DEVICE_MANAGE, RiskTier.LOW, false, ['query']],
+    ['whatsapp:list_messages', Permission.DEVICE_MANAGE, RiskTier.MEDIUM, true, ['chatJid', 'query', 'limit']],
+    ['whatsapp:send_message', Permission.DEVICE_MANAGE, RiskTier.HIGH, true, ['recipient', 'message']],
+    ['whatsapp:send_file', Permission.DEVICE_MANAGE, RiskTier.HIGH, true, ['recipient', 'file']],
+    ['whatsapp:download_media', Permission.DEVICE_MANAGE, RiskTier.MEDIUM, true, ['messageId', 'chatJid']],
+    ['whatsapp:logout', Permission.DEVICE_MANAGE, RiskTier.HIGH, true, []],
   ] as Array<[string, Permission, RiskTier, boolean, string[]]>).map(([operation, requiredPermission, riskTier, requiresApproval, allowedParameters]) => [operation, {
     operation,
     requiredPermission,

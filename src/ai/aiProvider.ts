@@ -9,6 +9,10 @@ export interface AIChatOptions {
   temperature?: number;
   json?: boolean;
   maxTokens?: number;
+  /** Ollama context window (num_ctx) in tokens. */
+  contextTokens?: number;
+  /** Ollama structured output: constrain the reply to this JSON schema (implies json). Replies are still validated locally. */
+  jsonSchema?: Record<string, unknown>;
 }
 
 export type AIProviderErrorKind = 'network' | 'timeout' | 'http_error' | 'rate_limited' | 'invalid_response';

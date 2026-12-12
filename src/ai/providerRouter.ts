@@ -60,6 +60,8 @@ type Env = Record<string, string | undefined>;
 const LOOPBACK = new Set(['127.0.0.1', 'localhost', '[::1]']);
 const MODEL_PATTERN = /^[a-zA-Z0-9][a-zA-Z0-9._:/-]{0,127}$/;
 const UNAVAILABLE_COOLDOWN_MS = 60_000;
+/** A slow local model is not a dead one: only this many timeouts in a row start the cooldown. */
+export const TIMEOUTS_BEFORE_COOLDOWN = 2;
 const TASK_TYPES: TaskType[] = ['conversation', 'agent', 'site', 'developer', 'summarize'];
 
 function validBaseUrl(raw: string | undefined, requireHttps: boolean): { url: string; local: boolean } | null {
@@ -148,6 +150,7 @@ export function cloudRoutingAllowed(env: Env = process.env): boolean {
 
 export class ProviderRouter {
   private readonly unavailableUntil = new Map<ProviderId, number>();
+  private readonly consecutiveTimeouts = new Map<ProviderId, number>();
   private lastDecision: { at: number; taskType: TaskType; provider: ProviderId | null; reason: string } | null = null;
 
   constructor(
@@ -168,12 +171,25 @@ export class ProviderRouter {
   }
 
   /** Mark a provider failed (network/5xx/timeout) so routing avoids it for a cooldown period. */
-  reportFailure(id: ProviderId): void {
+  reportFailure(id: ProviderId, kind?: string): void {
+    if (kind === 'timeout') {
+      const timeouts = (this.consecutiveTimeouts.get(id) ?? 0) + 1;
+      this.consecutiveTimeouts.set(id, timeouts);
+      if (timeouts < TIMEOUTS_BEFORE_COOLDOWN) return;
+    }
+    this.consecutiveTimeouts.delete(id);
     this.unavailableUntil.set(id, this.now() + UNAVAILABLE_COOLDOWN_MS);
   }
 
   reportSuccess(id: ProviderId): void {
     this.unavailableUntil.delete(id);
+    this.consecutiveTimeouts.delete(id);
+  }
+
+  /** Seconds until a provider in its failure cooldown is tried again; 0 when it is available. */
+  retryInSeconds(id: ProviderId): number {
+    const until = this.unavailableUntil.get(id);
+    return until !== undefined && until > this.now() ? Math.ceil((until - this.now()) / 1000) : 0;
   }
 
   private isAvailable(id: ProviderId): boolean {

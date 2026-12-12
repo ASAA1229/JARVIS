@@ -7,6 +7,7 @@ import { providerRouter } from '../ai/providerRouter.js';
 import { chatCompletion, ProviderCallError } from '../ai/providerClient.js';
 import {
   buildConversationPrompt,
+  CONVERSATION_RESPONSE_SCHEMA,
   parseConversationModelResponse,
   PromptMemoryItem,
   PromptConversationMessage,
@@ -19,6 +20,8 @@ const MAX_REQUEST_LENGTH = 6000;
 export interface ConversationalAnswerResult {
   answer: string;
   persistInHistory: boolean;
+  /** Set when no model answer came back; the answer then explains this reason. */
+  failure?: ConversationFailureReason;
 }
 
 function normalized(text: string): string {
@@ -62,44 +65,131 @@ function identityAnswer(text: string, memory: ConversationMemory[]): string | nu
 }
 
 
-async function generateWithConfiguredModel(text: string, memory: ConversationMemory[], history: PromptConversationMessage[]): Promise<string | null> {
+/** Ollama context window used for conversation (num_ctx), and the share of it kept free for the reply. */
+export const CONVERSATION_CONTEXT_TOKENS = 4096;
+export const CONVERSATION_REPLY_TOKENS = 1024;
+/**
+ * Conservative characters-per-token for the JSON-encoded prompt. Real English text is closer to 4; JSON escaping and
+ * the chat template push it down, so 3 keeps the prompt inside the window instead of letting Ollama cut it.
+ */
+const CHARS_PER_TOKEN = 3;
+export const CONVERSATION_PROMPT_CHAR_BUDGET = (CONVERSATION_CONTEXT_TOKENS - CONVERSATION_REPLY_TOKENS) * CHARS_PER_TOKEN;
+/**
+ * History beyond the last few turns costs a CPU-only machine tens of seconds of prompt reading and makes small local
+ * models echo the history instead of answering. Measured on the owner's laptop (llama3.2:1b, CPU): ~9,000 characters
+ * of history took 86 s and produced an unusable reply.
+ */
+export const CONVERSATION_HISTORY_CHAR_BUDGET = 4000;
+
+/**
+ * Keep the newest history messages that fit in the characters left after the fixed prompt. Whole messages only, in
+ * their original order; older turns are dropped first. On a CPU-only machine every extra token costs prompt-reading
+ * time, and an overflowing prompt is silently truncated by Ollama, which produces unusable replies.
+ */
+export function fitHistoryToBudget(history: PromptConversationMessage[], availableChars: number): PromptConversationMessage[] {
+  const kept: PromptConversationMessage[] = [];
+  let used = 0;
+  for (let i = history.length - 1; i >= 0; i -= 1) {
+    const item = history[i]!;
+    const cost = JSON.stringify({ role: item.role, content: item.content }).length + 1;
+    if (used + cost > availableChars) break;
+    used += cost;
+    kept.unshift(item);
+  }
+  return kept;
+}
+
+function promptChars(messages: Array<{ content: string }>): number {
+  return messages.reduce((total, message) => total + message.content.length, 0);
+}
+
+type GenerationOutcome =
+  | { ok: true; text: string }
+  | { ok: false; reason: ConversationFailureReason; detail?: { seconds?: number; status?: number } };
+
+export type ConversationFailureReason = 'timeout' | 'unreachable' | 'cooldown' | 'unusable_reply' | 'http_error' | 'rate_limited' | 'not_configured';
+
+async function generateWithConfiguredModel(text: string, memory: ConversationMemory[], history: PromptConversationMessage[]): Promise<GenerationOutcome> {
   // Adaptive routing (US-059): local first; personal memory or history => local only;
   // a cloud provider is used only when the owner authorized it for this task type.
   const containsPrivateData = memory.length > 0 || history.length > 0;
+  let last: GenerationOutcome = { ok: false, reason: 'not_configured' };
   for (let attempt = 0; attempt < 2; attempt += 1) {
     const decision = providerRouter.route({ taskType: 'conversation', containsPrivateData, formats: ['ollama'] });
     const provider = decision.provider;
-    if (!provider) return null;
+    if (!provider) {
+      if (last.ok === false && last.reason !== 'not_configured') return last;
+      const seconds = providerRouter.retryInSeconds('local');
+      return seconds > 0 ? { ok: false, reason: 'cooldown', detail: { seconds } } : { ok: false, reason: 'not_configured' };
+    }
+    const memories = provider.local ? memory.slice(0, 5) : [];
+    const fixedChars = promptChars(buildConversationPrompt({ request: text, memories, history: [] }));
+    const fittedHistory = provider.local ? fitHistoryToBudget(history, Math.min(CONVERSATION_HISTORY_CHAR_BUDGET, CONVERSATION_PROMPT_CHAR_BUDGET - fixedChars)) : [];
     const messages = buildConversationPrompt({
       request: text,
       // Personal context never leaves the device, even if routing is misconfigured.
-      memories: provider.local ? memory.slice(0, 5) : [],
-      history: provider.local ? history : [],
+      memories,
+      history: fittedHistory,
     });
     const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), provider.timeoutMs ?? 120_000);
+    const timeoutMs = provider.timeoutMs ?? 120_000;
+    const timeout = setTimeout(() => controller.abort(), timeoutMs);
     try {
-      const content = await chatCompletion(provider, messages, { temperature: 0.35, json: true }, controller.signal);
+      const content = await chatCompletion(provider, messages, {
+        temperature: 0.35, json: true,
+        // Small local models often omit required fields; Ollama's structured output makes the reply follow the schema,
+        // and parseConversationModelResponse still validates it locally.
+        ...(provider.format === 'ollama' ? { contextTokens: CONVERSATION_CONTEXT_TOKENS, maxTokens: CONVERSATION_REPLY_TOKENS, jsonSchema: CONVERSATION_RESPONSE_SCHEMA as unknown as Record<string, unknown> } : {}),
+      }, controller.signal);
       providerRouter.reportSuccess(provider.id);
       let decoded: unknown;
       try {
         decoded = JSON.parse(content);
       } catch {
-        return null;
+        return { ok: false, reason: 'unusable_reply' };
       }
       const structured = parseConversationModelResponse(decoded);
-      if (!structured) return null;
-      return structured.followUpQuestion
-        ? structured.answer + '\n\n' + structured.followUpQuestion
-        : structured.answer;
+      if (!structured) return { ok: false, reason: 'unusable_reply' };
+      return {
+        ok: true,
+        text: structured.followUpQuestion ? structured.answer + '\n\n' + structured.followUpQuestion : structured.answer,
+      };
     } catch (error) {
-      if (error instanceof ProviderCallError && error.kind !== 'invalid_response') providerRouter.reportFailure(provider.id);
-      else return null;
+      if (!(error instanceof ProviderCallError) || error.kind === 'invalid_response') return { ok: false, reason: 'unusable_reply' };
+      providerRouter.reportFailure(provider.id, error.kind);
+      if (error.kind === 'timeout') {
+        // The model is running but slow; a second full-length attempt would only double the wait.
+        return { ok: false, reason: 'timeout', detail: { seconds: Math.round(timeoutMs / 1000) } };
+      }
+      last = error.kind === 'network' ? { ok: false, reason: 'unreachable' }
+        : error.kind === 'rate_limited' ? { ok: false, reason: 'rate_limited' }
+        : { ok: false, reason: 'http_error', ...(error.status ? { detail: { status: error.status } } : {}) };
     } finally {
       clearTimeout(timeout);
     }
   }
-  return null;
+  return last;
+}
+
+/** What the owner sees when no answer came back: the actual reason, never a guess. */
+export function conversationFailureMessage(reason: ConversationFailureReason, detail: { seconds?: number; status?: number } = {}): string {
+  switch (reason) {
+    case 'timeout':
+      return `The local model (Ollama) is running but did not answer within ${detail.seconds ?? 'the configured'} seconds, sir. On this machine long conversations are slow to process; try a shorter question or start a new conversation.`;
+    case 'unreachable':
+      return 'I could not reach Ollama, sir. Check that Ollama is running and that OLLAMA_URL points to it.';
+    case 'cooldown':
+      return `Ollama failed on recent requests, so I am pausing it for ${detail.seconds ?? 60} more seconds, sir. Ask again after that.`;
+    case 'unusable_reply':
+      return 'Ollama answered, sir, but the reply was not in the format JARVIS requires, so I discarded it. Please rephrase or ask again.';
+    case 'http_error':
+      return `Ollama returned an error${detail.status ? ` (HTTP ${detail.status})` : ''}, sir. Check that the model in OLLAMA_MODEL is installed (ollama pull).`;
+    case 'rate_limited':
+      return 'The AI provider is rate limiting requests, sir. Please wait a moment and ask again.';
+    case 'not_configured':
+    default:
+      return 'No AI provider is available for this request, sir. Configure OLLAMA_URL / OLLAMA_MODEL for the local model. Cloud providers are used only when configured and authorized by you, and never for requests that include personal memory.';
+  }
 }
 
 /**
@@ -125,12 +215,9 @@ export async function answerConversationalMessageResult(
     (item.role === 'user' || item.role === 'assistant') && typeof item.content === 'string' && item.content.trim(),
   ).map((item) => ({ role: item.role, content: item.content.slice(0, 4000) }));
   const generated = await generateWithConfiguredModel(text, minimizedMemory, boundedHistory);
-  if (generated) return { answer: generated, persistInHistory: true };
+  if (generated.ok) return { answer: generated.text, persistInHistory: true };
 
-  return {
-    answer: 'I can help with that, sir, but no AI provider returned a valid response. Check that Ollama is running and OLLAMA_URL / OLLAMA_MODEL are configured. Cloud providers are used only when configured and authorized by you, and never for requests that include personal memory.',
-    persistInHistory: false,
-  };
+  return { answer: conversationFailureMessage(generated.reason, generated.detail), persistInHistory: false, failure: generated.reason };
 }
 
 /** Backwards-compatible string API for callers that only need the displayed answer. */
