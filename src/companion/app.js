@@ -760,11 +760,21 @@ async function resolveApproval(approvalId, approved) {
     return;
   }
   try {
-    const res = await window.JarvisDeviceCrypto.signedFetch(endpoint, {
+    let res = await window.JarvisDeviceCrypto.signedFetch(endpoint, {
       method: 'POST',
       body: { approvalId },
     });
-    const result = await res.json().catch(() => ({}));
+    let result = await res.json().catch(() => ({}));
+    // Email needs the exact approval word typed by the owner (HTTP 428); ask once and resend.
+    if (approved && res.status === 428 && result.confirmationRequired) {
+      const word = window.prompt((result.error || 'Type the exact approval word.') + '\nType it to continue, or cancel to keep the draft unsent.');
+      if (word === null) throw new Error('Approval cancelled; the email draft was not sent.');
+      res = await window.JarvisDeviceCrypto.signedFetch(endpoint, {
+        method: 'POST',
+        body: { approvalId, confirmation: word },
+      });
+      result = await res.json().catch(() => ({}));
+    }
     if (!res.ok && !(res.status === 409 && typeof result.state === 'string')) {
       throw new Error(result.error || result.message || 'Approval request failed with HTTP ' + res.status);
     }

@@ -113,7 +113,7 @@ export interface TaskApprovalHost {
     approvalId?: string | undefined; parameters?: Record<string, unknown> | undefined;
     operations?: Array<{ operation: string; parameters?: Record<string, unknown> | undefined }> | undefined;
   }>;
-  approveTask(approvalId: string, sessionId: string): Promise<{ success: boolean; state: string; message?: string | undefined }>;
+  approveTask(approvalId: string, sessionId: string, confirmation?: string): Promise<{ success: boolean; state: string; message?: string | undefined }>;
   rejectTask(approvalId: string, sessionId: string): Promise<unknown>;
   /** The policy gateway's risk tier for an approval, if known. */
   approvalRiskTier?(approvalId: string): string | undefined;
@@ -147,7 +147,7 @@ export function createTaskQueue(host: TaskApprovalHost): ApprovalQueue {
     }),
     approve: async (id, context) => {
       if (!context.sessionId) throw new Error('An authenticated device session is required to approve tasks.');
-      const result = await host.approveTask(id, context.sessionId);
+      const result = await host.approveTask(id, context.sessionId, context.confirmation);
       if (result.state === 'EXPIRED') throw new Error('The approval had expired; nothing was executed.');
       return { state: result.state };
     },

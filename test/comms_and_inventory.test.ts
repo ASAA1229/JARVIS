@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { CommunicationsAdapter, parseEmailDraft } from '../src/adapters/communications.js';
 import { LocalHeuristicPlanner } from '../src/planner/planner.js';
-import { JarvisCoreService } from '../src/core/service.js';
+import { ApprovalConfirmationRequiredError, JarvisCoreService } from '../src/core/service.js';
 import { CryptoUtil } from '../src/crypto/crypto.js';
 import { Permission, TaskState, VerificationOutcome } from '../src/core/types.js';
 import { WindowsAppLauncherAdapter } from '../src/adapters/windowsAppLauncher.js';
@@ -53,7 +53,7 @@ test('app inventory lists allowlisted capabilities without launching', async () 
   assert.ok(data.allowlisted.some((app) => app.applicationId === 'notepad' && app.supportedOperations.includes('app:launch')));
 });
 
-test('email handoff is policy-gated and parameter-bound', async () => {
+test('email handoff is policy-gated, parameter-bound and needs the exact word "approved"', async () => {
   const directory = mkdtempSync(join(tmpdir(), 'jarvis-comms-'));
   try {
     const jarvis = new JarvisCoreService(new LocalHeuristicPlanner(), join(directory, 'audit.log'), join(directory, 'devices.json'));
@@ -70,7 +70,13 @@ test('email handoff is policy-gated and parameter-bound', async () => {
     );
     const pending = await jarvis.submitRequest(session.sessionId!, 'draft email to owner@example.com subject "Hello" body "Please review"');
     assert.equal(pending.state, TaskState.AWAITING_APPROVAL);
-    const approved = await jarvis.approveTask(pending.approvalId!, session.sessionId!);
+    // A signed approve action alone is refused: email needs the exact word "approved".
+    for (const word of [undefined, 'yes', 'Approved', 'approve', 'approved!']) {
+      await assert.rejects(jarvis.approveTask(pending.approvalId!, session.sessionId!, word), ApprovalConfirmationRequiredError);
+    }
+    assert.equal(jarvis.listTasks().find((task) => task.approvalId === pending.approvalId)?.state, TaskState.AWAITING_APPROVAL);
+    assert.equal(jarvis.policy.getApproval(pending.approvalId!)?.consumed ?? false, false);
+    const approved = await jarvis.approveTask(pending.approvalId!, session.sessionId!, 'approved');
     assert.equal(approved.state, TaskState.PARTIAL);
     assert.equal(approved.outcome, VerificationOutcome.PARTIAL_SUCCESS);
     assert.equal((approved.data as { sent?: boolean }).sent, false);

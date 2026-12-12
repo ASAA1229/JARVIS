@@ -31,6 +31,8 @@ export interface ApprovalContext {
   actor: string;
   /** The authenticated device session, needed by task approvals. */
   sessionId?: string | undefined;
+  /** Typed confirmation word, required by operations that need the exact approval word (email). */
+  confirmation?: string | undefined;
 }
 
 export interface ApprovalQueue {
