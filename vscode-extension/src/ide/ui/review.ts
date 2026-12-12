@@ -45,9 +45,20 @@ export async function showDiff(docs: VirtualDocs, change: PlannedChange): Promis
   await vscode.commands.executeCommand('vscode.diff', left, right, `JARVIS: ${label(change)}`, { preview: true });
 }
 
+async function showTaskDiff(docs: VirtualDocs, changes: readonly PlannedChange[]): Promise<void> {
+  const render = (side: 'before' | 'after') => changes.map((change) => {
+    const content = change[side];
+    const state = content === undefined ? '(file absent)' : content;
+    return `===== ${label(change)} =====\n${state}\n`;
+  }).join('\n');
+  const left = docs.set(SCHEME_BEFORE, 'task-before.txt', render('before'));
+  const right = docs.set(SCHEME_AFTER, 'task-after.txt', render('after'));
+  await vscode.commands.executeCommand('vscode.diff', left, right, 'JARVIS: Full task diff', { preview: true });
+}
+
 /**
- * Returns the paths the user accepted. "Accept all" lists every file in a modal first; "Review each file" opens each diff
- * and asks per file. Changes with errors are never offered for acceptance.
+ * Returns accepted paths. Task review opens one combined diff and asks once; optional file review asks per file.
+ * Changes with errors are never offered for acceptance.
  */
 export async function reviewChanges(docs: VirtualDocs, changes: readonly PlannedChange[], plan: readonly string[]): Promise<string[]> {
   const valid = changes.filter((change) => !change.error);
@@ -58,8 +69,12 @@ export async function reviewChanges(docs: VirtualDocs, changes: readonly Planned
     ...invalid.map((change) => `  cannot apply: ${change.path} (${change.error})`),
   ].join('\n');
   if (!valid.length) { await vscode.window.showWarningMessage('JARVIS could not turn the proposal into applicable changes.', { modal: true, detail: summary }); return []; }
-  const choice = await vscode.window.showInformationMessage(`JARVIS proposes changes to ${valid.length} file${valid.length === 1 ? '' : 's'}.`, { modal: true, detail: summary }, 'Review each file', 'Accept all', 'Cancel');
-  if (choice === 'Accept all') return valid.map((change) => change.path);
+  const choice = await vscode.window.showInformationMessage(`JARVIS proposes changes to ${valid.length} file${valid.length === 1 ? '' : 's'}.`, { modal: true, detail: summary }, 'Review full task diff', 'Review each file', 'Cancel');
+  if (choice === 'Review full task diff') {
+    await showTaskDiff(docs, valid);
+    const decision = await vscode.window.showInformationMessage('Apply all changes shown in the JARVIS task diff?', { modal: true, detail: summary }, 'Apply all', 'Cancel');
+    return decision === 'Apply all' ? valid.map((change) => change.path) : [];
+  }
   if (choice !== 'Review each file') return [];
   const accepted: string[] = [];
   for (const [position, change] of valid.entries()) {

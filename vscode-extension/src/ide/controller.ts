@@ -1,6 +1,6 @@
 import { execFile } from 'node:child_process';
 import { promises as fs } from 'node:fs';
-import { join, resolve, sep } from 'node:path';
+import { basename, join, resolve, sep } from 'node:path';
 import { promisify } from 'node:util';
 import * as vscode from 'vscode';
 import { requireLoopbackBase } from '../loopback';
@@ -93,7 +93,7 @@ export class IdeController {
   private display(root: string, rel: string): string {
     const roots = this.roots();
     if (roots.length < 2) return rel;
-    const name = root.split(/[\\/]/).pop() ?? '';
+    const name = vscode.workspace.getWorkspaceFolder(vscode.Uri.file(root))?.name ?? basename(root);
     return `${name}/${rel}`;
   }
 
@@ -107,7 +107,10 @@ export class IdeController {
     let rel = safe;
     if (roots.length > 1) {
       const [first, ...rest] = safe.split('/');
-      const match = roots.find((candidate) => candidate.split(/[\\/]/).pop() === first);
+      const match = roots.find((candidate) => {
+        const folder = vscode.workspace.getWorkspaceFolder(vscode.Uri.file(candidate));
+        return folder?.name === first || basename(candidate) === first;
+      });
       if (match && rest.length) { root = match; rel = rest.join('/'); }
     }
     const abs = resolve(root, rel);
@@ -401,6 +404,7 @@ export class IdeController {
     if (stillMissing.length) { this.notice(convId, `/${command.id} needs ${describeNeeds(stillMissing)}. Open a file${stillMissing.includes('selection') ? ' and select some code' : ''} and try again.`); return; }
 
     if (command.action === 'search-code') return this.searchCode(convId, args);
+    if (command.action === 'git-diff') return this.showGitDiff(convId);
     if (command.action === 'knowledge-search') return this.knowledgeSearch(convId, args);
     if (command.action === 'deploy') return this.showDeploy(convId);
 
@@ -536,6 +540,45 @@ export class IdeController {
       const { stdout } = await exec('git', ['diff', '--staged', '--no-color', '--no-ext-diff'], { cwd, maxBuffer: 4 * 1024 * 1024, windowsHide: true });
       return redactText(filterDiff(stdout, this.deps.excludes(), 30_000));
     } catch { return undefined; }
+  }
+
+  private async showGitDiff(convId: string): Promise<void> {
+    const cwd = this.gitCwd();
+    if (!cwd) { this.notice(convId, 'Open a workspace folder first.'); return; }
+    try {
+      const [status, unstaged, staged] = await Promise.all([
+        exec('git', ['status', '--short', '--branch'], { cwd, maxBuffer: 1024 * 1024, windowsHide: true }),
+        exec('git', ['diff', '--no-color', '--no-ext-diff'], { cwd, maxBuffer: 4 * 1024 * 1024, windowsHide: true }),
+        exec('git', ['diff', '--cached', '--no-color', '--no-ext-diff'], { cwd, maxBuffer: 4 * 1024 * 1024, windowsHide: true }),
+      ]);
+      const excludes = this.deps.excludes();
+      const statusLines = status.stdout.split(/\r?\n/).filter((line) => {
+        if (!line || line.startsWith('##')) return Boolean(line);
+        return line.slice(3).split(' -> ').every((path) => !isProtectedPath(path, excludes));
+      });
+      const branch = statusLines.filter((line) => line.startsWith('##'));
+      const files = statusLines.filter((line) => !line.startsWith('##'));
+      const patch = [
+        filterDiff(unstaged.stdout, excludes, 12_000),
+        filterDiff(staged.stdout, excludes, 12_000),
+      ].filter(Boolean).join('\n');
+      const body = [
+        `Repository: ${basename(cwd)}`,
+        'Git status:',
+        '```text',
+        ...(branch.length ? branch : ['## status unavailable']),
+        ...(files.length ? files : ['(no visible changed files)']),
+        '```',
+        patch
+          ? `Current tracked-file diff (unstaged, then staged; secret/excluded paths removed):\n\n\`\`\`diff\n${redactText(patch)}\n\`\`\``
+          : files.length
+            ? 'There is no tracked-file diff. Git does not include untracked file contents in `git diff`.'
+            : 'No staged or unstaged diff.',
+      ].join('\n');
+      this.add(convId, { role: 'assistant', command: 'git-diff', content: body });
+    } catch (error) {
+      this.notice(convId, `Could not read Git status and diff: ${error instanceof Error ? error.message.split('\n')[0] : 'unknown error'}`, 'error');
+    }
   }
 
   private async commitWith(message: string): Promise<void> {
