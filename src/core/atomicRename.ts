@@ -9,15 +9,25 @@ const sleeper = new Int32Array(new SharedArrayBuffer(4));
  * sharing violations. Non-transient errors and exhausted retries are rethrown so
  * callers keep their fail-closed behaviour.
  */
-export function renameWithRetry(temporary: string, target: string, attempts = 6): void {
+export function renameWithRetry(temporary: string, target: string, attempts = 6, deps: RenameRetryDeps = {}): void {
+  const rename = deps.rename ?? renameSync;
+  const platform = deps.platform ?? process.platform;
+  const sleep = deps.sleep ?? ((ms: number) => { Atomics.wait(sleeper, 0, 0, ms); });
   for (let attempt = 1; ; attempt += 1) {
     try {
-      renameSync(temporary, target);
+      rename(temporary, target);
       return;
     } catch (error) {
       const code = (error as NodeJS.ErrnoException).code;
-      if (process.platform !== 'win32' || !code || !TRANSIENT_CODES.has(code) || attempt >= attempts) throw error;
-      Atomics.wait(sleeper, 0, 0, 15 * attempt);
+      if (platform !== 'win32' || !code || !TRANSIENT_CODES.has(code) || attempt >= attempts) throw error;
+      sleep(15 * attempt);
     }
   }
+}
+
+/** Test seams only; production callers use the defaults (fs.renameSync, the real platform, a blocking sleep). */
+export interface RenameRetryDeps {
+  rename?: (from: string, to: string) => void;
+  platform?: NodeJS.Platform;
+  sleep?: (ms: number) => void;
 }
