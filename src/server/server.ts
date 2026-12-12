@@ -503,7 +503,7 @@ export class JarvisServer {
       if (isIdePath(url.pathname) && this.ide) return await this.ide.handle(req, res, url);
       // Learning episodes from the VS Code extension: ingest-key POST plus owner-session management.
       if (url.pathname.startsWith(LEARNING_PREFIX)) {
-        return handleLearningRoute(req, res, url, {
+        return await handleLearningRoute(req, res, url, {
           store: this.episodeStore,
           keys: this.ingestKeys,
           audit: this.jarvis.audit,
@@ -531,7 +531,7 @@ export class JarvisServer {
         return url.pathname.startsWith(APPROVALS_PREFIX) ? handleApprovalRoute(req, res, url, routeContext) : handleMemoryLayerRoute(req, res, url, routeContext);
       }
       // Browser extension API: browser key (/ext) or owner session (/admin); loopback only.
-      if (url.pathname.startsWith(BROWSER_PREFIX)) return this.browser.handle(req, res, url);
+      if (url.pathname.startsWith(BROWSER_PREFIX)) return await this.browser.handle(req, res, url);
       // Capability metadata is descriptive only; it does not grant action permissions.
       if (req.method === 'GET' && url.pathname === '/api/capabilities') {
         const requestedPlatform = url.searchParams.get('platform');
@@ -764,7 +764,7 @@ export class JarvisServer {
         return this.jsonResponse(res, 200, { enabled: Boolean(this.sso) });
       }
       if (req.method === 'GET' && url.pathname === SSO_LOGIN_PATH) return this.handleSsoLogin(res);
-      if (req.method === 'GET' && url.pathname === SSO_CALLBACK_PATH) return this.handleSsoCallback(req, res, url);
+      if (req.method === 'GET' && url.pathname === SSO_CALLBACK_PATH) return await this.handleSsoCallback(req, res, url);
 
       // Studio owner login: proves the owner (control token from this machine, plus the authenticator code
       // when one is enabled) and issues a single-use challenge so THIS browser enrolls its own device key.
@@ -1012,7 +1012,7 @@ export class JarvisServer {
       // Owner HUD panels (J-E10) and gateway site management (J-E09). Mounted before the
       // /api/memory block so /api/memory/import is handled here.
       if (OWNER_PANEL_PATHS.includes(url.pathname)) {
-        return handleOwnerPanelRoute(req, res, url, {
+        return await handleOwnerPanelRoute(req, res, url, {
           jarvis: this.jarvis,
           readJsonBody: (request) => this.readJsonBody(request),
           authorize: (request, sessionId, path, body) => this.authorizeSignedRequest(request, sessionId, path, body),
@@ -1022,7 +1022,7 @@ export class JarvisServer {
 
       // JARVIS Studio Models view: providers, catalog, routing config, metrics (owner session only).
       if (isModelRoute(url.pathname)) {
-        return handleModelRoute(req, res, url, {
+        return await handleModelRoute(req, res, url, {
           jarvis: this.jarvis,
           readJsonBody: (request, maxBytes) => this.readJsonBody(request, maxBytes),
           authorize: (request, sessionId, path, body) => this.authorizeSignedRequest(request, sessionId, path, body),
@@ -1032,7 +1032,7 @@ export class JarvisServer {
 
       // Language layer (auto-correct, terminology, JSON <-> English): owner session only.
       if (isLanguageRoute(url.pathname)) {
-        return handleLanguageRoute(req, res, url, {
+        return await handleLanguageRoute(req, res, url, {
           jarvis: this.jarvis,
           ownerControlToken: this.ownerControlToken,
           statePath: this.languageStatePath,
@@ -1045,7 +1045,7 @@ export class JarvisServer {
 
       // JARVIS Studio Code view: workspace roots, files, coding helper (owner session + approvals).
       if (isWorkspaceRoute(url.pathname)) {
-        return handleWorkspaceRoute(req, res, url, {
+        return await handleWorkspaceRoute(req, res, url, {
           jarvis: this.jarvis,
           readJsonBody: (request, maxBytes) => this.readJsonBody(request, maxBytes),
           authorize: (request, sessionId, path, body) => this.authorizeSignedRequest(request, sessionId, path, body),
@@ -1107,7 +1107,7 @@ export class JarvisServer {
       // Personal memory is encrypted at rest and restricted to authenticated management devices.
       // Device sync and offline queues (US-060/027); signed session required on every route.
       if (url.pathname.startsWith('/api/sync/')) {
-        return handleSyncRoute(req, res, url, {
+        return await handleSyncRoute(req, res, url, {
           sync: this.syncService,
           store: this.syncStore,
           listDevices: () => this.jarvis.identity.listDevices(),
@@ -1119,7 +1119,7 @@ export class JarvisServer {
 
       // LAN peers (J-E11): explicit pairing, allowlist, revocation; never command execution.
       if (url.pathname === '/api/peers' || url.pathname.startsWith('/api/peers/')) {
-        return handlePeerRoute(req, res, url, {
+        return await handlePeerRoute(req, res, url, {
           registry: this.peerRegistry,
           discovery: this.peerDiscovery,
           audit: this.jarvis.audit,

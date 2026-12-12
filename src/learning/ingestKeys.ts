@@ -28,10 +28,11 @@ const KEY_PATTERN = /^jli_([a-f0-9]{12})_([A-Za-z0-9_-]{43})$/;
 const NAME_PATTERN = /^[a-z0-9][a-z0-9-]{1,47}$/;
 const MAX_KEYS = 50;
 /**
- * Rename attempts for transient Windows sharing violations: 15, 30, ... 135 ms back-off, about 0.7 s in total. Measured
- * locally: four processes writing concurrently while another process reads every 50 ms needed at most 7 attempts.
+ * Rename attempts for transient Windows sharing violations: 15, 30, ... 195 ms, then 200 ms each (about 2.6 s in total).
+ * Four processes writing while another reads every 50 ms needed up to 7 attempts on an idle machine, but exhausted a
+ * 10-attempt (0.7 s) budget while the CPU was saturated by a compiler build, so the budget leaves room for a busy PC.
  */
-export const PERSIST_RENAME_ATTEMPTS = 10;
+export const PERSIST_RENAME_ATTEMPTS = 20;
 const hashKey = (key: string) => createHash('sha256').update(key, 'utf8').digest('hex');
 const toPublic = ({ keyHash: _hash, ...rest }: IngestKeyRecord): PublicIngestKey => ({ ...rest, usage: { ...rest.usage } });
 

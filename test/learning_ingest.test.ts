@@ -196,6 +196,22 @@ test('exportEpisodes pure function drops assistant steps, summary and diffs', ()
   assert.equal(store.settings.allowAssistantContentInExport, false);
 });
 
+test('a storage failure while recording key usage returns an error and the server keeps running', async () => {
+  // Regression: the route promise was returned without await, so a thrown EPERM skipped the request error handler,
+  // became an unhandled rejection and terminated the whole server.
+  const keys = (server as unknown as { ingestKeys: { recordUsage: (...args: unknown[]) => void } }).ingestKeys;
+  const original = keys.recordUsage;
+  keys.recordUsage = () => { throw Object.assign(new Error('EPERM: operation not permitted, rename (TEST DATA)'), { code: 'EPERM' }); };
+  try {
+    const failed = await postEpisode(episode('storefail001'));
+    assert.ok(failed.status >= 500, `expected a server error, got ${failed.status}`);
+    assert.doesNotMatch(await failed.text(), /rename|EPERM/i, 'internal error details are not returned');
+  } finally {
+    keys.recordUsage = original;
+  }
+  assert.equal((await postEpisode(episode('afterfail001'))).status, 201, 'the server is still up and serving');
+});
+
 test('delete-all removes everything; revoked keys stop working; actions are audited', async () => {
   const owner = enroll([Permission.SYSTEM_INFO_READ, Permission.DEVICE_MANAGE]);
   const removed = await (await signed('POST', '/api/learning/episodes/delete-all', owner, {})).json() as { removed: number };
