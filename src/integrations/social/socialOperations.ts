@@ -31,7 +31,8 @@ const XAPI = 'https://api.x.com/2';
 const LI = 'https://api.linkedin.com';
 const YTAPI = 'https://www.googleapis.com/youtube/v3';
 const YT_UPLOAD = 'https://www.googleapis.com/upload/youtube/v3/videos';
-const DEFAULT_LINKEDIN_VERSION = '202606';
+// Latest active LinkedIn Marketing API version (learn.microsoft.com/linkedin/marketing/versioning, checked 2026-12-13).
+const DEFAULT_LINKEDIN_VERSION = '202611';
 const MAX_READ_TEXT = 2000;
 const OUTBOX_FILE = /^[^\\/:*?"<>|\u0000-\u001f]{1,200}$/;
 const VIDEO_TYPES: Readonly<Record<string, string>> = {
