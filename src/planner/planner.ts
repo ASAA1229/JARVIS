@@ -295,9 +295,8 @@ export class LocalHeuristicPlanner implements IAIPlannerProvider {
         const recipient = waSend[1]!.replace(/[\s()-]/g, '');
         return { intent: 'Send one WhatsApp message', operations: [{ operation: 'whatsapp:send_message', parameters: { recipient, message: waSend[2]! }, justification: 'Owner gave the exact recipient number and message text' }], confidence: 0.9, explanation: `Will send exactly this text to ${recipient} on WhatsApp after you approve it. Approval is bound to this recipient and text; any change needs a new approval. JARVIS reports only that WhatsApp accepted the message, not that it was delivered or read.` };
       }
-      if (/\b(?:send|text|message)\b/i.test(requestText)) {
-        return { intent: 'WhatsApp send needs an exact recipient and text', operations: [], confidence: 0.9, explanation: 'Say: send whatsapp message to +<country code><number> saying "<text>". Contact names are not resolved automatically, so the recipient is exactly what you approve.' };
-      }
+      // A send without a number or JID falls through to the alias-based draft handoff below, which asks for the
+      // missing details itself; returning here would make that approved-draft path unreachable.
       if (/\b(?:log\s*out|logout|unlink|disconnect)\b/i.test(requestText)) {
         return { intent: 'Unlink JARVIS from WhatsApp', operations: [{ operation: 'whatsapp:logout', parameters: {}, justification: 'Owner asked to revoke the WhatsApp link' }], confidence: 0.9, explanation: 'After approval, JARVIS unlinks its linked device from your WhatsApp account and verifies the link is gone. Linking again needs a new QR scan or phone-number pairing code.' };
       }
@@ -323,7 +322,7 @@ export class LocalHeuristicPlanner implements IAIPlannerProvider {
           intent: 'Prepare a WhatsApp draft for owner review',
           operations: [],
           confidence: 0.97,
-          explanation: 'Give the contact alias and exact message in quotes, for example: “send WhatsApp message to Abhi saying "I am on my way"”. JARVIS opens a draft after approval; you must press Send.',
+          explanation: 'Give the contact alias and exact message in quotes, for example: “send WhatsApp message to Abhi saying "I am on my way"”. JARVIS opens a draft after approval; you must press Send. To send directly through the linked WhatsApp bridge instead, say: send whatsapp message to +<country code><number> saying "<text>". Contact names are never guessed.',
           uncertainty: 'The exact recipient alias and message text are required.',
         };
       }

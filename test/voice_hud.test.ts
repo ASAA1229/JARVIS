@@ -127,9 +127,15 @@ describe('JARVIS Milestone 7: Voice Privacy, Push-to-Talk Lifecycle & HUD Routin
     assert.match(setupScript, /12d92a59869d7a1228761eb7127b930e5f568a6e/);
     assert.match(setupScript, /pinned Git blob integrity verification/);
     assert.match(setupScript, /resumeAudioContext/);
-    const wakewordSource = readFileSync('src/companion/local-wakeword/wakeword.js', 'utf8');
-    assert.match(wakewordSource, /await audioCtx\.resume\(\)/);
-    assert.match(wakewordSource, /audioCtx\.state !== 'running'/);
+    // wakeword.js is a pinned third-party asset that setup-local-wake-word.ps1 downloads and patches; it is
+    // gitignored, so CI checks the patch the script applies, and the installed file whenever it is present.
+    assert.match(setupScript, /await audioCtx\.resume\(\);/);
+    assert.match(setupScript, /audioCtx\.state !== 'running'/);
+    if (existsSync('src/companion/local-wakeword/wakeword.js')) {
+      const wakewordSource = readFileSync('src/companion/local-wakeword/wakeword.js', 'utf8');
+      assert.match(wakewordSource, /await audioCtx\.resume\(\)/);
+      assert.match(wakewordSource, /audioCtx\.state !== 'running'/);
+    }
     assert.doesNotMatch(setupScript, /raw\.githubusercontent\.com\/voicute\/onnx-wakeword\/main\//);
     const unapprovedWakeAsset = await fetch(`http://127.0.0.1:${TEST_PORT}/hud/local-wakeword/private.env`);
     assert.strictEqual(unapprovedWakeAsset.status, 404);

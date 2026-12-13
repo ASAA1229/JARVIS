@@ -38,12 +38,12 @@ test('planner requires a complete email draft and refuses silent send', async ()
 test('unsupported communications channels are explicit failures', async () => {
   const planner = new LocalHeuristicPlanner();
   const plan = await planner.generatePlan('send an SMS to Alice', { requesterName: 'owner', timestamp: Date.now() });
-  assert.equal(plan.operations.length, 0);
-  assert.match(plan.uncertainty ?? '', /exact recipient alias and message text/i);
+  assert.equal(plan.operations[0]?.operation, 'comms:unsupported');
   // WhatsApp now has an adapter, but a send to a contact name is never guessed: no operation, ask for the number.
   const named = await planner.generatePlan('send a WhatsApp message to Alice', { requesterName: 'owner', timestamp: Date.now() });
   assert.deepEqual(named.operations, []);
   assert.match(named.explanation, /\+<country code><number>/);
+  assert.match(named.uncertainty ?? '', /exact recipient alias and message text/i);
   const adapter = new CommunicationsAdapter();
   const result = adapter.unsupported('sms');
   assert.equal(result.success, false);
@@ -67,9 +67,16 @@ test('complete WhatsApp requests bind an exact contact alias and message to an a
   assert.deepEqual(plan.operations[0]?.parameters, { recipientAlias: 'Abhi', message: 'I am on my way' });
   assert.equal(planner.validatePlanSchema(plan).valid, true);
 
-  const rule = new JarvisCoreService(new LocalHeuristicPlanner()).policy.describeOperation('comms:handoff_whatsapp');
-  assert.equal(rule?.requiresApproval, true);
-  assert.equal(rule?.riskTier, 'HIGH');
+  // Isolated state: the default constructor paths would write ./data/workflows.json (caught by the data guard).
+  const directory = mkdtempSync(join(tmpdir(), 'jarvis-whatsapp-policy-'));
+  try {
+    const rule = new JarvisCoreService(new LocalHeuristicPlanner(), join(directory, 'audit.log'), join(directory, 'state.json'))
+      .policy.describeOperation('comms:handoff_whatsapp');
+    assert.equal(rule?.requiresApproval, true);
+    assert.equal(rule?.riskTier, 'HIGH');
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
 });
 
 test('WhatsApp handoff resolves a local alias and opens a prefilled draft without sending', async () => {
@@ -103,10 +110,13 @@ test('WhatsApp handoff refuses unknown aliases and never opens a link for them',
   const directory = mkdtempSync(join(tmpdir(), 'jarvis-whatsapp-'));
   const contactPath = join(directory, 'contacts.json');
   const previousEnabled = process.env.JARVIS_ENABLE_OS_HANDOFF;
+  const previousCi = process.env.CI;
   let opened = false;
   try {
     writeFileSync(contactPath, JSON.stringify({ "Alice": '+12025550123' }));
     process.env.JARVIS_ENABLE_OS_HANDOFF = '1';
+    // CI=true disables OS handoff entirely, which would stop before the alias lookup this test exercises.
+    delete process.env.CI;
     const adapter = new CommunicationsAdapter(contactPath, async () => { opened = true; });
     const result = await adapter.handoffWhatsApp({ recipientAlias: 'Abhi', message: 'Hello' });
     assert.equal(result.success, false);
@@ -115,6 +125,8 @@ test('WhatsApp handoff refuses unknown aliases and never opens a link for them',
   } finally {
     if (previousEnabled === undefined) delete process.env.JARVIS_ENABLE_OS_HANDOFF;
     else process.env.JARVIS_ENABLE_OS_HANDOFF = previousEnabled;
+    if (previousCi === undefined) delete process.env.CI;
+    else process.env.CI = previousCi;
     rmSync(directory, { recursive: true, force: true });
   }
 });
