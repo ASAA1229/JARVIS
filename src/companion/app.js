@@ -326,8 +326,9 @@ function renderPendingEnrollments(requests) {
     details.append(title, meta); row.append(details);
     const approve = document.createElement('button'); approve.className = 'btn btn-primary'; approve.textContent = 'Approve';
     approve.addEventListener('click', async () => {
-      const totpCode = document.getElementById('enrollment-totp-code').value.trim();
-      if (!totpCode) { alert('Enter a fresh authenticator code first.'); return; }
+      const typed = document.getElementById('enrollment-totp-code').value.trim();
+      const totpCode = typed || (window.prompt('Approve "' + (request.deviceName || 'this device') + '": enter the current 6-digit code from your authenticator app (use a new code, not the one used to create the QR):') || '').trim();
+      if (!totpCode) return;
       try { await signedJson('/api/enrollment/approve', 'POST', { transactionId: request.transactionId, requestHash: request.requestHash, totpCode }); document.getElementById('enrollment-totp-code').value = ''; await refreshSecurityPanels(); }
       catch (error) { alert('Approval failed: ' + error.message); }
     });
