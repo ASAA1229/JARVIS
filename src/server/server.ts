@@ -1,6 +1,8 @@
 import { REQUEST_ID_HEADER, resolveRequestId } from '../gateway/siteAiGateway.js';
 import { runWithRequestId } from '../core/requestContext.js';
 import { createServer, IncomingMessage, ServerResponse } from 'node:http';
+import { createServer as createHttpsServer } from 'node:https';
+import { checkLanRequest, readLanListenerConfig, type LanListenerConfig } from './lanListener.js';
 import { timingSafeEqual } from 'node:crypto';
 import { readFileSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
@@ -81,6 +83,11 @@ export class JarvisServer {
   private jarvis: JarvisCoreService;
   private server: ReturnType<typeof createServer>;
   private port: number;
+  /** Optional HTTPS listener on the private LAN address for the companion app (off unless JARVIS_LAN_HOST is set). */
+  private readonly lanConfig: LanListenerConfig | undefined;
+  private lanServer?: ReturnType<typeof createHttpsServer>;
+  /** Requests that passed the LAN listener's gate; only these may carry the LAN Host name. */
+  private readonly lanRequests = new WeakSet<IncomingMessage>();
   private readonly ownerControlToken: string | undefined;
   private readonly syncStore: SyncStateStore | undefined;
   private readonly syncService: SyncService | undefined;
@@ -329,12 +336,51 @@ export class JarvisServer {
       this.jarvis.audit.onFailClosed = (reason) => this.asaaEvents.auditIntegrityFailed(categorizeAuditFailure(reason));
     }
     this.server = createServer(this.handleRequest.bind(this));
+    this.lanConfig = readLanListenerConfig(process.env, port);
+  }
+
+  /** Address of the LAN listener once started, for logs and tests. */
+  public lanAddress(): { host: string; port: number } | undefined {
+    const address = this.lanServer?.address();
+    return address && typeof address === 'object' ? { host: address.address, port: address.port } : undefined;
+  }
+
+  private startLanListener(): Promise<void> {
+    const config = this.lanConfig;
+    if (!config) return Promise.resolve();
+    const server = createHttpsServer({ ...config.tls, minVersion: 'TLSv1.2' }, (req, res) => {
+      res.setHeader('Strict-Transport-Security', 'max-age=31536000');
+      const rejection = checkLanRequest(req, config);
+      if (rejection) {
+        res.writeHead(rejection.status, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
+        res.end(JSON.stringify({ error: rejection.error }));
+        return;
+      }
+      this.lanRequests.add(req);
+      void this.handleRequest(req, res);
+    });
+    server.on('clientError', (_error, socket) => socket.destroy());
+    this.lanServer = server;
+    return new Promise((resolve, reject) => {
+      server.once('error', reject);
+      server.listen(config.port, config.host, () => {
+        server.off('error', reject);
+        console.info(`[JARVIS] Companion LAN listener: https://${config.host}:${config.port} (device API only, private clients only)`);
+        resolve();
+      });
+    });
   }
 
   public start(): Promise<number> {
     return new Promise((resolve, reject) => {
       const onListening = () => {
         this.server.off('error', onError);
+        this.startLanListener().then(onReady, (error: Error) => {
+          this.server.close();
+          reject(new Error(`JARVIS LAN listener could not start: ${error.message}`));
+        });
+      };
+      const onReady = () => {
         this.jarvis.startBackgroundServices();
         // Expire phone commands that nobody touches, so none stays queued or running past its deadline.
         if (!this.androidSweepTimer) {
@@ -376,6 +422,10 @@ export class JarvisServer {
     void this.rag?.close();
     this.approvalRuntime?.repo.close();
     this.approvalRuntime = undefined;
+    if (this.lanServer?.listening) {
+      this.lanServer.closeAllConnections?.();
+      this.lanServer.close();
+    }
     if (!this.server.listening) return Promise.resolve();
 
     return new Promise((resolve, reject) => {
@@ -498,8 +548,9 @@ export class JarvisServer {
     res.setHeader('Cache-Control', 'no-store');
     res.setHeader('Content-Security-Policy', "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'");
 
-    // DNS-rebinding defence: the listener is loopback-only, so only loopback host names are valid.
-    if (req.headers.host !== undefined && !JarvisServer.LOOPBACK_HOST.test(req.headers.host)) {
+    // DNS-rebinding defence: the main listener is loopback-only, so only loopback host names are valid there.
+    // Requests from the LAN listener were already checked against its own host name (see checkLanRequest).
+    if (req.headers.host !== undefined && !JarvisServer.LOOPBACK_HOST.test(req.headers.host) && !this.lanRequests.has(req)) {
       res.writeHead(403, { 'Content-Type': 'application/json' });
       res.end(JSON.stringify({ error: 'Host not allowed' }));
       return;
