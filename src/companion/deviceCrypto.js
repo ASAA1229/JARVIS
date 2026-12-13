@@ -231,10 +231,26 @@
     });
   }
 
+  /** Remove this browser's device key and session (after the server has revoked the device on sign-out). */
+  async function forgetDevice() {
+    sessionStorage.removeItem('jarvis.sessionId');
+    const db = await openDatabase();
+    try {
+      await new Promise((resolve, reject) => {
+        const transaction = db.transaction(STORE_NAME, 'readwrite');
+        transaction.objectStore(STORE_NAME).delete(CURRENT_KEY);
+        transaction.oncomplete = () => resolve();
+        transaction.onerror = () => reject(new Error('Could not remove the device key'));
+      });
+    } finally {
+      db.close();
+    }
+  }
+
   async function currentDevice() {
     const record = await loadDevice();
     return record ? { deviceId: record.deviceId, deviceName: record.deviceName } : null;
   }
 
-  window.JarvisDeviceCrypto = { enrollDevice, requestEnrollment, restoreSession, signedFetch, currentDevice };
+  window.JarvisDeviceCrypto = { enrollDevice, requestEnrollment, restoreSession, signedFetch, currentDevice, forgetDevice };
 })();

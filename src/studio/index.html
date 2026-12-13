@@ -29,6 +29,15 @@
         <input id="login-name" type="text" maxlength="60" value="Studio browser" autocomplete="off">
         <button id="login-submit" type="submit" class="btn primary">Sign in</button>
       </form>
+      <form id="phone-form" class="login-form" autocomplete="off" hidden>
+        <h2 class="small">Or sign in with your phone number</h2>
+        <label for="phone-number">Owner phone number</label>
+        <input id="phone-number" type="tel" inputmode="tel" autocomplete="tel" maxlength="24" placeholder="+91 98765 43210" required>
+        <button id="phone-send" type="button" class="btn">Send code on WhatsApp</button>
+        <label for="phone-code" id="phone-code-label" hidden>Code from WhatsApp</label>
+        <input id="phone-code" type="text" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" autocomplete="one-time-code" spellcheck="false" hidden placeholder="6-digit code">
+        <button id="phone-verify" type="submit" class="btn primary" hidden>Verify and sign in</button>
+      </form>
       <p class="muted small">Owner only, from this machine. Signing in enrolls this browser as a device-bound owner device; the token is sent once to JARVIS on this computer and is never stored in the page.</p>
     </div>
   </section>
@@ -59,6 +68,7 @@
       <div class="sidebar-bottom">
         <button id="theme-toggle" type="button" class="btn small" aria-pressed="false">Dark theme</button>
         <span id="device-label" class="muted small"></span>
+        <button id="sign-out" type="button" class="btn small">Sign out</button>
       </div>
     </aside>
     <div id="scrim" class="scrim" hidden></div>

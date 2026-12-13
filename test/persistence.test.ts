@@ -298,8 +298,8 @@ test('Studio owner login: token (loopback) issues a single-use device challenge;
   try {
     await server.start();
     const base = `http://127.0.0.1:${port}`;
-    const probe = await (await fetch(`${base}/api/owner/login`)).json() as { available: boolean; totpRequired: boolean };
-    assert.deepEqual(probe, { available: true, totpRequired: false });
+    const probe = await (await fetch(`${base}/api/owner/login`)).json() as { available: boolean; totpRequired: boolean; phoneLogin: boolean };
+    assert.deepEqual(probe, { available: true, totpRequired: false, phoneLogin: false });
 
     const bad = await fetch(`${base}/api/owner/login`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ownerToken: 'x'.repeat(TOKEN.length) }) });
     assert.equal(bad.status, 401);
@@ -320,6 +320,84 @@ test('Studio owner login: token (loopback) issues a single-use device challenge;
   } finally {
     await server.stop().catch(() => undefined);
     if (previous === undefined) delete process.env.JARVIS_OWNER_CONTROL_TOKEN; else process.env.JARVIS_OWNER_CONTROL_TOKEN = previous;
+    mkdirSync(dir, { recursive: true });
+  }
+});
+
+test('Studio phone sign-in: WhatsApp code to the owner number issues a device challenge; sign-out revokes the device', async () => {
+  const saved = Object.fromEntries(['JARVIS_OWNER_CONTROL_TOKEN', 'JARVIS_OWNER_PHONE', 'WHATSAPP_BRIDGE_PORT', 'JARVIS_WHATSAPP_TOKEN_FILE'].map((name) => [name, process.env[name]]));
+  const dir = tmp('jarvis-phone-login-');
+  const tokenFile = join(dir, 'bridge.token');
+  writeFileSync(tokenFile, 'bridge-secret');
+  const delivered: Array<{ recipient: string; message: string; token: unknown }> = [];
+  const { createServer } = await import('node:http');
+  const bridge = createServer((req, res) => {
+    let raw = '';
+    req.on('data', (chunk) => { raw += chunk; });
+    req.on('end', () => {
+      delivered.push({ ...JSON.parse(raw), token: req.headers['x-jarvis-bridge-token'] });
+      res.setHeader('Content-Type', 'application/json');
+      res.end(JSON.stringify({ success: true }));
+    });
+  });
+  const bridgePort = await freePort();
+  await new Promise<void>((resolve) => bridge.listen(bridgePort, '127.0.0.1', resolve));
+  process.env.JARVIS_OWNER_CONTROL_TOKEN = TOKEN;
+  process.env.JARVIS_OWNER_PHONE = '+91 93917 32446';
+  process.env.WHATSAPP_BRIDGE_PORT = String(bridgePort);
+  process.env.JARVIS_WHATSAPP_TOKEN_FILE = tokenFile;
+  const port = await freePort();
+  const server = new JarvisServer(port, join(dir, 'audit.log'), join(dir, 'devices.json'));
+  try {
+    await server.start();
+    const base = `http://127.0.0.1:${port}`;
+    const post = (path: string, body: unknown) => fetch(`${base}${path}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+    assert.equal(((await (await fetch(`${base}/api/owner/login`)).json()) as { phoneLogin: boolean }).phoneLogin, true);
+
+    const stranger = await post('/api/owner/login/phone/request', { phone: '+1 555 000 1111' });
+    assert.equal(stranger.status, 202, 'same answer for any number');
+    assert.equal(delivered.length, 0);
+    assert.equal((await post('/api/owner/login/phone/request', { phone: '+91 93917 32446' })).status, 202);
+    assert.equal(delivered.length, 1);
+    assert.equal(delivered[0]!.recipient, '919391732446');
+    assert.equal(delivered[0]!.token, 'bridge-secret');
+    const code = /^(\d{6}) /.exec(delivered[0]!.message)![1]!;
+    assert.equal((await post('/api/owner/login/phone/verify', { phone: '919391732446', code: code === '000000' ? '111111' : '000000' })).status, 401);
+    const ok = await post('/api/owner/login/phone/verify', { phone: '919391732446', code });
+    assert.equal(ok.status, 201);
+    const { challengeToken } = await ok.json() as { challengeToken: string };
+    assert.equal((await post('/api/owner/login/phone/verify', { phone: '919391732446', code })).status, 401, 'code is single use');
+
+    const identity = server.getService().identity;
+    const keys = CryptoUtil.generateEd25519KeyPair();
+    const enrolled = identity.enrollDevice(challengeToken, 'Phone browser', keys.publicKey, 'Browser');
+    assert.equal(enrolled.success, true);
+    const timestamp = Date.now();
+    const nonce = randomUUID().replace(/-/g, '');
+    const session = identity.createSession(enrolled.deviceId!, CryptoUtil.signData(`SESSION_REQUEST:${timestamp}:${nonce}`, keys.privateKey), timestamp, nonce);
+    assert.equal(session.success, true);
+
+    const body = {};
+    const at = Date.now();
+    const requestNonce = randomUUID().replace(/-/g, '');
+    const canonical = CryptoUtil.buildCanonicalRequestString('POST', '/api/session/sign-out', session.sessionId!, at, requestNonce, body);
+    const signOut = await fetch(`${base}/api/session/sign-out`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json', 'x-session-id': session.sessionId!, 'x-request-timestamp': String(at),
+        'x-request-nonce': requestNonce, 'x-request-signature': CryptoUtil.signData(canonical, keys.privateKey),
+      },
+      body: JSON.stringify(body),
+    });
+    assert.equal(signOut.status, 200);
+    assert.equal(identity.validateDeviceSession(session.sessionId!).valid, false);
+    const again = Date.now();
+    const againNonce = randomUUID().replace(/-/g, '');
+    assert.equal(identity.createSession(enrolled.deviceId!, CryptoUtil.signData(`SESSION_REQUEST:${again}:${againNonce}`, keys.privateKey), again, againNonce).success, false, 'a signed-out device cannot sign back in');
+  } finally {
+    await server.stop().catch(() => undefined);
+    await new Promise<void>((resolve) => bridge.close(() => resolve()));
+    for (const [name, value] of Object.entries(saved)) if (value === undefined) delete process.env[name]; else process.env[name] = value;
     mkdirSync(dir, { recursive: true });
   }
 });
