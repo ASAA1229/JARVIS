@@ -38,10 +38,18 @@ export const INTEGRATIONS: readonly IntegrationDescriptor[] = [
   },
   {
     id: 'telegram', name: 'Telegram', category: 'communication', platforms: ['windows', 'linux', 'macos', 'android', 'ios'],
-    methods: ['official-api', 'mcp'], linking: ['phone-code', 'qr-code', 'bot-token'], status: 'planned', testing: 'untested', operations: [],
-    permissions: ['Owner account: Telegram API id/hash (free, my.telegram.org), then sign in with the phone number and the code Telegram sends to the app; or a bot token. Stored in the local secret store'],
-    limitations: ['The Bot API can only message users who started the bot; acting as the owner needs the user API (MTProto/TDLib).'],
-    remainingWork: ['Adapter on TDLib or the Bot API', 'Approval-bound send', 'Tests'],
+    // Bot-token linking is implemented (verified with getMe); phone-number + login-code sign-in is still planned.
+    methods: ['official-api', 'mcp'], linking: ['bot-token', 'phone-code', 'qr-code'], status: 'partial', testing: 'unit', operations: [],
+    permissions: [
+      'Bot token from @BotFather, connected from JARVIS (POST /api/integrations/social/telegram/bot-token) or JARVIS_TELEGRAM_BOT_TOKEN; kept in the encrypted local secret store',
+      'Planned: owner account sign-in with a Telegram API id/hash (free, my.telegram.org), the phone number and the code Telegram sends to the app',
+    ],
+    limitations: [
+      'The Bot API can only message users who started the bot; acting as the owner needs the user API (MTProto/TDLib).',
+      'Phone-number sign-in to the owner account is not implemented yet; only a bot can be linked today.',
+      'Bot tokens cannot be revoked through the API; disconnecting deletes the local copy and /revoke in @BotFather invalidates it.',
+    ],
+    remainingWork: ['Phone number + login code sign-in through the MTProto user API', 'Approval-bound send', 'Live verification with a real bot'],
   },
   {
     id: 'microsoft-teams', name: 'Microsoft Teams', category: 'communication', platforms: ['windows', 'macos', 'web'],
@@ -102,15 +110,27 @@ export const INTEGRATIONS: readonly IntegrationDescriptor[] = [
     ['linkedin', 'LinkedIn', 'Posting needs the Share on LinkedIn product; messaging and feed reading are not open to apps.'],
     ['reddit', 'Reddit', 'OAuth API with rate limits; commercial use needs Reddit approval.'],
     ['youtube', 'YouTube', 'YouTube Data API with daily quota; uploads need OAuth consent.'],
-  ] as const).map(([id, name, limitation]): IntegrationDescriptor => ({
-    id, name, category: 'social', platforms: ['web', 'android', 'ios'], methods: ['oauth2', 'official-api'],
-    // Social networks link only through their own sign-in page; none offers phone-number device linking to apps.
-    linking: id === 'youtube' ? ['device-code', 'browser-oauth'] : ['browser-oauth'],
-    status: 'planned', testing: 'untested', operations: [],
-    permissions: ['OAuth2 consent for the narrowest scope that covers the requested operation'],
-    limitations: [limitation, 'Every post, comment or message requires explicit owner approval.'],
-    remainingWork: ['OAuth2 adapter', 'Approval-bound publishing', 'Tests'],
-  })),
+  ] as const).map(([id, name, limitation]): IntegrationDescriptor => {
+    // Account linking (src/integrations/social) exists for these; Reddit is still only planned.
+    const linked = id !== 'reddit';
+    const env = `JARVIS_${id.toUpperCase()}`;
+    return {
+      id, name, category: 'social', platforms: ['web', 'android', 'ios'], methods: ['oauth2', 'official-api'],
+      // Social networks link only through their own sign-in page; none offers phone-number device linking to apps.
+      linking: id === 'youtube' ? ['device-code', 'browser-oauth'] : ['browser-oauth'],
+      status: linked ? 'partial' : 'planned', testing: linked ? 'unit' : 'untested', operations: [],
+      permissions: linked
+        ? [`Owner-registered developer app: ${env}_CLIENT_ID/${env}_CLIENT_SECRET (or the owner client route) and the JARVIS redirect URI`, 'OAuth2 consent on the platform\'s own sign-in page for the narrowest scope that identifies the account']
+        : ['OAuth2 consent for the narrowest scope that covers the requested operation'],
+      limitations: [
+        limitation,
+        'Every post, comment or message requires explicit owner approval.',
+        ...(linked ? ['Only account linking and verified status exist; no read or publish operations yet.'] : []),
+        ...(id === 'instagram' ? ['Instagram Login only accepts HTTPS redirect URIs: register one and paste the redirected URL into JARVIS when the browser cannot load it.'] : []),
+      ],
+      remainingWork: linked ? ['Approval-bound reading and publishing operations', 'HUD panel for connect and disconnect', 'Live verification with a real account'] : ['OAuth2 adapter', 'Approval-bound publishing', 'Tests'],
+    };
+  }),
   {
     id: 'snapchat', name: 'Snapchat', category: 'social', platforms: ['android', 'ios'], methods: ['none'], linking: [],
     status: 'blocked', testing: 'untested', operations: [], permissions: [],

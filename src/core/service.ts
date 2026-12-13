@@ -44,6 +44,7 @@ import { WorkingMemory } from '../memory/workingMemory.js';
 import { CommunicationsAdapter } from '../adapters/communications.js';
 import { IntegrationHub } from '../integrations/hub.js';
 import { WhatsAppAdapter } from '../integrations/whatsapp/whatsappAdapter.js';
+import { SocialConnector } from '../integrations/social/socialConnector.js';
 import { TaskJournal } from './taskJournal.js';
 import { buildLocalModel } from '../studio/modelBuilder.js';
 import { TaskCoordinator } from './taskCoordinator.js';
@@ -175,6 +176,8 @@ export class JarvisCoreService {
   public readonly communications: CommunicationsAdapter;
   /** Universal application integrations (src/integrations); every operation still passes the PolicyGateway. */
   public readonly integrations = new IntegrationHub();
+  /** Social account linking (official OAuth sign-in, Telegram bot token); tokens stay in the encrypted local store. */
+  public readonly social: SocialConnector;
   public readonly verifier: OutcomeVerifier;
   /** Developer and coding assistant (JARVIS-US-063). */
   public readonly developer: DeveloperAssistant;
@@ -226,6 +229,8 @@ export class JarvisCoreService {
     this.terminal = new TerminalRunner(this.fileAdapter);
     this.communications = new CommunicationsAdapter();
     this.integrations.register(new WhatsAppAdapter());
+    this.social = new SocialConnector({ ...(ownerControlToken ? { ownerControlToken } : {}) });
+    for (const adapter of this.social.adapters()) this.integrations.register(adapter);
     this.verifier = new OutcomeVerifier();
     this.workspace = new WorkspaceService(statePath ? statePath + '.workspace' : './data/workspace');
     this.developer = new DeveloperAssistant(statePath ? statePath + '.developer' : './data/developer', createConfiguredAgentModelAdapter);
