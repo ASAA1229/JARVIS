@@ -10,7 +10,10 @@ import { DeviceRecord, Permission } from './types.js';
 import { CryptoUtil } from '../crypto/crypto.js';
 import { renameWithRetry } from './atomicRename.js';
 
-export type EnrollmentState = 'WAITING_FOR_SCAN' | 'AWAITING_OWNER_AUTHORIZATION' | 'ENROLLED' | 'REJECTED' | 'CANCELLED' | 'EXPIRED';
+/** How long the owner has to approve a phone's request once it has arrived (the scan window itself stays 2 minutes). */
+const OWNER_APPROVAL_WINDOW_MS = 10 * 60_000;
+
+export type EnrollmentState ='WAITING_FOR_SCAN' | 'AWAITING_OWNER_AUTHORIZATION' | 'ENROLLED' | 'REJECTED' | 'CANCELLED' | 'EXPIRED';
 interface EnrollmentTransaction {
   id: string; tokenHash: string; expiresAt: number; createdAt: number; createdBy: string;
   permissions: Permission[]; state: EnrollmentState; deviceId?: string; request?: { name: string; platform: string; publicKey: string; requestHash: string; requestedAt: number };
@@ -202,6 +205,10 @@ export class DeviceSecurityService {
     this.audit.record('ENROLLMENT_REQUEST_RECEIVED', { transactionId: tx.id, deviceName: input.name.trim(), platform: input.platform, requestHash }, tx.createdBy);
     tx.state = 'AWAITING_OWNER_AUTHORIZATION';
     tx.request = { name: input.name.trim(), platform: input.platform, publicKey: input.publicKey, requestHash, requestedAt: Date.now() };
+    // The 2-minute window is for scanning. Once the phone's signed request has arrived, give the owner a
+    // real window to see and approve it; otherwise a late scan expired seconds before the owner could act.
+    // requestHash already bound the original expiresAt, and approval still needs a fresh authenticator code.
+    tx.expiresAt = Math.max(tx.expiresAt, Date.now() + OWNER_APPROVAL_WINDOW_MS);
     return { state: tx.state };
   }
 

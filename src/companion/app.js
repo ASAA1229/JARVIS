@@ -208,7 +208,7 @@ function updateUIWithDevice() {
   document.getElementById('header-device-name').innerText = currentDevice ? currentDevice.name : 'Enrolled';
   const canManage = Boolean(currentDevice?.permissions?.includes('device:manage:execute'));
   document.getElementById('owner-security').classList.toggle('hidden', !canManage);
-  if (canManage) refreshSecurityPanels();
+  if (canManage) { refreshSecurityPanels(); startPendingEnrollmentPolling(); }
   void fetchNotifications();
   // Schedule listing is user-triggered to avoid competing with a newly submitted request.
 }
@@ -258,7 +258,30 @@ function renderDevices(devices) {
   }
 }
 
+// A phone's enrollment request arrives without any click on this page, so watch for it.
+let pendingEnrollmentTimer = null;
+let lastPendingKey = '';
+function startPendingEnrollmentPolling() {
+  if (pendingEnrollmentTimer) return;
+  pendingEnrollmentTimer = setInterval(async () => {
+    if (document.hidden || !currentDevice?.permissions?.includes('device:manage:execute')) return;
+    try {
+      const result = await signedJson('/api/enrollment/pending');
+      const requests = result.requests || [];
+      const key = requests.map((r) => r.transactionId + ':' + r.requestHash).join('|');
+      if (key === lastPendingKey) return; // do not re-render (and disturb clicks) when nothing changed
+      const isNew = requests.some((r) => !lastPendingKey.includes(r.transactionId));
+      renderPendingEnrollments(requests);
+      if (isNew) {
+        document.getElementById('owner-security')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        addFeedItem('system-pending', 'Phone enrollment request received: enter an authenticator code and select Approve under Pending enrollment requests.');
+      }
+    } catch { /* the next tick retries; session errors surface through the other panels */ }
+  }, 3000);
+}
+
 function renderPendingEnrollments(requests) {
+  lastPendingKey = requests.map((r) => r.transactionId + ':' + r.requestHash).join('|');
   const container = document.getElementById('pending-enrollments'); container.replaceChildren();
   if (!requests.length) { container.textContent = 'No pending requests.'; return; }
   for (const request of requests) {
