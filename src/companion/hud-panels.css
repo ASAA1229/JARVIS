@@ -63,6 +63,13 @@
   user-select: text;
 }
 .op-secret { white-space: pre-wrap; word-break: break-all; color: var(--hud-warn, #ffb020); }
+.op-label { flex: 0 1 auto; }
+.op-code { user-select: all; word-break: break-all; }
+.op-link { color: var(--cyan, #00e5ff); }
+.op-link:focus-visible { outline: 2px solid var(--cyan, #00e5ff); outline-offset: 2px; }
+.op-user-code { font-size: 20px; letter-spacing: 0.2em; }
+.op-btn-danger { color: var(--hud-danger, #ff4d5e); border-color: currentColor; }
+.op-confirm { margin-top: 6px; }
 @media (prefers-reduced-motion: reduce) {
   .hud-owner-panels * { transition: none !important; animation: none !important; }
 }

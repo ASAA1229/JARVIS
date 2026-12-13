@@ -8,6 +8,7 @@
  * Connection and authentication state is not stored here; it comes from each adapter's verified status().
  */
 import type { IntegrationDescriptor } from './types.js';
+import { NOT_OFFERED, SOCIAL_OPERATIONS } from './social/operationCatalog.js';
 
 const PAID_NOTE = 'Paid API tiers need explicit owner authorization before use.';
 
@@ -106,7 +107,7 @@ export const INTEGRATIONS: readonly IntegrationDescriptor[] = [
   ...([
     ['instagram', 'Instagram', 'Graph API covers business and creator accounts only; personal accounts and personal DMs have no API.'],
     ['facebook', 'Facebook', 'Graph API covers Pages the owner manages; personal profiles and Messenger chats are not available.'],
-    ['x', 'X (Twitter)', `Posting and reading need a paid API tier. ${PAID_NOTE}`],
+    ['x', 'X (Twitter)', `The Free API tier allows posting, deleting and reading the own profile; reading posts needs a paid tier. ${PAID_NOTE}`],
     ['linkedin', 'LinkedIn', 'Posting needs the Share on LinkedIn product; messaging and feed reading are not open to apps.'],
     ['reddit', 'Reddit', 'OAuth API with rate limits; commercial use needs Reddit approval.'],
     ['youtube', 'YouTube', 'YouTube Data API with daily quota; uploads need OAuth consent.'],
@@ -118,17 +119,19 @@ export const INTEGRATIONS: readonly IntegrationDescriptor[] = [
       id, name, category: 'social', platforms: ['web', 'android', 'ios'], methods: ['oauth2', 'official-api'],
       // Social networks link only through their own sign-in page; none offers phone-number device linking to apps.
       linking: id === 'youtube' ? ['device-code', 'browser-oauth'] : ['browser-oauth'],
-      status: linked ? 'partial' : 'planned', testing: linked ? 'unit' : 'untested', operations: [],
+      status: linked ? 'partial' : 'planned', testing: linked ? 'unit' : 'untested',
+      operations: SOCIAL_OPERATIONS.filter((spec) => spec.platform === id).map(({ operation, description, impact }) => ({ operation, description, impact })),
       permissions: linked
-        ? [`Owner-registered developer app: ${env}_CLIENT_ID/${env}_CLIENT_SECRET (or the owner client route) and the JARVIS redirect URI`, 'OAuth2 consent on the platform\'s own sign-in page for the narrowest scope that identifies the account']
+        ? [`Owner-registered developer app: ${env}_CLIENT_ID/${env}_CLIENT_SECRET (or the owner client route) and the JARVIS redirect URI`, 'OAuth2 consent on the platform\'s own sign-in page for the default scopes, which cover reading the account\'s own profile and posts and publishing']
         : ['OAuth2 consent for the narrowest scope that covers the requested operation'],
       limitations: [
         limitation,
         'Every post, comment or message requires explicit owner approval.',
-        ...(linked ? ['Only account linking and verified status exist; no read or publish operations yet.'] : []),
+        ...(id !== 'reddit' ? NOT_OFFERED[id] : []),
+        ...(linked ? ['Operations are tested against mocked platform APIs only; none has been tried against a live account yet.'] : []),
         ...(id === 'instagram' ? ['Instagram Login only accepts HTTPS redirect URIs: register one and paste the redirected URL into JARVIS when the browser cannot load it.'] : []),
       ],
-      remainingWork: linked ? ['Approval-bound reading and publishing operations', 'HUD panel for connect and disconnect', 'Live verification with a real account'] : ['OAuth2 adapter', 'Approval-bound publishing', 'Tests'],
+      remainingWork: linked ? ['Live verification with a real account and developer app'] : ['OAuth2 adapter', 'Approval-bound publishing', 'Tests'],
     };
   }),
   {

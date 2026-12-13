@@ -8,6 +8,7 @@
  * Default deny: anything not in this table is refused.
  */
 import { Permission, RiskTier } from '../core/types.js';
+import { SOCIAL_OPERATIONS } from '../integrations/social/operationCatalog.js';
 
 export interface PolicyRule {
   operation: string;
@@ -140,6 +141,11 @@ export const TOOL_REGISTRY: ReadonlyMap<string, PolicyRule> = new Map<string, Po
     ['whatsapp:send_file', Permission.DEVICE_MANAGE, RiskTier.HIGH, true, ['recipient', 'file']],
     ['whatsapp:download_media', Permission.DEVICE_MANAGE, RiskTier.MEDIUM, true, ['messageId', 'chatJid']],
     ['whatsapp:logout', Permission.DEVICE_MANAGE, RiskTier.HIGH, true, []],
+    // Social platforms (src/integrations/social/operationCatalog.ts): reading the owner's own profile and posts is
+    // LOW; publishing and deleting are visible to others or irreversible, so HIGH with a fresh bound approval.
+    ...SOCIAL_OPERATIONS.map((spec): [string, Permission, RiskTier, boolean, string[]] => [
+      spec.operation, Permission.DEVICE_MANAGE, spec.impact === 'read' ? RiskTier.LOW : RiskTier.HIGH, spec.impact !== 'read', [...spec.parameters],
+    ]),
   ] as Array<[string, Permission, RiskTier, boolean, string[]]>).map(([operation, requiredPermission, riskTier, requiresApproval, allowedParameters]) => [operation, {
     operation,
     requiredPermission,
