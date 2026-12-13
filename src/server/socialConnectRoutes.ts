@@ -91,7 +91,7 @@ export class SocialConnectRoutes {
             throw error;
           }
         }
-        return json(res, 404, { error: 'Unknown Telegram route. Phone-number sign-in is not available yet; connect a bot token.' });
+        return json(res, 404, { error: 'Unknown Telegram route. For phone-number sign-in use /api/integrations/telegram-user/start.' });
       }
 
       const platform: SocialPlatformId = id;

@@ -38,18 +38,18 @@ export const INTEGRATIONS: readonly IntegrationDescriptor[] = [
   },
   {
     id: 'telegram', name: 'Telegram', category: 'communication', platforms: ['windows', 'linux', 'macos', 'android', 'ios'],
-    // Bot-token linking is implemented (verified with getMe); phone-number + login-code sign-in is still planned.
+    // Bot-token linking and owner-account sign-in (phone number + login code, MTProto via GramJS) are implemented.
     methods: ['official-api', 'mcp'], linking: ['bot-token', 'phone-code', 'qr-code'], status: 'partial', testing: 'unit', operations: [],
     permissions: [
       'Bot token from @BotFather, connected from JARVIS (POST /api/integrations/social/telegram/bot-token) or JARVIS_TELEGRAM_BOT_TOKEN; kept in the encrypted local secret store',
-      'Planned: owner account sign-in with a Telegram API id/hash (free, my.telegram.org), the phone number and the code Telegram sends to the app',
+      'Owner account: Telegram API id/hash (free, my.telegram.org) in JARVIS_TELEGRAM_API_ID / JARVIS_TELEGRAM_API_HASH, then sign in with the phone number, the code Telegram sends and the two-step password if set (POST /api/integrations/telegram-user/start, /verify); the session is kept in the encrypted local secret store',
     ],
     limitations: [
       'The Bot API can only message users who started the bot; acting as the owner needs the user API (MTProto/TDLib).',
-      'Phone-number sign-in to the owner account is not implemented yet; only a bot can be linked today.',
+      'The owner-account session has full account access, like a Telegram Desktop login; it appears under Settings > Devices and can be ended there or with /logout.',
       'Bot tokens cannot be revoked through the API; disconnecting deletes the local copy and /revoke in @BotFather invalidates it.',
     ],
-    remainingWork: ['Phone number + login code sign-in through the MTProto user API', 'Approval-bound send', 'Live verification with a real bot'],
+    remainingWork: ['Approval-bound send', 'Live verification with a real bot and a real owner account'],
   },
   {
     id: 'microsoft-teams', name: 'Microsoft Teams', category: 'communication', platforms: ['windows', 'macos', 'web'],
