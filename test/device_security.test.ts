@@ -113,6 +113,28 @@ test('a request that arrives late in the 2-minute scan window still gives the ow
   } finally { Date.now = originalNow; rmSync(f.dir, { recursive: true, force: true }); }
 });
 
+test('a phone re-using a revoked key is refused at scan time with a clear reason, not after approval', async () => {
+  const f = fixture();
+  const originalNow = Date.now;
+  let now = originalNow();
+  Date.now = () => now;
+  try {
+    const setup = await f.security.startTotpSetup(f.owner);
+    now += 30_000;
+    assert.equal(f.security.verifyTotpSetup(f.owner, codeFor(setup.secret, now)), true);
+    const keys = CryptoUtil.generateEd25519KeyPair();
+    const old = f.identity.enrollDevice(f.identity.createEnrollmentChallenge([Permission.SYSTEM_INFO_READ]).challengeToken, 'Old phone', keys.publicKey, 'Android');
+    assert.equal(f.identity.revokeDevice(old.deviceId!), true);
+    now += 30_000;
+    const created = await f.security.createEnrollment(f.owner, codeFor(setup.secret, now));
+    const requestHash = CryptoUtil.canonicalHash({ transactionId: created.transactionId, name: 'Old phone', platform: 'Android', publicKey: keys.publicKey, permissions: [Permission.SYSTEM_INFO_READ], expiresAt: created.expiresAt });
+    const proofSignature = CryptoUtil.signData(`JARVIS_ENROLLMENT_V1:${created.transactionId}:${requestHash}:${created.code}`, keys.privateKey);
+    assert.throws(() => f.security.exchangeEnrollment({ transactionId: created.transactionId, code: created.code, name: 'Old phone', platform: 'Android', publicKey: keys.publicKey, proofSignature }), /revoked and is already enrolled/);
+    assert.equal(f.security.listPending(f.owner).length, 0, 'nothing must reach the owner approval list');
+    assert.equal(f.security.status(created.transactionId)?.state, 'WAITING_FOR_SCAN', 'a fresh key can still use the same QR');
+  } finally { Date.now = originalNow; rmSync(f.dir, { recursive: true, force: true }); }
+});
+
 test('an unanswered phone request expires after the owner approval window', async () => {
   const f = fixture();
   const originalNow = Date.now;

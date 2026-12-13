@@ -2351,7 +2351,7 @@ export class JarvisServer {
       if (message.startsWith('Authentication failed')) {
         return this.jsonResponse(res, 401, { error: 'Unauthorized session' });
       }
-      if (/authenticator verification required|invalid or unknown|invalid, expired|expired or changed|lacks active device-management|invalid enrollment details|permission allowlist/i.test(message)) {
+      if (/authenticator verification required|invalid or unknown|invalid, expired|expired or changed|lacks active device-management|invalid enrollment details|permission allowlist|already enrolled|enrollment could not be completed/i.test(message)) {
         return this.jsonResponse(res, 403, { error: message });
       }
       // Keep internal exception details in server-side diagnostics only.

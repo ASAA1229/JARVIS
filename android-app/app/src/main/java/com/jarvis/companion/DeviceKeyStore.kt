@@ -74,6 +74,19 @@ class DeviceKeyStore(context: Context) {
         } catch (_: Exception) { /* a missing wrapping key is already the reset state */ }
     }
 
+    /**
+     * Start a new enrollment with a brand-new key pair. A key that was enrolled before (and maybe
+     * revoked since) is refused by the laptop, so every new enrollment request uses a fresh identity.
+     * Local encrypted data keeps its own key and is not touched.
+     */
+    @Synchronized fun rotateIdentity() {
+        prefs.edit().remove("public").remove("private").apply()
+        try {
+            val store = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+            if (store.containsAlias(alias)) store.deleteEntry(alias)
+        } catch (_: Exception) { /* no wrapping key yet */ }
+    }
+
     fun deviceId(): String {
         val bytes = MessageDigest.getInstance("SHA-256").digest(publicKeyPem().toByteArray(Charsets.UTF_8))
         val hex = bytes.joinToString("") { String.format("%02x", it.toInt() and 0xff) }

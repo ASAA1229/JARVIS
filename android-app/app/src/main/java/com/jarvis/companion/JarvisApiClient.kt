@@ -47,6 +47,8 @@ class JarvisApiClient(private val baseUrl: String, private val keys: DeviceKeySt
         val expiresAt = details.optLong("expiresAt", 0L)
         check(expiresAt > System.currentTimeMillis()) { "Enrollment transaction has expired." }
 
+        // Each new enrollment request gets a fresh key; re-using an old (revoked) key is refused.
+        keys.rotateIdentity()
         val publicKey = keys.publicKeyPem()
         val binding = JSONObject()
             .put("transactionId", transactionId)

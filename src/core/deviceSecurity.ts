@@ -195,7 +195,15 @@ export class DeviceSecurityService {
     }
     if (!input.name.trim() || input.name.length > 80 || !/^[a-zA-Z0-9 ._-]{1,40}$/.test(input.platform) || !CryptoUtil.isValidEd25519PublicKey(input.publicKey)) throw new Error('Invalid enrollment details');
     if (!/^[A-Za-z0-9+/]{86}==$/.test(input.proofSignature)) throw new Error('Enrollment proof verification failed');
-    if (!/^[A-Za-z0-9+/]{86}==$/.test(input.proofSignature)) throw new Error('Enrollment proof verification failed');
+    // A key that is already on record (active or revoked) can never be enrolled again. Refuse it at scan
+    // time with a clear reason, instead of failing only after the owner approves.
+    const known = this.identity.getDevice(`dev-${CryptoUtil.sha256(input.publicKey).substring(0, 16)}`);
+    if (known) {
+      this.audit.record('ENROLLMENT_EXCHANGE_REJECTED', { reason: 'DUPLICATE_PUBLIC_KEY', deviceId: known.id, status: known.status });
+      throw new Error(known.status === 'ACTIVE'
+        ? 'This device key is already enrolled; this phone is already connected'
+        : 'This device key was revoked and is already enrolled on record; update the JARVIS app (or clear its data) so it creates a new key, then scan a new enrollment QR');
+    }
     const requestHash = CryptoUtil.canonicalHash({ transactionId: tx.id, name: input.name.trim(), platform: input.platform, publicKey: input.publicKey, permissions: tx.permissions, expiresAt: tx.expiresAt });
     const proof = `JARVIS_ENROLLMENT_V1:${tx.id}:${requestHash}:${input.code}`;
     if (!CryptoUtil.verifySignature(proof, input.proofSignature, input.publicKey)) throw new Error('Enrollment proof verification failed');
