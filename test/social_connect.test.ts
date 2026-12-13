@@ -112,7 +112,7 @@ test('connect: authorize URL carries state, S256 PKCE challenge and the loopback
   assert.equal(redirectUri, 'http://127.0.0.1:3999/api/integrations/social/x/callback');
   assert.equal(url.searchParams.get('redirect_uri'), redirectUri);
   assert.equal(url.searchParams.get('code_challenge_method'), 'S256');
-  assert.equal(url.searchParams.get('scope'), 'tweet.read users.read offline.access');
+  assert.equal(url.searchParams.get('scope'), 'tweet.read tweet.write users.read offline.access');
   const state = url.searchParams.get('state')!;
   assert.ok(state.length >= 43, 'state is 256-bit');
   assert.ok(expiresAt > Date.now() && expiresAt <= Date.now() + SIGN_IN_TTL_MS);
@@ -412,7 +412,7 @@ test('routes: owner session required; tokens, codes, state and secrets never app
   assert.equal(audit.find((entry) => entry.type === 'SOCIAL_ACCOUNT_CONNECTED')?.deviceId, 'owner-device', 'the callback is attributed to the device that started it');
 });
 
-test('hub and catalog: social adapters report verified status; catalog reflects linking without claiming operations', async () => {
+test('hub and catalog: social adapters report verified status; catalog lists only the implemented operations', async () => {
   const { connector } = make({ env: {} });
   const hub = new IntegrationHub();
   for (const adapter of connector.adapters()) hub.register(adapter);
@@ -421,12 +421,14 @@ test('hub and catalog: social adapters report verified status; catalog reflects 
     assert.equal(list.find((entry) => entry.id === id)?.connection?.state, 'not_configured', id);
     const entry = INTEGRATIONS.find((item) => item.id === id)!;
     assert.equal(entry.status, 'partial');
-    assert.equal(entry.operations.length, 0);
-    assert.ok(entry.limitations.some((text) => /no read or publish operations/.test(text)), id);
+    assert.ok(entry.operations.length > 0, id);
+    assert.ok(entry.operations.every((op) => op.operation.startsWith(`${id}:`)), id);
+    assert.ok(entry.limitations.some((text) => /mocked platform APIs only/.test(text)), id);
   }
   assert.equal(list.find((entry) => entry.id === 'telegram')?.connection?.state, 'disconnected');
   assert.equal(INTEGRATIONS.find((item) => item.id === 'telegram')!.linking[0], 'bot-token');
   assert.ok(INTEGRATIONS.find((item) => item.id === 'instagram')!.limitations.some((text) => /personal accounts and personal DMs have no API/.test(text)));
   assert.equal(INTEGRATIONS.find((item) => item.id === 'reddit')!.status, 'planned');
   assert.equal((await hub.execute('x:post', {})).success, false);
+  assert.equal((await hub.execute('x:publish_post', { text: 'hello' })).success, false, 'not linked: nothing is sent');
 });

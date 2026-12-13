@@ -5,8 +5,9 @@
  *
  * The owner registers a developer app per platform and supplies its client id/secret through environment variables
  * (JARVIS_<PLATFORM>_CLIENT_ID / JARVIS_<PLATFORM>_CLIENT_SECRET, see .env.example) or the owner-only client route,
- * which keeps them in the encrypted local secret store. Scopes are the narrowest that identify the account; the owner
- * may widen them with JARVIS_<PLATFORM>_SCOPES (space separated) when an operation needs more.
+ * which keeps them in the encrypted local secret store. Default scopes are the narrowest that cover the operations in
+ * operationCatalog.ts (identify the account, read its own posts, publish); the owner may change them with
+ * JARVIS_<PLATFORM>_SCOPES (space separated), e.g. to add YouTube's youtube.force-ssl for video deletion.
  */
 
 export type SocialPlatformId = 'instagram' | 'facebook' | 'x' | 'linkedin' | 'youtube';
@@ -49,7 +50,7 @@ export const OAUTH_PLATFORMS: Readonly<Record<SocialPlatformId, OAuthPlatform>> 
     id: 'instagram', name: 'Instagram', envPrefix: 'JARVIS_INSTAGRAM',
     authorizeUrl: 'https://www.instagram.com/oauth/authorize',
     tokenUrl: 'https://api.instagram.com/oauth/access_token',
-    scopes: ['instagram_business_basic'], scopeSeparator: ',',
+    scopes: ['instagram_business_basic', 'instagram_business_content_publish'], scopeSeparator: ',',
     pkce: false, clientAuth: 'body', secretRequired: true, tokenRequestMethod: 'POST',
     verifyUrl: 'https://graph.instagram.com/me?fields=user_id,username',
     longLived: 'instagram', refresh: 'instagram',
@@ -60,18 +61,19 @@ export const OAUTH_PLATFORMS: Readonly<Record<SocialPlatformId, OAuthPlatform>> 
     id: 'facebook', name: 'Facebook', envPrefix: 'JARVIS_FACEBOOK',
     authorizeUrl: `https://www.facebook.com/${META_GRAPH_VERSION}/dialog/oauth`,
     tokenUrl: `https://graph.facebook.com/${META_GRAPH_VERSION}/oauth/access_token`,
-    scopes: ['public_profile'], scopeSeparator: ',',
+    // Page scopes need Meta App Review for anyone who is not an admin/developer/tester of the owner's app.
+    scopes: ['public_profile', 'pages_show_list', 'pages_read_engagement', 'pages_manage_posts'], scopeSeparator: ',',
     pkce: false, clientAuth: 'body', secretRequired: true, tokenRequestMethod: 'GET',
     verifyUrl: `https://graph.facebook.com/${META_GRAPH_VERSION}/me?fields=id`,
     longLived: 'facebook', refresh: 'none',
     revoke: { url: `https://graph.facebook.com/${META_GRAPH_VERSION}/me/permissions`, style: 'bearer-delete' },
-    setupHint: 'Create a Meta app with Facebook Login and add the JARVIS redirect URI under Valid OAuth Redirect URIs.',
+    setupHint: 'Create a Meta app with Facebook Login (and the Pages use case for posting) and add the JARVIS redirect URI under Valid OAuth Redirect URIs.',
   },
   x: {
     id: 'x', name: 'X (Twitter)', envPrefix: 'JARVIS_X',
     authorizeUrl: 'https://x.com/i/oauth2/authorize',
     tokenUrl: 'https://api.x.com/2/oauth2/token',
-    scopes: ['tweet.read', 'users.read', 'offline.access'], scopeSeparator: ' ',
+    scopes: ['tweet.read', 'tweet.write', 'users.read', 'offline.access'], scopeSeparator: ' ',
     pkce: true, clientAuth: 'basic', secretRequired: false, tokenRequestMethod: 'POST',
     verifyUrl: 'https://api.x.com/2/users/me',
     refresh: 'standard',
@@ -82,19 +84,20 @@ export const OAUTH_PLATFORMS: Readonly<Record<SocialPlatformId, OAuthPlatform>> 
     id: 'linkedin', name: 'LinkedIn', envPrefix: 'JARVIS_LINKEDIN',
     authorizeUrl: 'https://www.linkedin.com/oauth/v2/authorization',
     tokenUrl: 'https://www.linkedin.com/oauth/v2/accessToken',
-    scopes: ['openid', 'profile'], scopeSeparator: ' ',
+    // w_member_social comes with the self-serve "Share on LinkedIn" product.
+    scopes: ['openid', 'profile', 'w_member_social'], scopeSeparator: ' ',
     pkce: false, clientAuth: 'body', secretRequired: true, tokenRequestMethod: 'POST',
     verifyUrl: 'https://api.linkedin.com/v2/userinfo',
     // Refresh tokens are issued only to approved partner apps; others reconnect after about 60 days.
     refresh: 'standard',
     revoke: { url: 'https://www.linkedin.com/oauth/v2/revoke', style: 'form-token-client' },
-    setupHint: 'Create a LinkedIn app, add the "Sign In with LinkedIn using OpenID Connect" product and register the JARVIS redirect URL.',
+    setupHint: 'Create a LinkedIn app, add the "Sign In with LinkedIn using OpenID Connect" and "Share on LinkedIn" products and register the JARVIS redirect URL.',
   },
   youtube: {
     id: 'youtube', name: 'YouTube', envPrefix: 'JARVIS_YOUTUBE',
     authorizeUrl: 'https://accounts.google.com/o/oauth2/v2/auth',
     tokenUrl: 'https://oauth2.googleapis.com/token',
-    scopes: ['https://www.googleapis.com/auth/youtube.readonly'], scopeSeparator: ' ',
+    scopes: ['https://www.googleapis.com/auth/youtube.readonly', 'https://www.googleapis.com/auth/youtube.upload'], scopeSeparator: ' ',
     pkce: true, clientAuth: 'body', secretRequired: true, tokenRequestMethod: 'POST',
     extraAuthorizeParams: { access_type: 'offline', prompt: 'consent', include_granted_scopes: 'true' },
     verifyUrl: 'https://www.googleapis.com/youtube/v3/channels?part=id&mine=true',

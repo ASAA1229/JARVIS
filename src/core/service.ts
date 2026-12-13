@@ -45,6 +45,7 @@ import { CommunicationsAdapter } from '../adapters/communications.js';
 import { IntegrationHub } from '../integrations/hub.js';
 import { WhatsAppAdapter } from '../integrations/whatsapp/whatsappAdapter.js';
 import { SocialConnector } from '../integrations/social/socialConnector.js';
+import { SOCIAL_OPERATION_IDS } from '../integrations/social/operationCatalog.js';
 import { TaskJournal } from './taskJournal.js';
 import { buildLocalModel } from '../studio/modelBuilder.js';
 import { TaskCoordinator } from './taskCoordinator.js';
@@ -1555,7 +1556,8 @@ export class JarvisCoreService {
     const needsManage = isMemory || approval.operation.startsWith('schedule:') ||
       approval.operation.startsWith('plugin:') || approval.operation.startsWith('workflow:') || approval.operation.startsWith('dev:') ||
       approval.operation.startsWith('gateway:') || approval.operation.startsWith('workspace:') ||
-      approval.operation.startsWith('integrations:') || approval.operation.startsWith('whatsapp:');
+      approval.operation.startsWith('integrations:') || approval.operation.startsWith('whatsapp:') ||
+      SOCIAL_OPERATION_IDS.includes(approval.operation);
     const needsApp = approval.operation === 'app:launch' || approval.operation.startsWith('desktop:') ||
       approval.operation.startsWith('file:') || approval.operation.startsWith('terminal:') ||
       approval.operation.startsWith('comms:');

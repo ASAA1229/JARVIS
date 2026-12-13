@@ -15,10 +15,11 @@
 import { createHash, randomBytes } from 'node:crypto';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
-import { VerificationOutcome, type ExecutionResult } from '../../core/types.js';
+import type { ExecutionResult } from '../../core/types.js';
 import { EncryptedJsonFile } from '../../memory/encryptedJsonFile.js';
 import type { IntegrationAdapter, IntegrationStatus } from '../types.js';
 import { OAUTH_PLATFORMS, SOCIAL_PLATFORM_IDS, type OAuthPlatform, type SocialPlatformId } from './platforms.js';
+import { executeSocialOperation } from './socialOperations.js';
 
 export type SocialAccountId = SocialPlatformId | 'telegram';
 export const SOCIAL_ACCOUNT_IDS: readonly SocialAccountId[] = [...SOCIAL_PLATFORM_IDS, 'telegram'];
@@ -95,14 +96,32 @@ export interface SocialConnectorOptions {
   fetch?: Fetch;
   now?: () => number;
   redirectBase?: string;
+  /** Folder YouTube uploads are read from (default %LOCALAPPDATA%\JARVIS\social-outbox). */
+  outboxDir?: string;
+  /** Delay used while waiting for a platform to finish processing media (tests replace it). */
+  sleep?: (ms: number) => Promise<void>;
 }
+
+/** Default social outbox: the only folder an upload operation may read, outside the repository and synced folders. */
+export function defaultSocialOutbox(env: Env = process.env): string {
+  if (env.JARVIS_SOCIAL_OUTBOX_DIR) return env.JARVIS_SOCIAL_OUTBOX_DIR;
+  return join(env.LOCALAPPDATA || join(homedir(), '.local', 'share'), 'JARVIS', 'social-outbox');
+}
+
+/** Why an authenticated platform call could not be made (no network request carried a usable token). */
+export class SocialAuthError extends Error {
+  constructor(message: string, readonly kind: 'not_connected' | 'auth') { super(message); this.name = 'SocialAuthError'; }
+}
+
+export interface ApiResult { status: number; body: unknown; headers: Headers }
 
 export interface StartConnectResult { authorizeUrl: string; redirectUri: string; expiresAt: number }
 export interface DeviceCodeStart { handle: string; userCode: string; verificationUrl: string; expiresAt: number; intervalSeconds: number }
 export type DisconnectResult = { removed: boolean; revoked: 'revoked' | 'failed' | 'not_supported' | 'not_connected'; note?: string };
 
 export class SocialConnector {
-  private readonly env: Env;
+  /** Configuration environment (read-only; operations read API version overrides from it). */
+  readonly env: Env;
   private readonly fetchImpl: Fetch;
   private readonly now: () => number;
   private readonly file?: EncryptedJsonFile<Vault>;
@@ -112,9 +131,13 @@ export class SocialConnector {
   private readonly statusCache = new Map<SocialAccountId, SocialStatus>();
   private readonly refreshing = new Map<SocialAccountId, Promise<StoredAccount>>();
   readonly redirectBase: string;
+  readonly outboxDir: string;
+  readonly sleep: (ms: number) => Promise<void>;
 
   constructor(options: SocialConnectorOptions = {}) {
     this.env = options.env ?? process.env;
+    this.outboxDir = options.outboxDir ?? defaultSocialOutbox(this.env);
+    this.sleep = options.sleep ?? ((ms) => new Promise((resolve) => { setTimeout(resolve, ms).unref?.(); }));
     this.fetchImpl = options.fetch ?? ((input, init) => fetch(input, init));
     this.now = options.now ?? Date.now;
     this.redirectBase = options.redirectBase ?? resolveRedirectBase(this.env);
@@ -557,29 +580,74 @@ export class SocialConnector {
     }
   }
 
+  // ------------------------------------------------------------------ authenticated platform calls (operations)
+
+  /** Scopes the platform reported as granted, or undefined when it does not report them (Facebook). */
+  grantedScopes(platform: SocialPlatformId): string[] | undefined {
+    let scope: string | undefined;
+    try { scope = this.load().accounts[platform]?.scope; } catch { return undefined; }
+    const list = scope?.split(/[\s,]+/).filter(Boolean);
+    return list && list.length ? list : undefined;
+  }
+
+  /**
+   * One authenticated call to a platform API with the stored token. A 401 on a platform with refresh tokens
+   * triggers one forced refresh and one retry (makeInit is called again so a streamed body can be re-created).
+   * Throws SocialAuthError when no usable sign-in exists; never puts the token in an error.
+   * With `token`, that token (a Facebook Page token fetched for this call) is used as-is, without refresh.
+   */
+  async apiRequest(platform: SocialPlatformId, url: string, makeInit: () => RequestInit, options: { timeoutMs?: number; token?: string } = {}): Promise<ApiResult> {
+    const config = OAUTH_PLATFORMS[platform];
+    const send = (token: string) => {
+      const init = makeInit();
+      return this.request(url, { ...init, headers: { Accept: 'application/json', ...(init.headers as Record<string, string> | undefined), Authorization: `Bearer ${token}` } }, options.timeoutMs);
+    };
+    if (options.token) return send(options.token);
+    let account: StoredAccount;
+    try {
+      if (!this.load().accounts[platform]) throw new SocialAuthError(`${config.name} is not linked; connect it first.`, 'not_connected');
+      account = await this.freshAccount(platform);
+    } catch (error) {
+      if (error instanceof SocialAuthError) throw error;
+      this.statusCache.delete(platform);
+      if (error instanceof ReauthRequired) throw new SocialAuthError(`The ${config.name} sign-in expired or was revoked; connect again.`, 'auth');
+      throw new SocialAuthError(error instanceof SocialConnectError && error.status === 503 ? error.message : `The ${config.name} sign-in could not be loaded or refreshed.`, 'not_connected');
+    }
+    let result = await send(account.accessToken);
+    if (result.status === 401 && config.refresh === 'standard' && account.refreshToken) {
+      try { account = await this.freshAccount(platform, true); } catch {
+        this.statusCache.delete(platform);
+        throw new SocialAuthError(`${config.name} rejected the stored sign-in and it could not be refreshed; connect again.`, 'auth');
+      }
+      result = await send(account.accessToken);
+    }
+    if (result.status === 401) this.statusCache.delete(platform);
+    return result;
+  }
+
   // ------------------------------------------------------------------ HTTP
 
-  private async request(url: string, init: RequestInit): Promise<HttpResult> {
+  private async request(url: string, init: RequestInit, timeoutMs = HTTP_TIMEOUT_MS): Promise<HttpResult> {
     // Errors never carry the URL (it can contain a bot token or client secret) or the response text.
     let response: Response;
     try {
-      response = await this.fetchImpl(url, { ...init, redirect: 'error', signal: AbortSignal.timeout(HTTP_TIMEOUT_MS) });
+      response = await this.fetchImpl(url, { ...init, redirect: 'error', signal: AbortSignal.timeout(timeoutMs) });
     } catch {
       throw new SocialConnectError('The platform could not be reached.', 502);
     }
     const text = await response.text().catch(() => '');
     let body: unknown;
     try { body = text ? JSON.parse(text) : undefined; } catch { body = undefined; }
-    return { status: response.status, body };
+    return { status: response.status, body, headers: response.headers };
   }
 
-  /** IntegrationHub adapters: live, verified status per platform. Operations come later behind the PolicyGateway. */
+  /** IntegrationHub adapters: live, verified status per platform and the policy-approved operations. */
   adapters(): IntegrationAdapter[] {
     return SOCIAL_ACCOUNT_IDS.map((id) => new SocialAccountAdapter(this, id));
   }
 }
 
-interface HttpResult { status: number; body: unknown }
+interface HttpResult { status: number; body: unknown; headers: Headers }
 
 export class SocialAccountAdapter implements IntegrationAdapter {
   constructor(private readonly connector: SocialConnector, readonly id: SocialAccountId) {}
@@ -593,8 +661,9 @@ export class SocialAccountAdapter implements IntegrationAdapter {
     }
   }
 
-  async execute(operation: string): Promise<ExecutionResult> {
-    return { success: false, outcome: VerificationOutcome.VERIFIED_FAILURE, error: `No ${this.id} operations are available yet; only account linking is implemented.`, evidence: { operation, integration: this.id } };
+  /** Runs one operation the PolicyGateway already authorized (and the owner approved, for publish/delete). */
+  async execute(operation: string, parameters: Record<string, unknown> = {}): Promise<ExecutionResult> {
+    return executeSocialOperation(this.connector, this.id, operation, parameters);
   }
 
   async close(): Promise<void> { /* no local resources */ }
