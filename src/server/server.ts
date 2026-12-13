@@ -72,6 +72,7 @@ import { evaluateRuntimeBudgets, summarizeMeasurements } from '../evaluation/run
 import { AsaaEventProducer, categorizeAuditFailure } from '../integration/asaaEvents.js';
 import { OidcSso, SsoError, SSO_CALLBACK_PATH, SSO_LOGIN_PATH, readOidcConfig } from '../identity/ssoOidc.js';
 import { AndroidCommandQueue } from '../android/commandQueue.js';
+import { phoneOtpLoginFromEnv, type PhoneOtpLogin } from '../identity/phoneOtpLogin.js';
 
 export class JarvisServer {
   private jarvis: JarvisCoreService;
@@ -99,6 +100,8 @@ export class JarvisServer {
   /** Failed owner-recovery attempts (timestamps) for rate limiting. */
   private recoveryFailures: number[] = [];
   private ownerLoginFailures: number[] = [];
+  /** Owner sign-in by phone number + WhatsApp one-time code; undefined unless JARVIS_OWNER_PHONE is set. */
+  private readonly phoneOtpLogin: PhoneOtpLogin | undefined = phoneOtpLoginFromEnv();
   /** Failed owner-token attempts against bootstrap enrollment (separate from the recovery lockout). */
   private enrollmentTokenFailures: number[] = [];
   private readonly conversationSessions: ConversationSessionStore;
@@ -766,6 +769,58 @@ export class JarvisServer {
       if (req.method === 'GET' && url.pathname === SSO_LOGIN_PATH) return this.handleSsoLogin(res);
       if (req.method === 'GET' && url.pathname === SSO_CALLBACK_PATH) return await this.handleSsoCallback(req, res, url);
 
+      // Owner sign-in by phone number: a one-time code is sent to the owner's registered number over the linked
+      // WhatsApp account; verifying it issues the same single-use enrollment challenge as the owner-token login,
+      // so the browser enrolls its own device key and stays signed in until it signs out or is revoked.
+      // Host-only unless JARVIS_PHONE_OTP_ALLOW_LAN=true (for the phone app on the trusted LAN over HTTPS).
+      if (req.method === 'POST' && (url.pathname === '/api/owner/login/phone/request' || url.pathname === '/api/owner/login/phone/verify')) {
+        if (!this.ownerControlToken || !this.jarvis.deviceSecurity || !this.phoneOtpLogin) {
+          return this.jsonResponse(res, 503, { error: 'Phone sign-in is not configured (set JARVIS_OWNER_PHONE and link WhatsApp)', code: 'PHONE_LOGIN_NOT_CONFIGURED' });
+        }
+        const remote = req.socket.remoteAddress || '';
+        const loopback = ['127.0.0.1', '::1', '::ffff:127.0.0.1'].includes(remote);
+        const lanAllowed = process.env.JARVIS_PHONE_OTP_ALLOW_LAN === 'true' && Boolean((req.socket as { encrypted?: boolean }).encrypted);
+        if (!loopback && !lanAllowed) {
+          this.jarvis.audit.record('OWNER_PHONE_LOGIN_REJECTED', { reason: 'non_loopback' });
+          return this.jsonResponse(res, 403, { error: 'Phone sign-in is only enabled on the JARVIS host (or the LAN over HTTPS when allowed)' });
+        }
+        const at = Date.now();
+        this.ownerLoginFailures = this.ownerLoginFailures.filter((failedAt) => at - failedAt < 15 * 60_000);
+        if (this.ownerLoginFailures.length >= 5) return this.jsonResponse(res, 429, { error: 'Too many failed sign-in attempts; wait 15 minutes' });
+        const body = await this.readJsonBody(req);
+        if (!this.isJsonObject(body)) return this.jsonResponse(res, 400, { error: 'JSON body must be an object' });
+        if (url.pathname.endsWith('/request')) {
+          const result = await this.phoneOtpLogin.request(body.phone);
+          this.jarvis.audit.record('OWNER_PHONE_OTP_REQUESTED', { outcome: result.status });
+          if (result.status === 'ignored') this.ownerLoginFailures.push(at);
+          if (result.status === 'rate_limited') return this.jsonResponse(res, 429, { error: 'Please wait before requesting another code', retryAfterSeconds: Math.ceil(result.retryAfterMs / 1000) });
+          if (result.status === 'delivery_failed') return this.jsonResponse(res, 503, { error: 'The code could not be delivered over WhatsApp; check that the WhatsApp bridge is running' });
+          // Same answer for any number, so the endpoint does not reveal the owner's number.
+          return this.jsonResponse(res, 202, { sent: true, channel: 'whatsapp', expiresInSeconds: 300 });
+        }
+        const verified = this.phoneOtpLogin.verify(body.phone, body.code);
+        if (!verified.ok) {
+          this.ownerLoginFailures.push(at);
+          this.jarvis.audit.record('OWNER_LOGIN_REJECTED', { reason: `phone_otp_${verified.reason}` });
+          return this.jsonResponse(res, 401, { error: verified.reason === 'expired' ? 'The code has expired; request a new one' : verified.reason === 'locked' ? 'Too many wrong codes; request a new one' : 'Phone sign-in failed' });
+        }
+        const loginChallenge = this.jarvis.identity.createEnrollmentChallenge([Permission.SYSTEM_INFO_READ, Permission.APP_LAUNCH, Permission.DEVICE_MANAGE]);
+        this.jarvis.audit.record('OWNER_LOGIN_CHALLENGE_ISSUED', { method: 'phone_otp' });
+        return this.jsonResponse(res, 201, { challengeToken: loginChallenge.challengeToken, expiresAt: loginChallenge.expiresAt });
+      }
+
+      // Manual sign-out: the calling device revokes itself, so its saved key can never open a session again.
+      if (req.method === 'POST' && url.pathname === '/api/session/sign-out') {
+        const sessionId = req.headers['x-session-id'];
+        if (typeof sessionId !== 'string') return this.jsonResponse(res, 401, { error: 'Missing authenticated device session' });
+        const body = await this.readJsonBody(req);
+        const auth = this.authorizeSignedRequest(req, sessionId, url.pathname, body);
+        if (!auth.valid || !auth.device) return this.jsonResponse(res, 401, { error: auth.error || 'Signed request authentication failed' });
+        if (!this.jarvis.identity.revokeDevice(auth.device.id, 'Owner signed out')) return this.jsonResponse(res, 409, { error: 'Sign-out could not be persisted' });
+        this.jarvis.audit.record('OWNER_SIGNED_OUT', {}, auth.device.id);
+        return this.jsonResponse(res, 200, { signedOut: true });
+      }
+
       // Studio owner login: proves the owner (control token from this machine, plus the authenticator code
       // when one is enabled) and issues a single-use challenge so THIS browser enrolls its own device key.
       // Existing devices stay valid; the Policy Gateway and signed-request model are untouched.
@@ -800,7 +855,7 @@ export class JarvisServer {
         return this.jsonResponse(res, 201, { challengeToken: loginChallenge.challengeToken, expiresAt: loginChallenge.expiresAt, totpRequired: factor.required });
       }
       if (req.method === 'GET' && url.pathname === '/api/owner/login') {
-        return this.jsonResponse(res, 200, { available: Boolean(this.ownerControlToken), totpRequired: this.jarvis.deviceSecurity?.getTotpStatus() === 'ENABLED' });
+        return this.jsonResponse(res, 200, { available: Boolean(this.ownerControlToken), totpRequired: this.jarvis.deviceSecurity?.getTotpStatus() === 'ENABLED', phoneLogin: Boolean(this.ownerControlToken && this.phoneOtpLogin) });
       }
 
       // Create enrollment challenge
