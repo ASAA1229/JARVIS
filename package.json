@@ -47,7 +47,10 @@
     "typescript": "^5.7.2"
   },
   "allowScripts": {
-    "esbuild@0.28.2": true
+    "esbuild@0.28.2": true,
+    "bufferutil@4.2.0": false,
+    "utf-8-validate@5.0.10": false,
+    "es5-ext@0.10.64": false
   },
   "dependencies": {
     "@mediapipe/tasks-vision": "1.1.1",
@@ -56,6 +59,7 @@
     "mysql2": "3.26.0",
     "otpauth": "9.5.2",
     "pg": "8.23.1",
-    "qrcode": "1.5.4"
+    "qrcode": "1.5.4",
+    "telegram": "2.26.22"
   }
 }

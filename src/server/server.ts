@@ -47,6 +47,8 @@ import { BrowserKeyStore } from '../browser/browserKeys.js';
 import { BrowserStore, BROWSING_COLLECTION, pageToText } from '../browser/browserStore.js';
 import { BrowserRoutes, BROWSER_PREFIX } from './browserRoutes.js';
 import { isSocialRoute, SocialConnectRoutes } from './socialConnectRoutes.js';
+import { handleTelegramUserRoute, isTelegramUserRoute } from './telegramUserRoutes.js';
+import { TelegramUserLogin } from '../integrations/telegram/telegramUserLogin.js';
 import { handleWorkspaceRoute, isWorkspaceRoute } from './workspaceRoutes.js';
 import { handleModelRoute, isModelRoute } from './modelRoutes.js';
 import { handleLanguageRoute, isLanguageRoute, languageServiceFor } from './languageRoutes.js';
@@ -101,6 +103,8 @@ export class JarvisServer {
   /** Failed owner-recovery attempts (timestamps) for rate limiting. */
   private recoveryFailures: number[] = [];
   private ownerLoginFailures: number[] = [];
+  /** Telegram personal-account sign-in (phone number + login code); the session lives in the encrypted secret store. */
+  private telegramUser?: TelegramUserLogin;
   /** Owner sign-in by phone number + WhatsApp one-time code; undefined unless JARVIS_OWNER_PHONE is set. */
   private readonly phoneOtpLogin: PhoneOtpLogin | undefined = phoneOtpLoginFromEnv();
   /** Failed owner-token attempts against bootstrap enrollment (separate from the recovery lockout). */
@@ -537,6 +541,15 @@ export class JarvisServer {
       // Browser extension API: browser key (/ext) or owner session (/admin); loopback only.
       if (url.pathname.startsWith(BROWSER_PREFIX)) return await this.browser.handle(req, res, url);
       // Social account linking: owner routes plus the loopback OAuth callback (state-bound, single use).
+      if (isTelegramUserRoute(url.pathname)) {
+        this.telegramUser ??= new TelegramUserLogin(this.ownerControlToken ? { ownerControlToken: this.ownerControlToken } : {});
+        return await handleTelegramUserRoute({
+          jarvis: this.jarvis, login: this.telegramUser,
+          readJsonBody: (request, maxBytes) => this.readJsonBody(request, maxBytes),
+          authorize: (request, sessionId, path, body) => this.authorizeSignedRequest(request, sessionId, path, body),
+          json: (response, status, data) => this.jsonResponse(response, status, data),
+        }, req, res, url);
+      }
       if (isSocialRoute(url.pathname)) {
         return await new SocialConnectRoutes({
           jarvis: this.jarvis, connector: this.jarvis.social,
