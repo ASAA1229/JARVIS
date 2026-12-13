@@ -197,7 +197,13 @@ class MainActivity : Activity() {
         }
         transactionId.setText(transaction)
         enrollmentCode.setText(code)
-        status.text = "Enrollment details filled from the QR link. Enter the laptop URL, then tap Request enrollment."
+        val serverParam = uri.getQueryParameter("server").orEmpty()
+        if (serverParam.matches(Regex("https://[0-9.]+:[0-9]{1,5}"))) {
+            server.setText(serverParam)
+            status.text = "Enrollment details and laptop address filled from the QR link. Tap Request enrollment."
+        } else {
+            status.text = "Enrollment details filled from the QR link. Enter the laptop URL, then tap Request enrollment."
+        }
     }
 
     private fun requestApprovalAlerts() {

@@ -1032,7 +1032,8 @@ export class JarvisServer {
         const auth = this.authorizeControl(req, url.pathname, body, 'device:enrollment:create');
         if (!auth.device) return this.jsonResponse(res, auth.status, { error: auth.error });
         if (!this.jarvis.deviceSecurity) return this.jsonResponse(res, 503, { error: 'Owner security is not configured' });
-        const result = await this.jarvis.deviceSecurity.createEnrollment(auth.device, body.totpCode, Array.isArray(body.permissions) ? body.permissions as Permission[] : undefined);
+        const result = await this.jarvis.deviceSecurity.createEnrollment(auth.device, body.totpCode, Array.isArray(body.permissions) ? body.permissions as Permission[] : undefined,
+          this.lanConfig ? `https://${this.lanConfig.host}:${this.lanConfig.port}` : undefined);
         return this.jsonResponse(res, 201, result);
       }
 

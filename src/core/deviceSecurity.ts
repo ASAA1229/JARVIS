@@ -166,7 +166,7 @@ export class DeviceSecurityService {
     catch (error) { this.audit.record('TOTP_FAILURE_STATE_PERSIST_FAILED', {}, undefined); throw error; }
   }
 
-  async createEnrollment(device: DeviceRecord, totpCode: string, permissions: Permission[] = [Permission.SYSTEM_INFO_READ]): Promise<{ transactionId: string; code: string; expiresAt: number; qrSvg: string }> {
+  async createEnrollment(device: DeviceRecord, totpCode: string, permissions: Permission[] = [Permission.SYSTEM_INFO_READ], serverUrl?: string): Promise<{ transactionId: string; code: string; expiresAt: number; qrSvg: string; link: string; serverUrl?: string }> {
     this.expire();
     this.requireManage(device);
     if (!this.verifyStepUp(device, totpCode)) throw new Error('Fresh authenticator verification required');
@@ -178,8 +178,10 @@ export class DeviceSecurityService {
     const transaction: EnrollmentTransaction = { id: transactionId, tokenHash: CryptoUtil.sha256(code), expiresAt, createdAt: Date.now(), createdBy: device.id, permissions: safePermissions, state: 'WAITING_FOR_SCAN' };
     this.audit.record('ENROLLMENT_TRANSACTION_CREATED', { transactionId, expiresAt, permissions: safePermissions }, device.id);
     this.transactions.set(transactionId, transaction);
-    const uri = `jarvis://enroll?transaction=${encodeURIComponent(transactionId)}&code=${encodeURIComponent(code)}`;
-    return { transactionId, code, expiresAt, qrSvg: await QRCode.toString(uri, { type: 'svg', errorCorrectionLevel: 'M', margin: 2, width: 240 }) };
+    // The phone address is only ever the server's own configured HTTPS LAN listener, never a client-supplied value.
+    const phoneUrl = serverUrl && /^https:\/\/[0-9.]+:\d+$/.test(serverUrl) ? serverUrl : undefined;
+    const uri = `jarvis://enroll?transaction=${encodeURIComponent(transactionId)}&code=${encodeURIComponent(code)}${phoneUrl ? `&server=${encodeURIComponent(phoneUrl)}` : ''}`;
+    return { transactionId, code, expiresAt, link: uri, ...(phoneUrl ? { serverUrl: phoneUrl } : {}), qrSvg: await QRCode.toString(uri, { type: 'svg', errorCorrectionLevel: 'M', margin: 2, width: 240 }) };
   }
 
   exchangeEnrollment(input: { transactionId: string; code: string; name: string; platform: string; publicKey: string; proofSignature: string }): { state: EnrollmentState } {

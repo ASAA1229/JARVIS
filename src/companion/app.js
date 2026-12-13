@@ -317,6 +317,9 @@ async function handleCreateTransaction() {
     activeChallenge = result;
     document.getElementById('enrollment-qr').src = qrData(result.qrSvg);
     document.getElementById('enrollment-code').textContent = result.code;
+    document.getElementById('enrollment-transaction').textContent = result.transactionId;
+    document.getElementById('enrollment-link').textContent = result.link || '';
+    document.getElementById('enrollment-server').textContent = result.serverUrl || 'not configured (set JARVIS_LAN_HOST and JARVIS_LAN_TLS_* on the laptop)';
     document.getElementById('transaction-panel').classList.remove('hidden');
     document.getElementById('enrollment-totp-code').value = '';
     const update = () => {
