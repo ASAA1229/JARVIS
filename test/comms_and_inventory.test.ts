@@ -67,9 +67,16 @@ test('complete WhatsApp requests bind an exact contact alias and message to an a
   assert.deepEqual(plan.operations[0]?.parameters, { recipientAlias: 'Abhi', message: 'I am on my way' });
   assert.equal(planner.validatePlanSchema(plan).valid, true);
 
-  const rule = new JarvisCoreService(new LocalHeuristicPlanner()).policy.describeOperation('comms:handoff_whatsapp');
-  assert.equal(rule?.requiresApproval, true);
-  assert.equal(rule?.riskTier, 'HIGH');
+  // Isolated state: the default constructor paths would write ./data/workflows.json (caught by the data guard).
+  const directory = mkdtempSync(join(tmpdir(), 'jarvis-whatsapp-policy-'));
+  try {
+    const rule = new JarvisCoreService(new LocalHeuristicPlanner(), join(directory, 'audit.log'), join(directory, 'state.json'))
+      .policy.describeOperation('comms:handoff_whatsapp');
+    assert.equal(rule?.requiresApproval, true);
+    assert.equal(rule?.riskTier, 'HIGH');
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
 });
 
 test('WhatsApp handoff resolves a local alias and opens a prefilled draft without sending', async () => {
