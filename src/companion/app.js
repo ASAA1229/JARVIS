@@ -19,7 +19,10 @@ document.addEventListener('DOMContentLoaded', () => {
 });
 
 function setupEventListeners() {
-  document.getElementById('btn-create-challenge').addEventListener('click', handleCreateChallenge);
+  document.getElementById('btn-create-challenge').addEventListener('click', async () => {
+    await handleCreateChallenge();
+    if (activeChallenge?.ownerLogin) await handleBrowserDeviceEnrollment();
+  });
   document.getElementById('btn-enroll-browser').addEventListener('click', handleBrowserDeviceEnrollment);
   document.getElementById('btn-revoke-device').addEventListener('click', handleRevokeDevice);
   document.getElementById('btn-send-request').addEventListener('click', handleSendRequest);
@@ -103,11 +106,21 @@ async function handleCreateChallenge() {
       method: 'POST',
       headers: { 'x-owner-control-token': ownerToken },
     });
-    const data = await res.json().catch(() => ({}));
-    if (!res.ok || !data.challengeToken) {
-      if (res.status === 403) {
-        throw new Error('Bootstrap enrollment is closed because an active device exists. Create an enrollment transaction from an authorized owner device, then enter its transaction reference and one-time code below.');
+    let data = await res.json().catch(() => ({}));
+    if (res.status === 403) {
+      // Another device is already active. On the JARVIS host itself the owner can still sign this
+      // browser in with the owner token plus the authenticator code (server enforces loopback-only).
+      data = await ownerHostLogin(ownerToken);
+      if (data.challengeToken) {
+        activeChallenge = { challengeToken: data.challengeToken, expiresAt: Number(data.expiresAt || Date.now() + 120000), ownerLogin: true };
+        token.textContent = data.challengeToken;
+        if (qr) qr.classList.add('hidden');
+        box.classList.remove('hidden');
+        status.textContent = 'Owner sign-in accepted. Enrolling this browser...';
+        return;
       }
+    }
+    if (!res.ok || !data.challengeToken) {
       throw new Error(data.error || 'Enrollment challenge failed with HTTP ' + res.status);
     }
     const expiresAt = Number(data.expiresAt || Date.now() + 120000);
@@ -149,6 +162,27 @@ async function handleCreateChallenge() {
     if (qr) qr.classList.add('hidden');
     alert('Failed to generate challenge: ' + (err instanceof Error ? err.message : 'Unknown error'));
   }
+}
+
+/** Owner sign-in on the JARVIS host: works while other devices are active, asks for the authenticator code when enabled. */
+async function ownerHostLogin(ownerToken) {
+  const post = (totp) => fetch('/api/owner/login', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, cache: 'no-store',
+    body: JSON.stringify({ ownerToken, ...(totp ? { totp } : {}) }),
+  });
+  let res = await post();
+  let data = await res.json().catch(() => ({}));
+  if (res.status === 401 && data.totpRequired) {
+    const totp = window.prompt('Enter the 6-digit code from your authenticator app:');
+    if (!totp) throw new Error('Authenticator code is required to sign this browser in.');
+    res = await post(totp.trim());
+    data = await res.json().catch(() => ({}));
+  }
+  if (res.status === 403) {
+    throw new Error('A device is already enrolled. Open this page on the JARVIS laptop (http://127.0.0.1:3000/companion) to sign in with the owner token, or create an enrollment transaction from an enrolled owner device and enter its reference and code below.');
+  }
+  if (!res.ok || !data.challengeToken) throw new Error(data.error || 'Owner sign-in failed with HTTP ' + res.status);
+  return data;
 }
 
 async function handleBrowserDeviceEnrollment() {
