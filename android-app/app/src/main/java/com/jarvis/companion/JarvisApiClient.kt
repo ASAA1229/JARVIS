@@ -75,7 +75,12 @@ class JarvisApiClient(private val baseUrl: String, private val keys: DeviceKeySt
         val status = post("/api/enrollment/status",
             JSONObject().put("transactionId", transactionId).put("code", code))
         val state = status.optString("state", "UNKNOWN")
-        if (state != "ENROLLED") return "Enrollment state: " + state + ". No session has been opened."
+        if (state != "ENROLLED") return when (state) {
+            "WAITING_FOR_SCAN" -> "The laptop has not received this phone's request yet. Tap Request enrollment first."
+            "AWAITING_OWNER_AUTHORIZATION" -> "Waiting for approval. Approve this phone on the laptop's /companion page (Pending enrollment requests), then tap Check approval & connect again."
+            "EXPIRED" -> "This enrollment expired (2 minutes). Create a new one on the laptop and scan the new QR code."
+            else -> "Enrollment state: " + state + ". No session has been opened."
+        }
         check(status.optString("deviceId") == keys.deviceId()) {
             "The approved device identity does not match this phone."
         }
