@@ -46,6 +46,7 @@ import { IdeRoutes, defaultIdeProvider, isIdePath, type IdeRouteContext } from '
 import { BrowserKeyStore } from '../browser/browserKeys.js';
 import { BrowserStore, BROWSING_COLLECTION, pageToText } from '../browser/browserStore.js';
 import { BrowserRoutes, BROWSER_PREFIX } from './browserRoutes.js';
+import { isSocialRoute, SocialConnectRoutes } from './socialConnectRoutes.js';
 import { handleWorkspaceRoute, isWorkspaceRoute } from './workspaceRoutes.js';
 import { handleModelRoute, isModelRoute } from './modelRoutes.js';
 import { handleLanguageRoute, isLanguageRoute, languageServiceFor } from './languageRoutes.js';
@@ -532,6 +533,15 @@ export class JarvisServer {
       }
       // Browser extension API: browser key (/ext) or owner session (/admin); loopback only.
       if (url.pathname.startsWith(BROWSER_PREFIX)) return await this.browser.handle(req, res, url);
+      // Social account linking: owner routes plus the loopback OAuth callback (state-bound, single use).
+      if (isSocialRoute(url.pathname)) {
+        return await new SocialConnectRoutes({
+          jarvis: this.jarvis, connector: this.jarvis.social,
+          readJsonBody: (request, maxBytes) => this.readJsonBody(request, maxBytes),
+          authorize: (request, sessionId, path, body) => this.authorizeSignedRequest(request, sessionId, path, body),
+          json: (response, status, data) => this.jsonResponse(response, status, data),
+        }).handle(req, res, url);
+      }
       // Capability metadata is descriptive only; it does not grant action permissions.
       if (req.method === 'GET' && url.pathname === '/api/capabilities') {
         const requestedPlatform = url.searchParams.get('platform');

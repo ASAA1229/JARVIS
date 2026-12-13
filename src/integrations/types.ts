@@ -42,7 +42,7 @@ export type ImplementationStatus = 'implemented' | 'partial' | 'planned' | 'bloc
 export type TestingStatus = 'untested' | 'unit' | 'integration' | 'live';
 
 /** Verified connection state. 'connected' is only reported after the adapter confirmed it with the service. */
-export type ConnectionState = 'not_configured' | 'not_running' | 'awaiting_authentication' | 'connected' | 'error';
+export type ConnectionState = 'not_configured' | 'not_running' | 'awaiting_authentication' | 'disconnected' | 'connected' | 'error';
 
 /** read: no side effects outside JARVIS; write: changes local state; consequential: visible to others or irreversible. */
 export type OperationImpact = 'read' | 'write' | 'consequential';
