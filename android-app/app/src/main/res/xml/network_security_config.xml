@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- HTTPS only, system CAs only. Debuggable builds also trust CAs the owner installs on the phone
+     (Settings > Security > Install a certificate > CA certificate), so a debug APK can reach the
+     JARVIS LAN listener (JARVIS_LAN_HOST) with a private development CA. Release builds ignore
+     debug-overrides. -->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="false">
+        <trust-anchors>
+            <certificates src="system" />
+        </trust-anchors>
+    </base-config>
+    <debug-overrides>
+        <trust-anchors>
+            <certificates src="user" />
+        </trust-anchors>
+    </debug-overrides>
+</network-security-config>
