@@ -129,7 +129,9 @@ export const INTEGRATIONS: readonly IntegrationDescriptor[] = [
         'Every post, comment or message requires explicit owner approval.',
         ...(id !== 'reddit' ? NOT_OFFERED[id] : []),
         ...(linked ? ['Operations are tested against mocked platform APIs only; none has been tried against a live account yet.'] : []),
-        ...(id === 'instagram' ? ['Instagram Login only accepts HTTPS redirect URIs: register one and paste the redirected URL into JARVIS when the browser cannot load it.'] : []),
+        // Meta's "Enforce HTTPS" Login setting is on by default for apps created since March 2018
+        // (developers.facebook.com/docs/facebook-login/security, checked 2026-12-13).
+        ...(id === 'instagram' || id === 'facebook' ? ['Meta apps enforce HTTPS redirect URIs by default: register an HTTPS redirect URI and paste the redirected URL into JARVIS when the browser cannot load it.'] : []),
       ],
       remainingWork: linked ? ['Live verification with a real account and developer app'] : ['OAuth2 adapter', 'Approval-bound publishing', 'Tests'],
     };
