@@ -1,21 +1,22 @@
 # Release Readiness — JARVIS — Cross-device Personal AI Assistant
 
-**Review date:** 2026-12-13  
-**Branch:** `new`  
-**Overall assessment:** **Not assessed — evidence collection required.**
+**Review date:** 2026-12-14  
+**Evidence head:** new / ad9756cb2729258c40f89c2da4ade939da48da88  
+**Overall assessment:** **NO-GO — browser smoke and device/extension acceptance remain open.**
 
-| Gate | Required evidence | Status |
+| Gate | State | Evidence |
 |---|---|---|
-| Scope freeze | Approved release scope and exclusions | Not assessed |
-| Requirements | Acceptance criteria mapped to delivered capabilities | Not assessed |
-| Development | No unresolved release-blocking implementation defects | Not assessed |
-| Testing | Required unit, integration, end-to-end, regression and security tests pass | Not assessed |
-| CI / DevOps | Required CI jobs pass; skipped jobs explained; artifacts traceable | Not assessed |
-| Security | Authentication, authorization, secrets, dependency and threat reviews complete | Not assessed |
-| Operations | Monitoring, logs, backup, restore and incident procedures documented | Not assessed |
-| Rollback | Tested rollback or recovery procedure and accountable owner | Not assessed |
-| Approval | Required reviewers approve the exact release candidate | Not assessed |
+| Scope and requirements | PARTIALLY COMPLETE | Six epics tracked; platform and device acceptance remain open. |
+| Core build and tests | VERIFIED COMPLETE for current new-head scope | Run 49139928770 passed validation, TypeScript, build, automated tests and browser security smoke. |
+| Dependency security audit | VERIFIED COMPLETE for current new-head scope | Dependency audit passed in run 49139928770. External alert dashboard: NOT VERIFIED. |
+| Android package | VERIFIED COMPLETE for build scope | Android build and debug APK artifact passed in run 49139928770. Physical-device acceptance is separate. |
+| VS Code extension | IMPLEMENTED BUT NOT VERIFIED | Extension unit tests passed; extension-host job SKIPPED. |
+| Browser E2E on open enrollment PR | BLOCKED | PR #147 run 49163328617 failed browser smoke due waitForFunction timeout at test/browser-smoke.mjs:206. |
+| Device identity / LAN enrollment | PARTIALLY COMPLETE | HTTPS listener merged; PR #147 remains open and physical device tests are NOT TESTED. |
+| Safe action approval | PARTIALLY COMPLETE | Approval-gated social operations merged; live account acceptance absent. |
+| Operations / rollback | NOT VERIFIED | Jenkins, recovery and update/rollback acceptance not evidenced. |
+| Owner approval | NOT STARTED | No exact release-candidate approval. |
 
 ## Release decision
 
-No release approval is implied by this document. A release is ready only after all mandatory gates have evidence and the designated approvers accept the release candidate. Promotion must follow `new → dev → main` through pull requests.
+Do not release. First resolve PR #147 browser smoke, complete extension-host and physical-device tests, verify local-first voice/memory and safe-action behavior, and obtain owner approval. No deployment or release tag was recorded. Branch promotion remains owner-controlled; paid Nexus is paused and is not a blocker.
