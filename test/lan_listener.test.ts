@@ -58,10 +58,34 @@ test('LAN gate allows only private clients, its own Host name and the companion 
   assert.equal(checkLanRequest(fakeReq('192.168.1.50', undefined, '/api/session'), config)?.status, 403);
   // Host-only and owner/admin surfaces are not routable on the LAN listener at all.
   for (const path of ['/api/owner/login', '/api/owner/recovery', '/api/enrollment/challenge', '/api/enrollment/transactions',
-    '/api/enrollment/approve', '/api/device/revoke-all', '/api/audit', '/companion', '/', '/hud/index.html', '/api/../api/owner/login']) {
+    '/api/enrollment/approve', '/api/device/revoke-all', '/api/audit', '/companion', '/api/../api/owner/login']) {
     assert.equal(checkLanRequest(fakeReq('192.168.1.50', '192.168.1.20:3443', path), config)?.status, 404, path);
   }
   assert.equal(LAN_ALLOWED_PATHS.has('/api/owner/recovery'), false);
+});
+
+test('LAN gate serves the phone HUD and admits other API calls only with a live signed session', () => {
+  const lan = (path: string, method = 'GET', headers: Record<string, string> = {}) => {
+    const req = fakeReq('192.168.1.50', '192.168.1.20:3443', path) as unknown as { method: string; headers: Record<string, string> };
+    req.method = method; Object.assign(req.headers, headers);
+    return req as unknown as Parameters<typeof checkLanRequest>[0];
+  };
+  const live = (id: string) => id === 'live-session';
+  const signed = { 'x-session-id': 'live-session', 'x-request-signature': 'sig' };
+  for (const path of ['/', '/hud', '/hud/hud.js', '/hud/local-wakeword/status', '/gesture/gesture-recognition.js', '/deviceCrypto.js', '/api/status', '/api/voice/status']) {
+    assert.equal(checkLanRequest(lan(path), config, live), null, path);
+  }
+  assert.equal(checkLanRequest(lan('/hud/hud.js', 'POST'), config, live)?.status, 404, 'static files are GET only');
+  assert.equal(checkLanRequest(lan('/api/audit'), config, live)?.status, 404, 'unsigned');
+  assert.equal(checkLanRequest(lan('/api/audit', 'GET', { ...signed, 'x-session-id': 'made-up' }), config, live)?.status, 404, 'unknown session');
+  assert.equal(checkLanRequest(lan('/api/audit', 'GET', signed), config)?.status, 404, 'no session checker means refuse');
+  assert.equal(checkLanRequest(lan('/api/audit', 'GET', signed), config, live), null);
+  assert.equal(checkLanRequest(lan('/api/voice/transcribe', 'POST', signed), config, live), null);
+  assert.equal(checkLanRequest(lan('/api/security/totp/status', 'GET', signed), config, live), null);
+  for (const path of ['/api/studio', '/api/studio/conversations', '/api/standalone-studio/chat', '/api/owner/login', '/api/owner/recovery',
+    '/api/enrollment/approve', '/api/enrollment/transactions', '/api/device/revoke', '/api/device/revoke-all', '/api/security/totp/setup', '/companion', '/studio']) {
+    assert.equal(checkLanRequest(lan(path, 'POST', signed), config, live)?.status, 404, path);
+  }
 });
 
 function privateAddress(): string | undefined {
@@ -218,6 +242,22 @@ test('an Android phone enrolls, opens a session and sends signed requests over t
       assert.notEqual(reply.status, 404, JSON.stringify(reply.json));
       const unsigned = await phone('POST', '/api/request', ask);
       assert.equal(unsigned.status, 401);
+
+      // The phone app's built-in HUD view: pages load over the LAN, and HUD API calls outside the
+      // companion allowlist work when signed with the phone's live session (and only then).
+      const hud = await phone('GET', '/');
+      assert.equal(hud.status, 200);
+      assert.match(String(hud.json), /deviceCrypto\.js/);
+      assert.equal((await phone('GET', '/hud/hud.js')).status, 200);
+      const totpStatus = await phone('GET', '/api/security/totp/status', undefined, signed('GET', '/api/security/totp/status'));
+      // Routed and signature-verified; this test phone lacks device:manage, so the route itself answers 403.
+      assert.equal(totpStatus.status, 403, JSON.stringify(totpStatus.json));
+      assert.match(totpStatus.json.error, /not authorized for this security operation/);
+      assert.equal((await phone('GET', '/api/security/totp/status')).status, 404, 'unsigned HUD API call is not routable');
+      const studio = await phone('GET', '/api/studio/config', undefined, signed('GET', '/api/studio/config'));
+      assert.equal(studio.status, 404, 'the owner Studio stays laptop-only even when signed');
+      const approve = { transactionId: tx.transactionId };
+      assert.equal((await phone('POST', '/api/enrollment/approve', approve, signed('POST', '/api/enrollment/approve', approve))).status, 404);
     } finally {
       Date.now = originalNow;
       await server.stop();

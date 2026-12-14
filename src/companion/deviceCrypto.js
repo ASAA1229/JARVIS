@@ -6,6 +6,16 @@
   const STORE_NAME = 'devices';
   const CURRENT_KEY = 'current-device';
   const encoder = new TextEncoder();
+  // Inside the JARVIS Android app the phone's already-enrolled key signs requests (window.JarvisNative,
+  // a narrow bridge that only signs session requests and API request canonicals). No browser key exists.
+  const nativeBridge = window.JarvisNative && typeof window.JarvisNative.sign === 'function' ? window.JarvisNative : null;
+  const NATIVE_KEY = Object.freeze({ native: true });
+
+  function nativeRecord() {
+    const info = JSON.parse(nativeBridge.deviceInfo() || '{}');
+    if (!info.deviceId) return null;
+    return { id: CURRENT_KEY, deviceId: info.deviceId, deviceName: info.deviceName || 'JARVIS phone', privateKey: NATIVE_KEY };
+  }
 
   function toBase64(bytes) {
     const array = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
@@ -57,6 +67,7 @@
   }
 
   async function loadDevice() {
+    if (nativeBridge) return nativeRecord();
     const db = await openDatabase();
     try {
       return await new Promise((resolve, reject) => {
@@ -71,6 +82,11 @@
   }
 
   async function signText(privateKey, value) {
+    if (privateKey === NATIVE_KEY) {
+      const signature = nativeBridge.sign(value);
+      if (!signature) throw new Error('The JARVIS app refused to sign this request');
+      return signature;
+    }
     const signature = await crypto.subtle.sign({ name: 'Ed25519' }, privateKey, encoder.encode(value));
     return toBase64(signature);
   }
@@ -111,6 +127,7 @@
   }
 
   async function enrollDevice(challengeToken, deviceName) {
+    if (nativeBridge) throw new Error('This phone is enrolled through the JARVIS app; no separate browser enrollment is needed');
     if (!challengeToken || typeof challengeToken !== 'string') throw new Error('A valid owner-authorized enrollment challenge is required');
     const generated = await crypto.subtle.generateKey({ name: 'Ed25519' }, true, ['sign', 'verify']);
     const publicDer = await crypto.subtle.exportKey('spki', generated.publicKey);
@@ -141,6 +158,7 @@
 
   async function requestEnrollment(transactionId, code, deviceName, platform = 'Browser') {
     if (!transactionId || !code) throw new Error('A transaction reference and one-time enrollment code are required');
+    if (nativeBridge) throw new Error('This phone is enrolled through the JARVIS app; no separate browser enrollment is needed');
     const generated = await crypto.subtle.generateKey({ name: 'Ed25519' }, true, ['sign', 'verify']);
     const publicDer = await crypto.subtle.exportKey('spki', generated.publicKey);
     const privateDer = await crypto.subtle.exportKey('pkcs8', generated.privateKey);
@@ -234,6 +252,7 @@
   /** Remove this browser's device key and session (after the server has revoked the device on sign-out). */
   async function forgetDevice() {
     sessionStorage.removeItem('jarvis.sessionId');
+    if (nativeBridge) return;
     const db = await openDatabase();
     try {
       await new Promise((resolve, reject) => {

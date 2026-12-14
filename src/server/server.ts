@@ -350,7 +350,7 @@ export class JarvisServer {
     if (!config) return Promise.resolve();
     const server = createHttpsServer({ ...config.tls, minVersion: 'TLSv1.2' }, (req, res) => {
       res.setHeader('Strict-Transport-Security', 'max-age=31536000');
-      const rejection = checkLanRequest(req, config);
+      const rejection = checkLanRequest(req, config, (sessionId) => this.jarvis.identity.validateDeviceSession(sessionId).valid);
       if (rejection) {
         res.writeHead(rejection.status, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
         res.end(JSON.stringify({ error: rejection.error }));

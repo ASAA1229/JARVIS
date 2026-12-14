@@ -38,6 +38,13 @@ class MainActivity : Activity() {
         column.addView(TextView(this).apply {
             text = "Independent phone identity • Owner-approved enrollment • HTTPS only"
         }, params())
+        column.addView(Button(this).apply {
+            text = "Open JARVIS HUD (wake word • voice • chat)"
+            setOnClickListener {
+                if (!session.enrolled) status.text = "Connect this phone first: request enrollment, get it approved, then Check approval & connect."
+                else startActivity(Intent(this@MainActivity, HudActivity::class.java))
+            }
+        }, params())
         server = field("Trusted HTTPS URL", prefs.getString("server", "https://") ?: "https://", column)
         transactionId = field("Enrollment transaction ID from owner device", "", column)
         enrollmentCode = field("One-time enrollment code from owner device", "", column)
