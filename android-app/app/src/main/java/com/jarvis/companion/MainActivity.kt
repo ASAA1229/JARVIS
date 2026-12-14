@@ -45,6 +45,13 @@ class MainActivity : Activity() {
                 else startActivity(Intent(this@MainActivity, HudActivity::class.java))
             }
         }, params())
+        column.addView(Button(this).apply {
+            text = "Open JARVIS Studio (owner)"
+            setOnClickListener {
+                if (!session.enrolled) status.text = "Connect this phone first: request enrollment, get it approved, then Check approval & connect."
+                else startActivity(Intent(this@MainActivity, HudActivity::class.java).putExtra(HudActivity.EXTRA_PAGE, HudActivity.PAGE_STUDIO))
+            }
+        }, params())
         server = field("Trusted HTTPS URL", prefs.getString("server", "https://") ?: "https://", column)
         transactionId = field("Enrollment transaction ID from owner device", "", column)
         enrollmentCode = field("One-time enrollment code from owner device", "", column)

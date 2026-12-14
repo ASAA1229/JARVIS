@@ -82,8 +82,11 @@ test('LAN gate serves the phone HUD and admits other API calls only with a live 
   assert.equal(checkLanRequest(lan('/api/audit', 'GET', signed), config, live), null);
   assert.equal(checkLanRequest(lan('/api/voice/transcribe', 'POST', signed), config, live), null);
   assert.equal(checkLanRequest(lan('/api/security/totp/status', 'GET', signed), config, live), null);
-  for (const path of ['/api/studio', '/api/studio/conversations', '/api/standalone-studio/chat', '/api/owner/login', '/api/owner/recovery',
-    '/api/enrollment/approve', '/api/enrollment/transactions', '/api/device/revoke', '/api/device/revoke-all', '/api/security/totp/setup', '/companion', '/studio']) {
+  for (const path of ['/studio', '/studio/', '/studio/studio.js']) assert.equal(checkLanRequest(lan(path), config, live), null, path);
+  assert.equal(checkLanRequest(lan('/api/studio/conversations', 'POST', signed), config, live), null, 'owner Studio API with a live session');
+  assert.equal(checkLanRequest(lan('/api/studio/conversations'), config, live)?.status, 404, 'unsigned Studio API');
+  for (const path of ['/api/standalone-studio/chat', '/api/owner/login', '/api/owner/recovery',
+    '/api/enrollment/approve', '/api/enrollment/transactions', '/api/device/revoke', '/api/device/revoke-all', '/api/security/totp/setup', '/companion']) {
     assert.equal(checkLanRequest(lan(path, 'POST', signed), config, live)?.status, 404, path);
   }
 });
@@ -254,8 +257,12 @@ test('an Android phone enrolls, opens a session and sends signed requests over t
       assert.equal(totpStatus.status, 403, JSON.stringify(totpStatus.json));
       assert.match(totpStatus.json.error, /not authorized for this security operation/);
       assert.equal((await phone('GET', '/api/security/totp/status')).status, 404, 'unsigned HUD API call is not routable');
+      const studioPage = await phone('GET', '/studio/');
+      assert.equal(studioPage.status, 200, 'the Studio page is served on the phone listener (no loopback redirect)');
+      assert.match(String(studioPage.json), /studio\.js/);
       const studio = await phone('GET', '/api/studio/config', undefined, signed('GET', '/api/studio/config'));
-      assert.equal(studio.status, 404, 'the owner Studio stays laptop-only even when signed');
+      assert.equal(studio.status, 403, 'Studio is routed but still requires the owner (device-management) permission');
+      assert.equal((await phone('GET', '/api/studio/config')).status, 404, 'unsigned Studio API is not routable');
       const approve = { transactionId: tx.transactionId };
       assert.equal((await phone('POST', '/api/enrollment/approve', approve, signed('POST', '/api/enrollment/approve', approve))).status, 404);
     } finally {

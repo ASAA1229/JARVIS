@@ -42,17 +42,19 @@ export const LAN_ALLOWED_PATHS: ReadonlySet<string> = new Set([
  * The HUD (wake word, voice, chat, panels) for the phone app's built-in browser view. Static files only;
  * the page signs its API calls with the phone's enrolled key through the app (see deviceCrypto.js).
  */
-const LAN_HUD_STATIC_EXACT: ReadonlySet<string> = new Set(['/', '/index.html', '/hud', '/hud/index.html', '/deviceCrypto.js', '/favicon.ico']);
-const LAN_HUD_STATIC_PREFIXES = ['/hud/', '/gesture/'];
+const LAN_HUD_STATIC_EXACT: ReadonlySet<string> = new Set(['/', '/index.html', '/hud', '/hud/index.html', '/studio', '/deviceCrypto.js', '/favicon.ico']);
+const LAN_HUD_STATIC_PREFIXES = ['/hud/', '/gesture/', '/studio/'];
 /** Read-only status the HUD fetches before it has a session. */
 const LAN_UNSIGNED_STATUS: ReadonlySet<string> = new Set(['/api/status', '/api/voice/status']);
 /**
- * Never reachable from the LAN, signed or not: the owner Studio, host-only owner controls, enrollment
- * management (create/approve/reject), device revocation and authenticator setup stay on the laptop.
+ * Never reachable from the LAN, signed or not: the separate password Studio service, host-only owner
+ * controls, enrollment management (create/approve/reject), device revocation and authenticator setup
+ * stay on the laptop. The owner Studio (/studio, /api/studio) is reachable with a live signed session;
+ * its routes require the owner permission themselves.
  * (Allowlisted entries above, e.g. /api/enrollment/exchange, are matched before this.)
  */
 function isLanNeverPath(pathname: string): boolean {
-  return ['/api/studio', '/api/standalone-studio'].some((base) => pathname === base || pathname.startsWith(base + '/'))
+  return pathname === '/api/standalone-studio' || pathname.startsWith('/api/standalone-studio/')
     || ['/api/owner/', '/api/enrollment/', '/api/device/'].some((prefix) => pathname.startsWith(prefix))
     || (pathname.startsWith('/api/security/') && pathname !== '/api/security/totp/status');
 }

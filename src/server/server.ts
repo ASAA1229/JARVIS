@@ -56,7 +56,7 @@ import { handleModelRoute, isModelRoute } from './modelRoutes.js';
 import { handleLanguageRoute, isLanguageRoute, languageServiceFor } from './languageRoutes.js';
 import { ChatPipeline } from '../pipeline/index.js';
 import type { RagService } from '../rag/index.js';
-import { isStudioApiPath, isStudioStaticPath, redirectStudioStatic, StudioRoutes, type StudioDeps } from './studioRoutes.js';
+import { serveStudioStatic, isStudioApiPath, isStudioStaticPath, redirectStudioStatic, StudioRoutes, type StudioDeps } from './studioRoutes.js';
 import { StudioStore } from '../studio/studioStore.js';
 import type { MirrorSources } from '../persistence/mirror.js';
 import { createRagService } from '../rag/index.js';
@@ -627,7 +627,12 @@ export class JarvisServer {
       }
 
       // Move the legacy Core-hosted Studio URL to the standalone owner Studio listener.
-      if (req.method === 'GET' && isStudioStaticPath(url.pathname)) return redirectStudioStatic(url, res);
+      if (req.method === 'GET' && isStudioStaticPath(url.pathname)) {
+        // On the phone listener the owner Studio page is served here (it signs with the phone's owner
+        // session through the app); on the laptop it keeps redirecting to the loopback Studio service.
+        if (this.lanRequests.has(req)) return serveStudioStatic(url, res);
+        return redirectStudioStatic(url, res);
+      }
       if (isStudioApiPath(url.pathname) && this.studio) return await this.studio.handle(req, res, url);
       if (isRagApiPath(url.pathname) && this.rag) return await this.rag.handle(req, res, url);
       if (isResearchApiPath(url.pathname) && this.researchKnowledge?.research) return await this.researchKnowledge.research.handle(req, res, url);

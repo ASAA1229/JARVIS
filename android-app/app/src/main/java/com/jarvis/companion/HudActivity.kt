@@ -68,7 +68,9 @@ class HudActivity : Activity() {
                 }
             }
         }
-        web.loadUrl(origin.toString() + "/")
+        // "/" is the HUD; "/studio/" is the owner Studio (needs the device-management permission).
+        val page = if (intent.getStringExtra(EXTRA_PAGE) == PAGE_STUDIO) "/studio/" else "/"
+        web.loadUrl(origin.toString() + page)
     }
 
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
@@ -100,7 +102,11 @@ class HudActivity : Activity() {
 
     private fun effectivePort(url: Uri): Int = if (url.port != -1) url.port else 443
 
-    private companion object { const val REQUEST_MEDIA = 41 }
+    companion object {
+        const val EXTRA_PAGE = "page"
+        const val PAGE_STUDIO = "studio"
+        private const val REQUEST_MEDIA = 41
+    }
 }
 
 /** The only signing the HUD page may ask for: a session request or one API request canonical. */
