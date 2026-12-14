@@ -1,20 +1,22 @@
 # Pending Work Register — JARVIS — Cross-device Personal AI Assistant
 
-**Review date:** 2026-12-13  
-**Branch:** `new`
+**Review date:** 2026-12-14  
+**Reporting window:** 2026-12-13 Asia/Kolkata  
+**Evidence head:** new / ad9756cb2729258c40f89c2da4ade939da48da88
 
-Items are intentionally recorded as **to be verified** until the repository and delivery evidence are reviewed. This avoids inventing completion or failure states.
+| ID | Priority | Area | Pending work | State | Evidence / acceptance required |
+|---|---|---|---|---|---|
+| JARVIS-PW-01 | Critical | Browser validation | Resolve PR #147 browser smoke timeout at test/browser-smoke.mjs:206; verify Playwright Chromium provisioning and Edge fallback. | BLOCKED | PR #147 CI run 49163328617 fails browser smoke; Android and extension unit jobs pass. |
+| JARVIS-PW-02 | High | Device enrollment | Complete QR enrollment and signed LAN request tests on both physical Android phones. | PARTIALLY COMPLETE | PR #145 HTTPS listener merged; PR #147 remains open. Physical device acceptance NOT TESTED. |
+| JARVIS-PW-03 | High | Extension | Run VS Code extension-host integration tests. | NOT TESTED | Extension unit tests pass; extension-host job skipped in 49139928770 and 49163328617. |
+| JARVIS-PW-04 | High | Voice / AI | Verify wake phrase, push-to-talk, interruption, local Ollama offline behavior and categorized memory privacy. | PARTIALLY COMPLETE | Current CI does not prove physical voice or offline runtime acceptance. |
+| JARVIS-PW-05 | High | Safety | Verify approval/denial, exact email approval word, audit trail and social account actions using test accounts. | PARTIALLY COMPLETE | PR #144 merged; manual end-to-end acceptance not evidenced. |
+| JARVIS-PW-06 | Medium | Security | Retain current new-head dependency audit evidence and separately verify GitHub alert dashboard. | NOT VERIFIED | Run 49139928770 dependency audit passed; Dependabot/code-scanning alert access unavailable. |
+| JARVIS-PW-07 | Medium | DevOps | Verify Jenkins build/credential and release pipeline execution. | NOT VERIFIED | No connected Jenkins execution evidence available. |
+| JARVIS-PW-08 | High | Release | Complete exact-candidate regression, extension-host, physical device acceptance and owner release approval. | NOT STARTED | No GitHub release tag or deployment recorded. |
 
-| ID | Area | Pending work | Status |
-|---|---|---|---|
-| PW-01 | Requirements | Reconcile approved requirements, scope and acceptance criteria with current documentation and implementation. | To be verified |
-| PW-02 | Development | Reconcile architecture and feature claims with the current source. | To be verified |
-| PW-03 | Development | Map epics and user stories to implemented, partial and missing capabilities. | To be verified |
-| PW-04 | Testing | test device-bound identity and action approvals | To be verified |
-| PW-05 | DevOps | Reconcile architecture and feature claims with the current source | To be verified |
-| PW-06 | Security / Operations | Review access control, secrets handling, observability, backup and recovery evidence. | To be verified |
-| PW-07 | Release | Prepare release checklist, rollback/recovery plan, approvals and release evidence. | To be verified |
+## Approval and dependency history
 
-## Evidence policy
+JARVIS PR #143 policy run 49105347647 failed because telegram 2.26.22 was not yet approved. Configuration PR #58 merged the owner-delegated approval at 2026-12-13 17:26:27 IST; Configuration policy run 49106525839 then passed. Do not re-open this as an unresolved dependency unless a later inventory shows a new delta.
 
-For each item, record the exact file, test run, CI run, issue or pull request that proves the status. Do not mark skipped tests as passed. Do not change code or pipeline files as part of this documentation-only scope.
+Owner-controlled branch promotion remains outside this monitor. Paid Nexus remains paused and is not a blocker.
