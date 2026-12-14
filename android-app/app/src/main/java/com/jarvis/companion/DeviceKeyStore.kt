@@ -30,11 +30,18 @@ class DeviceKeyStore(context: Context) {
     @Synchronized fun publicKeyPem(): String {
         val saved = prefs.getString("public", null)
         if (saved != null && prefs.getString("private", null) != null) return saved
+        // EdDSAPrivateKeySpec keeps a reference to the seed array (no copy) and the stored PKCS#8 form
+        // is that seed. Wiping it here saved an all-zero private key that no longer matched the public
+        // key, so every enrollment proof failed. Give the spec its own copy and wipe only ours.
         val seed = ByteArray(32).also { SecureRandom().nextBytes(it) }
-        val privateSpec = EdDSAPrivateKeySpec(seed, ed25519)
+        val privateSpec = EdDSAPrivateKeySpec(seed.copyOf(), ed25519)
         seed.fill(0)
         val privateKey = EdDSAPrivateKey(privateSpec)
         val publicKey = EdDSAPublicKey(EdDSAPublicKeySpec(privateSpec.a, ed25519))
+        // Self-check: the key as it will be stored must reproduce this public key.
+        check(EdDSAPrivateKey(PKCS8EncodedKeySpec(privateKey.encoded)).abyte.contentEquals(publicKey.abyte)) {
+            "Device key self-check failed"
+        }
         val pem = "-----BEGIN PUBLIC KEY-----\n" +
             Base64.encodeToString(publicKey.encoded, Base64.NO_WRAP) +
             "\n-----END PUBLIC KEY-----"
