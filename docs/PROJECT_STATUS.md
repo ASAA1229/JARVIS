@@ -26,7 +26,8 @@ Calculation: (5 × 0.50 + 1 × 0.75) / 6 = 54.2%. Earlier estimates are historic
 
 ## Previous-day activity — 13 December
 
-Merged PRs #137–#146. Important feature merges:
+- GitHub activity: 30 commits on new; 16 merged PRs (#130 and #132–#146).
+Merged PRs #130 and #132–#146 (16 total). Important feature merges:
 - #140 WhatsApp OTP owner sign-in; merge commit af65508fb849b5f7e76e8c36fbb2cc70339509e4.
 - #141 social OAuth / Telegram bot linking; merge commit 4f7b258ea2d97c06484ce56452fc621be51871bf.
 - #142 ecosystem registry and drift check; merge commit 7368e03798d1fe76cdd972c6d9f6c2b49036dbff.
