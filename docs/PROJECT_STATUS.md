@@ -50,7 +50,7 @@ PR #147 was opened after the reporting window, at 2026-12-14 00:57 IST; it remai
 
 - Repository: public, unarchived; default branch main.
 - Standard branches present: fix, test, new, dev, main.
-- Current heads: main b0e8d33c9fd3eee7690edc7663a25607107bc965; dev def16c551de8c39b91698e25c309c30d60e72c9b; new ad9756cb2729258c40f89c2da4ade939da48da88; fix and test both b487807f5bd0ab28632a402afa37544a5fd0b7e2.
+- Branch heads at code-evidence snapshot before this documentation-only update: main b0e8d33c9fd3eee7690edc7663a25607107bc965; dev def16c551de8c39b91698e25c309c30d60e72c9b; new ad9756cb2729258c40f89c2da4ade939da48da88; fix and test both b487807f5bd0ab28632a402afa37544a5fd0b7e2.
 - Open issues: 0. Open PR: #147. GitHub releases: none.
 - Current new-head dependency audit passed. Dependabot/code-scanning alert dashboard: NOT VERIFIED.
 - Jenkins execution: NOT VERIFIED; no connected Jenkins evidence.
