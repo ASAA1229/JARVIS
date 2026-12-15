@@ -16,3 +16,8 @@
 **Overall:** 54.2% = (5 × 0.50 + 0.75) / 6.
 
 The 13 December critical path was dependency approval for telegram 2.26.22; Configuration PR #58 subsequently recorded approval and policy run 49106525839 passed. Current PR #147's browser smoke failure is a separate current-state issue.
+
+
+## Monitoring addendum — 2026-12-15
+
+**Overall remains 54.2%** (five epics PARTIALLY COMPLETE; JARVIS-EPIC-06 IMPLEMENTED BUT NOT VERIFIED). PR #147 added enrollment, authenticator approval and phone HUD work, but run 49326952272 failed browser smoke after 1,096 automated tests, Android build and extension unit tests passed; extension-host and downstream release steps were skipped. PR #148's companion Vercel configuration passed JARVIS CI 49339145377 and Organization gates 49339146887. No epic is upgraded: browser, extension-host, physical-device and safe-action acceptance remain incomplete.
