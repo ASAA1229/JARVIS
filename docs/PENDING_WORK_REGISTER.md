@@ -20,3 +20,11 @@
 JARVIS PR #143 policy run 49105347647 failed because telegram 2.26.22 was not yet approved. Configuration PR #58 merged the owner-delegated approval at 2026-12-13 17:26:27 IST; Configuration policy run 49106525839 then passed. Do not re-open this as an unresolved dependency unless a later inventory shows a new delta.
 
 Owner-controlled branch promotion remains outside this monitor. Paid Nexus remains paused and is not a blocker.
+
+
+## Monitoring addendum — 2026-12-15
+
+- **Critical — browser validation:** PR #147 run 49326952272 failed at `test/browser-smoke.mjs:206` (`page.waitForFunction` timeout). Playwright Chromium was not installed; Edge fallback did not complete the smoke. Resolve browser provisioning/timeout and rerun the full suite. Current-day head `b9dfa1492c3b80a8cd348e14df91d3e21e0ac8f4` also has failing CI run 49383823249.
+- **High — release coverage:** 1,096 automated tests, Android build and extension unit tests passed on the in-window PR candidate; extension-host and downstream provenance/release steps were SKIPPED. Run extension-host tests.
+- **High — device acceptance:** Test QR/LAN enrollment, TOTP approval, key rotation and HUD microphone behavior on both physical Android phones; NOT TESTED.
+- PR #148 companion Vercel configuration passed CI 49339145377 and Organization gates 49339146887; current-day follow-up head `710ce35ed65ad1e03ddb4a574662826cdf9ef10b` also passed CI 49384021657. Production hosting/runtime remains NOT VERIFIED.
