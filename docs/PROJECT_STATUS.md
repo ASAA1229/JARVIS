@@ -66,3 +66,12 @@ PR #147 was opened after the reporting window, at 2026-12-14 00:57 IST; it remai
 5. Complete extension-host, recovery and exact-candidate release evidence.
 
 Branch promotion remains owner-controlled and is not a blocker. Paid Nexus integration remains intentionally paused and is not a blocker. No promotion, merge, deployment, setting change or implementation change was performed by this monitoring update.
+
+
+## Monitoring addendum — 2026-12-15
+
+**Previous-day window:** 2026-12-14 00:00–23:59 Asia/Kolkata. PR #147 (`fix-lan-phone-enrollment` → `new`) received 10 commits during the window; the last in-window commit was `f6ddb655f4f19e0aaed63e2e461cf9b2d88d2aa6` at 2026-12-14 21:20 IST. The work advanced QR/LAN enrollment, Ed25519 key handling, proof canonicalization, enrollment approval requests, authenticator approval, owner-token sign-in and the phone HUD/Studio path. PR #148 (`fix-vercel-config` → `new`) added the companion Vercel configuration in commit `69ace85c85334c445aefb5b9dc744bc6919cec8e` at 22:16 IST.
+
+PR #147 CI run 49326952272 failed in browser smoke (`page.waitForFunction` timeout at `test/browser-smoke.mjs:206`); Playwright Chromium was unavailable and Edge fallback was used. The 1,096 automated tests, Android build and VS Code extension unit tests passed; extension-host and downstream provenance/release steps were skipped. Organization gates run 49326953843 passed. PR #148 JARVIS CI run 49339145377 and Organization gates run 49339146887 passed.
+
+**Current-state snapshot (2026-12-15 08:17 IST):** PR #147 remains open at head `b9dfa1492c3b80a8cd348e14df91d3e21e0ac8f4`; its current-day CI run 49383823249 failed and Organization gates 49383824201 passed. PR #148 remains open at head `710ce35ed65ad1e03ddb4a574662826cdf9ef10b`; current-day CI run 49384021657 and gates run 49384022522 passed. The 54.2% score and six epic states remain unchanged; no physical-device acceptance or release is inferred.
