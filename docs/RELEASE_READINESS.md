@@ -20,3 +20,8 @@
 ## Release decision
 
 Do not release. First resolve PR #147 browser smoke, complete extension-host and physical-device tests, verify local-first voice/memory and safe-action behavior, and obtain owner approval. No deployment or release tag was recorded. Branch promotion remains owner-controlled; paid Nexus is paused and is not a blocker.
+
+
+## Monitoring addendum — 2026-12-15
+
+**Decision remains NO-GO.** PR #147 browser smoke failed in run 49326952272 at `test/browser-smoke.mjs:206`; current-day head run 49383823249 also failed. Android build and extension unit tests passed, but extension-host and downstream provenance/release steps were skipped. PR #148's static companion deployment config passed CI 49339145377 and policy gates 49339146887; that does not establish production hosting. Physical phone enrollment, authenticator approval, microphone/wake behavior, extension-host, live safe-action approval, rollback and owner approval remain NOT VERIFIED.
