@@ -28,3 +28,10 @@ Owner-controlled branch promotion remains outside this monitor. Paid Nexus remai
 - **High — release coverage:** 1,096 automated tests, Android build and extension unit tests passed on the in-window PR candidate; extension-host and downstream provenance/release steps were SKIPPED. Run extension-host tests.
 - **High — device acceptance:** Test QR/LAN enrollment, TOTP approval, key rotation and HUD microphone behavior on both physical Android phones; NOT TESTED.
 - PR #148 companion Vercel configuration passed CI 49339145377 and Organization gates 49339146887; current-day follow-up head `710ce35ed65ad1e03ddb4a574662826cdf9ef10b` also passed CI 49384021657. Production hosting/runtime remains NOT VERIFIED.
+
+## Monitoring addendum — 2026-12-16
+
+- **Critical — PR #147 browser validation:** commit `b9dfa1492c3b80a8cd348e14df91d3e21e0ac8f4`; run 49383823249 failed browser smoke after Playwright Chromium was missing and the Edge fallback timed out at `test/browser-smoke.mjs:206`. The 1,096 automated tests, Android build and extension unit tests passed; extension-host and downstream provenance/release steps were skipped. Resolve browser provisioning/timeout and rerun.
+- **High — Android build repeatability:** documentation-head run 49450052772 failed because Maven Central returned HTTP 429 while Gradle resolved Android dependencies. Retry after rate limiting clears; do not treat this transient external response as a dependency vulnerability or source-code defect.
+- **High — PR #148 hosting config:** commit `710ce35ed65ad1e03ddb4a574662826cdf9ef10b`; CI 49384021657 and gates 49384022522 passed. Production Vercel hosting/runtime remains NOT VERIFIED.
+- Physical QR/LAN enrollment, TOTP approval, key rotation, microphone/wake behavior on both phones, extension-host tests, safe-action approval and exact-candidate release approval remain open.
