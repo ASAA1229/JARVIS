@@ -21,3 +21,7 @@ The 13 December critical path was dependency approval for telegram 2.26.22; Conf
 ## Monitoring addendum — 2026-12-15
 
 **Overall remains 54.2%** (five epics PARTIALLY COMPLETE; JARVIS-EPIC-06 IMPLEMENTED BUT NOT VERIFIED). PR #147 added enrollment, authenticator approval and phone HUD work, but run 49326952272 failed browser smoke after 1,096 automated tests, Android build and extension unit tests passed; extension-host and downstream release steps were skipped. PR #148's companion Vercel configuration passed JARVIS CI 49339145377 and Organization gates 49339146887. No epic is upgraded: browser, extension-host, physical-device and safe-action acceptance remain incomplete.
+
+## Monitoring addendum — 2026-12-16
+
+No 2026-12-15 evidence crossed an epic acceptance threshold. Overall remains **54.2%**: JARVIS-EPIC-01 through JARVIS-EPIC-05 PARTIALLY COMPLETE; JARVIS-EPIC-06 IMPLEMENTED BUT NOT VERIFIED. PR #147's browser smoke failure (49383823249) prevents acceptance of the enrollment/HUD path; PR #148's CI and policy gates passed (49384021657, 49384022522) but do not prove hosting. Documentation-head run 49450052772 was affected by Maven Central HTTP 429 during Android dependency resolution. Physical-device, extension-host and safe-action acceptance remain incomplete.
