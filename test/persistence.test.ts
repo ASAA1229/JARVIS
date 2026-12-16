@@ -130,6 +130,9 @@ test('unreachable PostgreSQL never blocks or loses local data', async () => {
 // Integration test uses the owner's local databases (credentials come from the gitignored .env, never from code);
 // it creates and drops a throwaway jarvis_test_* database and skips when they are not configured or not running.
 try { loadLocalEnvironmentFile(); } catch { /* no usable .env */ }
+// Only the database settings are wanted here. Host-specific settings of the live server on this machine would make the
+// servers these tests start bind its LAN address (EADDRINUSE) or change the owner sign-in options they assert on.
+for (const name of ['JARVIS_LAN_HOST', 'JARVIS_LAN_PORT', 'JARVIS_LAN_TLS_CERT', 'JARVIS_LAN_TLS_KEY', 'JARVIS_OWNER_PHONE']) delete process.env[name];
 const postgresBase = process.env.JARVIS_POSTGRES_URL ? new URL(process.env.JARVIS_POSTGRES_URL) : undefined;
 const mysqlBase = process.env.JARVIS_MYSQL_URL ? new URL(process.env.JARVIS_MYSQL_URL) : undefined;
 const mongoBase = process.env.MONGODB_URI;

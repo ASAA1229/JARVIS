@@ -15,6 +15,7 @@ import org.json.JSONObject
 class MainActivity : Activity() {
     private lateinit var server: EditText
     private lateinit var transactionId: EditText
+    private lateinit var enrollmentLink: EditText
     private lateinit var enrollmentCode: EditText
     private lateinit var phoneName: EditText
     private lateinit var request: EditText
@@ -37,6 +38,20 @@ class MainActivity : Activity() {
         column.addView(TextView(this).apply {
             text = "Independent phone identity • Owner-approved enrollment • HTTPS only"
         }, params())
+        column.addView(Button(this).apply {
+            text = "Open JARVIS HUD (wake word • voice • chat)"
+            setOnClickListener {
+                if (!session.enrolled) status.text = "Connect this phone first: request enrollment, get it approved, then Check approval & connect."
+                else startActivity(Intent(this@MainActivity, HudActivity::class.java))
+            }
+        }, params())
+        column.addView(Button(this).apply {
+            text = "Open JARVIS Studio (owner)"
+            setOnClickListener {
+                if (!session.enrolled) status.text = "Connect this phone first: request enrollment, get it approved, then Check approval & connect."
+                else startActivity(Intent(this@MainActivity, HudActivity::class.java).putExtra(HudActivity.EXTRA_PAGE, HudActivity.PAGE_STUDIO))
+            }
+        }, params())
         server = field("Trusted HTTPS URL", prefs.getString("server", "https://") ?: "https://", column)
         transactionId = field("Enrollment transaction ID from owner device", "", column)
         enrollmentCode = field("One-time enrollment code from owner device", "", column)
@@ -46,9 +61,10 @@ class MainActivity : Activity() {
             text = "Not connected. Enrollment codes expire quickly and require explicit approval on an owner device."
         }
         column.addView(status, params())
+        enrollmentLink = field("Paste the jarvis://enroll… link here (or leave empty to use the clipboard)", "", column)
         column.addView(Button(this).apply {
             text = "Use pasted enrollment link (jarvis://enroll...)"
-            setOnClickListener { applyEnrollmentLink(transactionId.text.toString().trim()) }
+            setOnClickListener { usePastedLink() }
         }, params())
         column.addView(Button(this).apply {
             text = "Request enrollment"
@@ -87,7 +103,7 @@ class MainActivity : Activity() {
         column.addView(Button(this).apply {
             text = "Send request"
             setOnClickListener { background {
-                val api = client ?: error("Reconnect the authenticated session first.")
+                val api = connectedClient()
                 val reply = session.guard { api.sendRequest(request.text.toString()) }
                 reply.state + ": " + reply.message
             } }
@@ -121,21 +137,21 @@ class MainActivity : Activity() {
         column.addView(Button(this).apply {
             text = "Request app inventory from target phone"
             setOnClickListener { background {
-                val api = client ?: error("Reconnect the authenticated owner session first.")
+                val api = connectedClient()
                 api.requestAndroidInventory(targetDeviceId.text.toString().trim())
             } }
         }, params())
         column.addView(Button(this).apply {
             text = "Check for laptop command (this phone)"
             setOnClickListener { background {
-                val api = client ?: error("Reconnect the authenticated session first.")
+                val api = connectedClient()
                 api.pollAndroidInventory { buildAppInventory() }
             } }
         }, params())
         column.addView(Button(this).apply {
             text = "Sync live events from laptop"
             setOnClickListener { background {
-                val api = client ?: error("Reconnect the authenticated session first.")
+                val api = connectedClient()
                 val batch = api.events(session.eventCursor)
                 // Advance only past events actually delivered; a gap means the laptop's buffer rolled over.
                 session.eventCursor = batch.events.lastOrNull()?.seq ?: batch.latestSeq
@@ -146,14 +162,14 @@ class MainActivity : Activity() {
         column.addView(Button(this).apply {
             text = "Stop all activity from this phone"
             setOnClickListener { background {
-                val api = client ?: error("Reconnect the authenticated session first.")
+                val api = connectedClient()
                 api.stopAll()
             } }
         }, params())
         column.addView(Button(this).apply {
             text = "View recent remote inventory results"
             setOnClickListener { background {
-                val api = client ?: error("Reconnect the authenticated session first.")
+                val api = connectedClient()
                 api.androidInventoryResults()
             } }
         }, params())
@@ -177,6 +193,30 @@ class MainActivity : Activity() {
         return session.connect().also { client = it }
     }
 
+    /** The open session, reopened automatically for an enrolled phone; a clear next step otherwise. */
+    private fun connectedClient(): JarvisApiClient {
+        if (!session.enrolled) error("This phone is not connected yet. 1) Tap Request enrollment. 2) Approve it on the laptop's /companion page. 3) Tap Check approval & connect.")
+        session.serverUrl = server.text.toString()
+        return activeClient()
+    }
+
+    /** Takes the link from the paste field, or from the clipboard when that field is empty. */
+    private fun usePastedLink() {
+        var link = enrollmentLink.text.toString().trim()
+        if (link.isEmpty()) {
+            val clipboard = getSystemService(android.content.ClipboardManager::class.java)
+            link = clipboard?.primaryClip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(this)?.toString()?.trim().orEmpty()
+        }
+        if (link.isEmpty()) {
+            status.text = if (transactionId.text.isNotBlank() && enrollmentCode.text.isNotBlank())
+                "Enrollment details are already filled in. Tap Request enrollment."
+            else "Copy the jarvis://enroll… link from the laptop's /companion page, paste it in the field above, then tap this button."
+            return
+        }
+        enrollmentLink.setText(link)
+        applyEnrollmentLink(link)
+    }
+
     /** A phone camera scanning the laptop's enrollment QR opens jarvis://enroll?transaction=..&code=.. */
     private fun handleEnrollmentIntent(intent: Intent?) {
         val data = intent?.data ?: return
@@ -186,7 +226,7 @@ class MainActivity : Activity() {
     private fun applyEnrollmentLink(link: String) {
         val uri = try { android.net.Uri.parse(link) } catch (_: Exception) { null }
         if (uri == null || uri.scheme != "jarvis" || uri.host != "enroll") {
-            status.text = "Paste the full jarvis://enroll link from the laptop QR code into the transaction field first."
+            status.text = "That is not a jarvis://enroll… link. Copy the full link shown under the QR code on the laptop."
             return
         }
         val transaction = uri.getQueryParameter("transaction").orEmpty()
@@ -197,7 +237,13 @@ class MainActivity : Activity() {
         }
         transactionId.setText(transaction)
         enrollmentCode.setText(code)
-        status.text = "Enrollment details filled from the QR link. Enter the laptop URL, then tap Request enrollment."
+        val serverParam = uri.getQueryParameter("server").orEmpty()
+        if (serverParam.matches(Regex("https://[0-9.]+:[0-9]{1,5}"))) {
+            server.setText(serverParam)
+            status.text = "Enrollment details and laptop address filled from the QR link. Tap Request enrollment."
+        } else {
+            status.text = "Enrollment details filled from the QR link. Enter the laptop URL, then tap Request enrollment."
+        }
     }
 
     private fun requestApprovalAlerts() {

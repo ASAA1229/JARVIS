@@ -56,7 +56,7 @@ import { handleModelRoute, isModelRoute } from './modelRoutes.js';
 import { handleLanguageRoute, isLanguageRoute, languageServiceFor } from './languageRoutes.js';
 import { ChatPipeline } from '../pipeline/index.js';
 import type { RagService } from '../rag/index.js';
-import { isStudioApiPath, isStudioStaticPath, redirectStudioStatic, StudioRoutes, type StudioDeps } from './studioRoutes.js';
+import { serveStudioStatic, isStudioApiPath, isStudioStaticPath, redirectStudioStatic, StudioRoutes, type StudioDeps } from './studioRoutes.js';
 import { StudioStore } from '../studio/studioStore.js';
 import type { MirrorSources } from '../persistence/mirror.js';
 import { createRagService } from '../rag/index.js';
@@ -350,7 +350,7 @@ export class JarvisServer {
     if (!config) return Promise.resolve();
     const server = createHttpsServer({ ...config.tls, minVersion: 'TLSv1.2' }, (req, res) => {
       res.setHeader('Strict-Transport-Security', 'max-age=31536000');
-      const rejection = checkLanRequest(req, config);
+      const rejection = checkLanRequest(req, config, (sessionId) => this.jarvis.identity.validateDeviceSession(sessionId).valid);
       if (rejection) {
         res.writeHead(rejection.status, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
         res.end(JSON.stringify({ error: rejection.error }));
@@ -627,7 +627,12 @@ export class JarvisServer {
       }
 
       // Move the legacy Core-hosted Studio URL to the standalone owner Studio listener.
-      if (req.method === 'GET' && isStudioStaticPath(url.pathname)) return redirectStudioStatic(url, res);
+      if (req.method === 'GET' && isStudioStaticPath(url.pathname)) {
+        // On the phone listener the owner Studio page is served here (it signs with the phone's owner
+        // session through the app); on the laptop it keeps redirecting to the loopback Studio service.
+        if (this.lanRequests.has(req)) return serveStudioStatic(url, res);
+        return redirectStudioStatic(url, res);
+      }
       if (isStudioApiPath(url.pathname) && this.studio) return await this.studio.handle(req, res, url);
       if (isRagApiPath(url.pathname) && this.rag) return await this.rag.handle(req, res, url);
       if (isResearchApiPath(url.pathname) && this.researchKnowledge?.research) return await this.researchKnowledge.research.handle(req, res, url);
@@ -1032,7 +1037,8 @@ export class JarvisServer {
         const auth = this.authorizeControl(req, url.pathname, body, 'device:enrollment:create');
         if (!auth.device) return this.jsonResponse(res, auth.status, { error: auth.error });
         if (!this.jarvis.deviceSecurity) return this.jsonResponse(res, 503, { error: 'Owner security is not configured' });
-        const result = await this.jarvis.deviceSecurity.createEnrollment(auth.device, body.totpCode, Array.isArray(body.permissions) ? body.permissions as Permission[] : undefined);
+        const result = await this.jarvis.deviceSecurity.createEnrollment(auth.device, body.totpCode, Array.isArray(body.permissions) ? body.permissions as Permission[] : undefined,
+          this.lanConfig ? `https://${this.lanConfig.host}:${this.lanConfig.port}` : undefined);
         return this.jsonResponse(res, 201, result);
       }
 
@@ -2350,7 +2356,7 @@ export class JarvisServer {
       if (message.startsWith('Authentication failed')) {
         return this.jsonResponse(res, 401, { error: 'Unauthorized session' });
       }
-      if (/authenticator verification required|invalid or unknown|invalid, expired|expired or changed|lacks active device-management|invalid enrollment details|permission allowlist/i.test(message)) {
+      if (/authenticator verification required|invalid or unknown|invalid, expired|expired or changed|lacks active device-management|invalid enrollment details|permission allowlist|already enrolled|enrollment could not be completed/i.test(message)) {
         return this.jsonResponse(res, 403, { error: message });
       }
       // Keep internal exception details in server-side diagnostics only.

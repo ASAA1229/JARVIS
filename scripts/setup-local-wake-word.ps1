@@ -61,8 +61,17 @@ foreach ($item in $downloads) {
       throw 'The pinned wake-word engine no longer has the expected audio-context setup.'
     }
     $resumeAudioContext = $audioContextSetup + "`n            await audioCtx.resume();`n            if (audioCtx.state !== 'running') throw new Error('Wake-word audio processing could not be started.');"
+    $source = $source.Replace($audioContextSetup, $resumeAudioContext)
+    # Some Android microphones/WebViews cannot open a raw (unprocessed) source and fail with
+    # "Could not start audio source"; retry with the default audio pipeline in that case.
+    $rawMicrophone = 'stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false } });'
+    if (-not $source.Contains($rawMicrophone)) {
+      throw 'The pinned wake-word engine no longer has the expected microphone setup.'
+    }
+    $microphoneWithFallback = "try {`n                $rawMicrophone`n            } catch (error) {`n                if (!error || (error.name !== 'NotReadableError' && error.name !== 'OverconstrainedError' && error.name !== 'AbortError')) throw error;`n                _log(``[wakeword] Raw microphone unavailable (`${error.name}); retrying with default audio settings``);`n                stream = await navigator.mediaDevices.getUserMedia({ audio: true });`n            }"
+    $source = $source.Replace($rawMicrophone, $microphoneWithFallback)
     $encoding = New-Object System.Text.UTF8Encoding($false)
-    [System.IO.File]::WriteAllText($target, $source.Replace($audioContextSetup, $resumeAudioContext), $encoding)
+    [System.IO.File]::WriteAllText($target, $source, $encoding)
   }
 }
 $zipPath = Join-Path $assetRoot 'multi_jarvis_v9.3.zip'

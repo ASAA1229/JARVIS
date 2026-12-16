@@ -38,6 +38,34 @@ export const LAN_ALLOWED_PATHS: ReadonlySet<string> = new Set([
   '/api/owner/login/phone/request', '/api/owner/login/phone/verify',
 ]);
 
+/**
+ * The HUD (wake word, voice, chat, panels) for the phone app's built-in browser view. Static files only;
+ * the page signs its API calls with the phone's enrolled key through the app (see deviceCrypto.js).
+ */
+const LAN_HUD_STATIC_EXACT: ReadonlySet<string> = new Set(['/', '/index.html', '/hud', '/hud/index.html', '/studio', '/deviceCrypto.js', '/favicon.ico']);
+const LAN_HUD_STATIC_PREFIXES = ['/hud/', '/gesture/', '/studio/'];
+/** Read-only status the HUD fetches before it has a session. */
+const LAN_UNSIGNED_STATUS: ReadonlySet<string> = new Set(['/api/status', '/api/voice/status']);
+/**
+ * Never reachable from the LAN, signed or not: the separate password Studio service, host-only owner
+ * controls, enrollment management (create/approve/reject), device revocation and authenticator setup
+ * stay on the laptop. The owner Studio (/studio, /api/studio) is reachable with a live signed session;
+ * its routes require the owner permission themselves.
+ * (Allowlisted entries above, e.g. /api/enrollment/exchange, are matched before this.)
+ */
+function isLanNeverPath(pathname: string): boolean {
+  return pathname === '/api/standalone-studio' || pathname.startsWith('/api/standalone-studio/')
+    || ['/api/owner/', '/api/enrollment/', '/api/device/'].some((prefix) => pathname.startsWith(prefix))
+    || (pathname.startsWith('/api/security/') && pathname !== '/api/security/totp/status');
+}
+
+function isSignedApiRequest(req: IncomingMessage, sessionIsLive: (sessionId: string) => boolean): boolean {
+  const session = req.headers['x-session-id'];
+  const signature = req.headers['x-request-signature'];
+  return typeof session === 'string' && session.length > 0 && typeof signature === 'string' && signature.length > 0
+    && sessionIsLive(session);
+}
+
 /** RFC 1918 private IPv4 (10/8, 172.16/12, 192.168/16). Accepts the IPv4-mapped IPv6 form. */
 export function isPrivateIPv4(address: string | undefined): boolean {
   const a = (address ?? '').replace(/^::ffff:/i, '');
@@ -71,7 +99,11 @@ export function readLanListenerConfig(env: NodeJS.ProcessEnv, mainPort: number):
 export interface LanRejection { status: number; error: string }
 
 /** Decides whether a request that arrived on the LAN listener may reach the shared request handler. */
-export function checkLanRequest(req: IncomingMessage, config: LanListenerConfig): LanRejection | null {
+/**
+ * `sessionIsLive` gates the general signed-API rule: only a request naming a live device session (a secret
+ * issued after a signed device handshake) gets past the listener; each route still verifies the signature.
+ */
+export function checkLanRequest(req: IncomingMessage, config: LanListenerConfig, sessionIsLive: (sessionId: string) => boolean = () => false): LanRejection | null {
   if (!isPrivateIPv4(req.socket.remoteAddress)) return { status: 403, error: 'Only private-network clients may use the LAN listener' };
   const host = (req.headers.host ?? '').toLowerCase();
   const expected = new Set([`${config.host}:${config.port}`]);
@@ -83,6 +115,11 @@ export function checkLanRequest(req: IncomingMessage, config: LanListenerConfig)
   } catch {
     return { status: 400, error: 'Bad request' };
   }
-  if (!LAN_ALLOWED_PATHS.has(pathname)) return { status: 404, error: 'Not available on the LAN listener' };
-  return null;
+  if (LAN_ALLOWED_PATHS.has(pathname)) return null;
+  const method = (req.method || 'GET').toUpperCase();
+  if (method === 'GET' && (LAN_HUD_STATIC_EXACT.has(pathname) || LAN_HUD_STATIC_PREFIXES.some((prefix) => pathname.startsWith(prefix)))) return null;
+  if (method === 'GET' && LAN_UNSIGNED_STATUS.has(pathname)) return null;
+  // Any other device API call must carry a device signature; the shared handler verifies it.
+  if (pathname.startsWith('/api/') && !isLanNeverPath(pathname) && isSignedApiRequest(req, sessionIsLive)) return null;
+  return { status: 404, error: 'Not available on the LAN listener' };
 }

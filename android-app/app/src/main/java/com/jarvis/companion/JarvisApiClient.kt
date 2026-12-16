@@ -47,6 +47,8 @@ class JarvisApiClient(private val baseUrl: String, private val keys: DeviceKeySt
         val expiresAt = details.optLong("expiresAt", 0L)
         check(expiresAt > System.currentTimeMillis()) { "Enrollment transaction has expired." }
 
+        // Each new enrollment request gets a fresh key; re-using an old (revoked) key is refused.
+        keys.rotateIdentity()
         val publicKey = keys.publicKeyPem()
         val binding = JSONObject()
             .put("transactionId", transactionId)
@@ -75,7 +77,12 @@ class JarvisApiClient(private val baseUrl: String, private val keys: DeviceKeySt
         val status = post("/api/enrollment/status",
             JSONObject().put("transactionId", transactionId).put("code", code))
         val state = status.optString("state", "UNKNOWN")
-        if (state != "ENROLLED") return "Enrollment state: " + state + ". No session has been opened."
+        if (state != "ENROLLED") return when (state) {
+            "WAITING_FOR_SCAN" -> "The laptop has not received this phone's request yet. Tap Request enrollment first."
+            "AWAITING_OWNER_AUTHORIZATION" -> "Waiting for approval. Approve this phone on the laptop's /companion page (Pending enrollment requests), then tap Check approval & connect again."
+            "EXPIRED" -> "This enrollment expired (2 minutes). Create a new one on the laptop and scan the new QR code."
+            else -> "Enrollment state: " + state + ". No session has been opened."
+        }
         check(status.optString("deviceId") == keys.deviceId()) {
             "The approved device identity does not match this phone."
         }
@@ -403,14 +410,50 @@ class JarvisApiClient(private val baseUrl: String, private val keys: DeviceKeySt
         MessageDigest.getInstance("SHA-256").digest(value.toByteArray(Charsets.UTF_8))
             .joinToString("") { String.format("%02x", it.toInt() and 0xff) }
 
-    private fun stableJson(value: Any?): String = when (value) {
+    private fun stableJson(value: Any?): String = CanonicalJson.stringify(value)
+}
+
+/**
+ * Canonical JSON that matches the laptop's CryptoUtil.canonicalHash byte for byte (sorted keys,
+ * strings escaped exactly like JavaScript's JSON.stringify). Android's JSONObject.quote is NOT
+ * equivalent: it escapes "/" as "\/", so any base64 public key or request text containing "/"
+ * produced a different hash and failed signature checks ("Enrollment proof verification failed").
+ */
+internal object CanonicalJson {
+    fun stringify(value: Any?): String = when (value) {
         null, JSONObject.NULL -> "null"
         is JSONObject -> value.keys().asSequence().toList().sorted().joinToString(",", "{", "}") { key ->
-            JSONObject.quote(key) + ":" + stableJson(value.get(key))
+            quote(key) + ":" + stringify(value.get(key))
         }
-        is JSONArray -> (0 until value.length()).joinToString(",", "[", "]") { stableJson(value.get(it)) }
-        is String -> JSONObject.quote(value)
+        is JSONArray -> (0 until value.length()).joinToString(",", "[", "]") { stringify(value.get(it)) }
+        is String -> quote(value)
         is Number, is Boolean -> value.toString()
-        else -> JSONObject.quote(value.toString())
+        else -> quote(value.toString())
+    }
+
+    /** Same escaping as JSON.stringify: only quote, backslash, control characters and lone surrogates. */
+    fun quote(s: String): String {
+        val out = StringBuilder(s.length + 2).append('"')
+        var i = 0
+        while (i < s.length) {
+            val c = s[i]
+            when {
+                c == '"' -> out.append("\\\"")
+                c == '\\' -> out.append("\\\\")
+                c == '\b' -> out.append("\\b")
+                c == '\u000C' -> out.append("\\f")
+                c == '\n' -> out.append("\\n")
+                c == '\r' -> out.append("\\r")
+                c == '\t' -> out.append("\\t")
+                c < ' ' -> out.append(String.format("\\u%04x", c.code))
+                Character.isHighSurrogate(c) && i + 1 < s.length && Character.isLowSurrogate(s[i + 1]) -> {
+                    out.append(c).append(s[i + 1]); i++
+                }
+                Character.isSurrogate(c) -> out.append(String.format("\\u%04x", c.code))
+                else -> out.append(c)
+            }
+            i++
+        }
+        return out.append('"').toString()
     }
 }

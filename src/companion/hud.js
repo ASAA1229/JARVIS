@@ -87,7 +87,10 @@ document.addEventListener('DOMContentLoaded', async () => {
   try {
     const saved = localStorage.getItem('jarvis.stt-provider');
     if (saved === 'local' || saved === 'browser') sttProvider = saved;
-  } catch { /* storage may be blocked; default to browser */ }
+    // No browser speech engine (e.g. the Android app's WebView): default to the
+    // laptop's on-device Whisper unless the owner already chose an engine.
+    else if (!speechRecognitionConstructor) sttProvider = 'local';
+  } catch { if (!speechRecognitionConstructor) sttProvider = 'local'; }
   const sttSelect = document.getElementById('stt-provider');
   if (sttSelect) sttSelect.value = sttProvider;
   setupEventListeners();
