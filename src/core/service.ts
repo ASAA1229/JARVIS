@@ -21,6 +21,8 @@ import { WindowsSystemAdapter } from '../adapters/windowsSystem.js';
 import { WindowsAppLauncherAdapter } from '../adapters/windowsAppLauncher.js';
 import { assessBrowserNavigation } from '../adapters/browserSearch.js';
 import { WindowsDesktopAgent, DesktopAction } from '../adapters/windowsDesktopAgent.js';
+import { WindowsScreenDriver } from '../adapters/windowsScreen.js';
+import { ComputerUseEngine } from '../computerUse/engine.js';
 import { WorkspaceFileAdapter } from '../adapters/workspaceFiles.js';
 import { TerminalRunner } from '../adapters/terminalRunner.js';
 import { OutcomeVerifier } from '../verification/verifier.js';
@@ -172,6 +174,8 @@ export class JarvisCoreService {
   public readonly systemAdapter: WindowsSystemAdapter;
   public readonly appAdapter: WindowsAppLauncherAdapter;
   public readonly desktopAgent: WindowsDesktopAgent;
+  /** Observe -> act -> verify engine for screen understanding and pointer input (src/computerUse). */
+  public readonly computerUse: ComputerUseEngine;
   public readonly fileAdapter: WorkspaceFileAdapter;
   public readonly terminal: TerminalRunner;
   public readonly communications: CommunicationsAdapter;
@@ -226,6 +230,7 @@ export class JarvisCoreService {
     this.systemAdapter = new WindowsSystemAdapter();
     this.appAdapter = new WindowsAppLauncherAdapter();
     this.desktopAgent = new WindowsDesktopAgent();
+    this.computerUse = new ComputerUseEngine(new WindowsScreenDriver());
     this.fileAdapter = new WorkspaceFileAdapter();
     this.terminal = new TerminalRunner(this.fileAdapter);
     this.communications = new CommunicationsAdapter();
@@ -1106,6 +1111,14 @@ export class JarvisCoreService {
         case 'desktop:focus_window':
         case 'desktop:close_window':
           return this.desktopAgent.execute({ operation: opRequest.operation, parameters } as unknown as DesktopAction, signal);
+        case 'screen:list_monitors':
+        case 'screen:observe':
+        case 'screen:read_text':
+        case 'desktop:mouse_move':
+        case 'desktop:mouse_click':
+        case 'desktop:scroll':
+        case 'desktop:click_element':
+          return this.computerUse.execute(opRequest.operation, parameters, signal);
         case 'file:list':
           return this.fileAdapter.list(parameters.path);
         case 'file:search':

@@ -40,6 +40,22 @@ export function classifyPowerShellError(error: unknown, signal?: AbortSignal): W
   if (haystack.includes('DESKTOP_LOCKED')) {
     return new WindowsAgentError('locked_session', 'The Windows desktop is locked or disconnected; no action was taken.');
   }
+  // Computer-use pointer guards: all of these are raised before any input is sent.
+  if (haystack.includes('POINT_OUTSIDE_TARGET')) {
+    return new WindowsAgentError('target_mismatch', 'The point is outside the target window; no input was sent.');
+  }
+  if (haystack.includes('POINT_COVERED')) {
+    return new WindowsAgentError('target_mismatch', 'Another window covers that point; no input was sent.');
+  }
+  if (haystack.includes('ELEMENT_MOVED')) {
+    return new WindowsAgentError('target_mismatch', 'The control is no longer at that point (the UI changed); no input was sent.');
+  }
+  if (haystack.includes('WINDOW_MINIMIZED')) {
+    return new WindowsAgentError('unavailable', 'The target window is minimized; restore it first. No input was sent.');
+  }
+  if (haystack.includes('OCR_UNAVAILABLE')) {
+    return new WindowsAgentError('unavailable', 'Windows text recognition is not available for the current language; install a Windows OCR language pack.');
+  }
   if (haystack.includes('TARGET_MISMATCH')) {
     return new WindowsAgentError('target_mismatch', 'The foreground window is not the intended application; no action was taken.');
   }
