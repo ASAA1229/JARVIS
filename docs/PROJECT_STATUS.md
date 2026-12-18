@@ -1,37 +1,87 @@
 # JARVIS — Cross-device Personal AI Assistant — Project Status
 
-**Last documentation review:** 2026-12-13  
-**Working branch:** `new`  
-**Documentation-only pass:** Yes; no source code, configuration, workflow, test, dependency or deployment files were changed.
+**Review date:** 2026-12-14  
+**Reporting window:** 2026-12-13 00:00–23:59 Asia/Kolkata  
+**Working branch:** new  
+**Code evidence head before this documentation update:** ad9756cb2729258c40f89c2da4ade939da48da88
 
-## Purpose
+## Progress
 
-A local-first, platform-independent personal assistant spanning desktop operating systems and Android/iOS, with coordinated multitasking, voice, memory and controlled app/device actions.
+**Current evidence-based progress: 54.2%** across six registered epics.
 
-## Progress baseline
+Scoring: VERIFIED COMPLETE = 1.00; IMPLEMENTED BUT NOT VERIFIED = 0.75; PARTIALLY COMPLETE = 0.50; NOT STARTED = 0; BLOCKED = 0. Each registered epic is equally weighted. Progress is not release readiness.
 
-- Previous recorded estimate: **76% (historical estimate dated 2026-11-20; not a current measurement)**.
-- Current percentage: **Not recalculated.** The historical estimate must not be presented as today's verified completion.
-- Current overall status: **Active documentation recovery; implementation status requires evidence-based revalidation.**
+Calculation: (5 × 0.50 + 1 × 0.75) / 6 = 54.2%. Earlier estimates are historical and not comparable to this evidence-based baseline.
 
-## Workstream status
+## Component status
 
-| Workstream | Status | Required evidence |
+| Epic | State | Evidence / remaining acceptance |
 |---|---|---|
-| Requirements and scope | Revalidation required | Approved requirements, scope boundaries and acceptance criteria |
-| Development | Not re-assessed | Feature-to-code traceability and open implementation items |
-| Testing | Not re-assessed | Unit, integration, end-to-end, security and regression results |
-| DevOps / CI | Not re-assessed | Pipeline configuration references and recent run outcomes |
-| Operations | Not re-assessed | Monitoring, logging, backup, recovery and support procedures |
-| Release readiness | Not assessed | Release checklist, security review, test evidence and rollback plan |
+| JARVIS-EPIC-01 — Core assistant and orchestration | PARTIALLY COMPLETE | New-head validation, TypeScript, build, automated tests and browser security smoke passed; current phone-enrollment PR browser smoke fails. |
+| JARVIS-EPIC-02 — Local-first AI and memory | PARTIALLY COMPLETE | Local-first configuration is present; offline/local-model and memory behavior still require real-device acceptance. |
+| JARVIS-EPIC-03 — Voice and multimodal interaction | PARTIALLY COMPLETE | Implementation work exists, but wake phrase, interruption, audio privacy and physical microphone acceptance are NOT TESTED. |
+| JARVIS-EPIC-04 — Cross-platform device integration | PARTIALLY COMPLETE | Android APK build and HTTPS LAN listener work merged; physical phone enrollment and cross-device runtime acceptance remain open. |
+| JARVIS-EPIC-05 — Safe actions and approvals | PARTIALLY COMPLETE | Approval-gated social operations merged; live end-to-end approval and action audit acceptance remain open. |
+| JARVIS-EPIC-06 — Engineering and delivery | IMPLEMENTED BUT NOT VERIFIED | New-head CI, SBOM, dependency audit, TypeScript, automated tests and SHA-256 provenance pass; extension-host is skipped and current PR #147 browser smoke fails. |
 
-## Next review
+## Previous-day activity — 13 December
 
-1. Reconcile this document with the current implementation and approved requirements.
-2. Update each epic and pending-work item with evidence, owner and dependency.
-3. Recalculate progress only from verifiable acceptance criteria; do not infer completion from file presence.
-4. Record testing and CI outcomes with run links and timestamps.
+- GitHub activity: 30 commits on new; 16 merged PRs (#130 and #132–#146).
+Merged PRs #130 and #132–#146 (16 total). Important feature merges:
+- #140 WhatsApp OTP owner sign-in; merge commit af65508fb849b5f7e76e8c36fbb2cc70339509e4.
+- #141 social OAuth / Telegram bot linking; merge commit 4f7b258ea2d97c06484ce56452fc621be51871bf.
+- #142 ecosystem registry and drift check; merge commit 7368e03798d1fe76cdd972c6d9f6c2b49036dbff.
+- #143 Telegram phone/code login; merge commit c1d47114b76764057ddf187152abf1eb9afb9223.
+- #144 approval-gated social operations HUD; merge commit 28c3c02951e225b4053207c1649be19864419045.
+- #145 HTTPS LAN listener; merge commit 8a04631a8a08289d6abb6b41987ea736a61538d0.
+- #146 WhatsApp message-text log redaction; merge commit ad9756cb2729258c40f89c2da4ade939da48da88.
 
-## Change control
+PR #147 was opened after the reporting window, at 2026-12-14 00:57 IST; it remains open.
 
-Documentation changes are made on `new`. Promotion must follow `new → dev → main` through pull requests; do not skip stages or merge automatically.
+## CI evidence
+
+- New-head JARVIS CI run 49139928770 on ad9756cb2729258c40f89c2da4ade939da48da88 — PASS. Validation, SBOM generation/lockfile verification, dependency audit, TypeScript check/build, automated tests, browser security smoke, Python release-tooling tests and SHA-256 build manifest/provenance passed.
+- VS Code extension unit tests passed in the same run.
+- Android build passed in the same run.
+- VS Code extension-host job was SKIPPED.
+- PR #143 cross-repository policy run 49105347647 failed because telegram 2.26.22 was not yet in Configuration's approved dependency snapshot. Configuration PR #58 later recorded owner-delegated approval; policy CI 49106525839 passed after that approval.
+- Current open PR #147: JARVIS CI 49163328617 FAIL; Organization gates 49163329870 PASS. Browser smoke timed out at test/browser-smoke.mjs:206 after Playwright Chromium was unavailable and Edge fallback was used. Android build and extension unit tests passed; extension-host and downstream provenance steps were skipped.
+
+## Current-state snapshot
+
+- Repository: public, unarchived; default branch main.
+- Standard branches present: fix, test, new, dev, main.
+- Branch heads at code-evidence snapshot before this documentation-only update: main b0e8d33c9fd3eee7690edc7663a25607107bc965; dev def16c551de8c39b91698e25c309c30d60e72c9b; new ad9756cb2729258c40f89c2da4ade939da48da88; fix and test both b487807f5bd0ab28632a402afa37544a5fd0b7e2.
+- Open issues: 0. Open PR: #147. GitHub releases: none.
+- Current new-head dependency audit passed. Dependabot/code-scanning alert dashboard: NOT VERIFIED.
+- Jenkins execution: NOT VERIFIED; no connected Jenkins evidence.
+- No deployment or release recorded.
+
+## Highest-impact remaining work
+
+1. Resolve PR #147 browser smoke failure and rerun the full suite; do not treat its skipped extension-host as passing.
+2. Test enrollment and signed requests on both physical Android phones and the Windows host.
+3. Complete voice/wake, interruption, offline model and memory privacy acceptance.
+4. Verify approval-gated actions and device-bound identity with real user/runtime tests.
+5. Complete extension-host, recovery and exact-candidate release evidence.
+
+Branch promotion remains owner-controlled and is not a blocker. Paid Nexus integration remains intentionally paused and is not a blocker. No promotion, merge, deployment, setting change or implementation change was performed by this monitoring update.
+
+
+## Monitoring addendum — 2026-12-15
+
+**Previous-day window:** 2026-12-14 00:00–23:59 Asia/Kolkata. PR #147 (`fix-lan-phone-enrollment` → `new`) received 10 commits during the window; the last in-window commit was `f6ddb655f4f19e0aaed63e2e461cf9b2d88d2aa6` at 2026-12-14 21:20 IST. The work advanced QR/LAN enrollment, Ed25519 key handling, proof canonicalization, enrollment approval requests, authenticator approval, owner-token sign-in and the phone HUD/Studio path. PR #148 (`fix-vercel-config` → `new`) added the companion Vercel configuration in commit `69ace85c85334c445aefb5b9dc744bc6919cec8e` at 22:16 IST.
+
+PR #147 CI run 49326952272 failed in browser smoke (`page.waitForFunction` timeout at `test/browser-smoke.mjs:206`); Playwright Chromium was unavailable and Edge fallback was used. The 1,096 automated tests, Android build and VS Code extension unit tests passed; extension-host and downstream provenance/release steps were skipped. Organization gates run 49326953843 passed. PR #148 JARVIS CI run 49339145377 and Organization gates run 49339146887 passed.
+
+**Current-state snapshot (2026-12-15 08:17 IST):** PR #147 remains open at head `b9dfa1492c3b80a8cd348e14df91d3e21e0ac8f4`; its current-day CI run 49383823249 failed and Organization gates 49383824201 passed. PR #148 remains open at head `710ce35ed65ad1e03ddb4a574662826cdf9ef10b`; current-day CI run 49384021657 and gates run 49384022522 passed. The 54.2% score and six epic states remain unchanged; no physical-device acceptance or release is inferred.
+
+## Monitoring addendum — 2026-12-16
+
+**Reporting window:** 2026-12-15 00:00–23:59 Asia/Kolkata. PR #147 received commit `b9dfa1492c3b80a8cd348e14df91d3e21e0ac8f4` at 01:51 IST, enabling the Android HUD WebView microphone path for local wake-word use. The PR currently contains 11 commits across 17 files (696 additions, 53 deletions). CI run 49383823249 failed: 1,096 automated tests passed (2 skipped), Android build and VS Code extension unit tests passed, but browser smoke failed after Playwright Chromium was unavailable and the Edge fallback timed out at `test/browser-smoke.mjs:206`; extension-host and downstream provenance/release steps were skipped. Organization gates run 49383824201 passed.
+
+PR #148 received commit `710ce35ed65ad1e03ddb4a574662826cdf9ef10b` at 01:52 IST, adding Vercel rewrites for companion/HUD routes. JARVIS CI run 49384021657 and Organization gates run 49384022522 passed. PRs #147 and #148 remain open.
+
+Four documentation-only commits advanced `new` to `a971b42e165760e0d5a35dff067658e91bfe3141`; comparison confirms only the four authoritative Markdown tracking files changed. Documentation-head CI run 49450052772 failed in Android dependency resolution because Maven Central returned HTTP 429; the validation job (SBOM, dependency audit, TypeScript, automated tests, browser smoke, release-tooling tests and SHA-256 provenance) and extension unit tests passed, while extension-host was skipped. This is an external rate-limit failure, not evidence of a source regression. The 54.2% score and six epic states remain unchanged.
+
+**Current-state snapshot (2026-12-16 08:50 IST):** PR #147 and #148 remain open; no issues are open. No GitHub release or deployment is recorded. Physical-device acceptance and production hosting remain NOT VERIFIED.

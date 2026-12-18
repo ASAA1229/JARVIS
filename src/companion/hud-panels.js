@@ -1,5 +1,5 @@
 // JARVIS owner panels (J-E10): plugins, workflows, visual workflow composer,
-// developer assistant, memory management and gateway sites (J-E09).
+// developer assistant, memory management, gateway sites (J-E09) and social accounts.
 // Every action is a signed request to a real backend route. State-changing actions
 // become policy-checked tasks; approval-required ones surface the normal HUD
 // approval card. Panels show "unavailable" when a route or session is missing.
@@ -14,6 +14,7 @@
     { id: 'memory', label: 'Memory' },
     { id: 'gateway', label: 'Gateway sites' },
     { id: 'peers', label: 'LAN peers' },
+    { id: 'social', label: 'Social accounts' },
   ];
 
   // ---------- small DOM helpers (no innerHTML: all text is untrusted) ----------
@@ -637,6 +638,175 @@
       el('div', { class: 'op-row' }, [name, newProfiles, create]),
       note('After you approve, reopen this tab to reveal the key once. Keys are stored only as hashes.'),
       status,
+    );
+  };
+})();
+
+// ---------- Social accounts: connect, device code, Telegram bot token, disconnect ----------
+// Talks to /api/integrations/social (signed owner session). Connecting and disconnecting are
+// state changes: when the authenticator is enabled they carry a fresh code (step-up), as the
+// Security panel does. Tokens never reach this page; the server only returns verified status.
+(() => {
+  'use strict';
+  const P = window.JarvisOwnerPanels;
+  if (!P) return;
+  const { el, note, button, api } = P;
+  const BASE = '/api/integrations/social';
+  const NAMES = { instagram: 'Instagram', facebook: 'Facebook', x: 'X (Twitter)', linkedin: 'LinkedIn', youtube: 'YouTube', telegram: 'Telegram bot' };
+  const STATE_LABEL = { not_configured: 'NOT CONFIGURED', disconnected: 'DISCONNECTED', connected: 'CONNECTED', error: 'ERROR' };
+  const STATE_CLASS = { connected: 'op-badge-auto', disconnected: 'op-badge-approval', not_configured: 'op-badge-approval', error: 'op-badge-bad' };
+  // Each render gets a generation number; device-code polling stops when the panel is redrawn.
+  let generation = 0;
+
+  function field(id, labelText, attrs) {
+    const input = el('input', Object.assign({ id, class: 'op-input', autocomplete: 'off' }, attrs || {}));
+    return { input, row: el('div', { class: 'op-row' }, [el('label', { for: id, class: 'op-label', text: labelText }), input]) };
+  }
+
+  P.panels.social = async (body, options) => {
+    const myGeneration = ++generation;
+    const fresh = Boolean(options && options.fresh);
+    const [data, totp] = await Promise.all([
+      api(BASE + (fresh ? '?fresh=1' : '')),
+      api('/api/security/totp/status').catch(() => null),
+    ]);
+    const totpEnabled = Boolean(totp && totp.status === 'ENABLED');
+    const panelStatus = el('div', { class: 'op-status', role: 'status', 'aria-live': 'polite' });
+    const code = field('social-totp', 'Authenticator code', { inputmode: 'numeric', maxlength: '6', autocomplete: 'one-time-code', placeholder: totpEnabled ? '6-digit code' : 'not required (authenticator off)' });
+    /** Adds the step-up code to a state-changing body; the code is single use, so the field is cleared. */
+    function withStepUp(payload) {
+      const value = code.input.value.trim();
+      code.input.value = '';
+      return value ? Object.assign({ totpCode: value }, payload) : payload;
+    }
+    const redraw = (again) => P.panels.social(body, { fresh: again !== false }).catch((error) => P.showUnavailable(body, error));
+    const refresh = button('Refresh', () => redraw(true), { id: 'social-refresh', 'aria-label': 'Refresh social account status (verifies each account with its platform)' });
+
+    const list = el('ul', { class: 'op-list', 'aria-label': 'Social accounts' });
+    for (const account of data.accounts || []) {
+      const id = account.platform;
+      const name = NAMES[id] || id;
+      const status = el('div', { class: 'op-status', role: 'status', 'aria-live': 'polite' });
+      const actions = el('div', { class: 'op-actions' });
+      const extra = el('div', { class: 'op-social-extra' });
+      const headingId = 'social-' + id + '-name';
+      const item = el('li', { class: 'op-item op-social', 'data-platform': id, 'aria-labelledby': headingId }, [
+        el('div', { class: 'op-row' }, [
+          el('strong', { id: headingId, text: name }),
+          el('span', { class: 'op-badge ' + (STATE_CLASS[account.state] || 'op-badge-bad'), 'data-state': account.state, text: STATE_LABEL[account.state] || String(account.state).toUpperCase() }),
+        ]),
+        el('div', { class: 'op-meta', text: account.detail || '' }),
+        account.redirectUri && account.state !== 'connected'
+          ? el('div', { class: 'op-meta' }, ['Redirect URI to register: ', el('code', { class: 'op-code', text: account.redirectUri })])
+          : null,
+        actions, extra, status,
+      ]);
+
+      async function post(path, payload) {
+        return api(BASE + '/' + id + path, 'POST', payload);
+      }
+      const fail = (error) => status.replaceChildren(note(error && error.message ? error.message : 'Request failed.', 'bad'));
+
+      if (id === 'telegram') {
+        const token = field('social-telegram-token', 'Bot token from @BotFather', { type: 'password', spellcheck: 'false' });
+        const connect = button('Connect bot', async () => {
+          const value = token.input.value.trim();
+          if (!value) { status.replaceChildren(note('Paste the bot token first.', 'bad')); token.input.focus(); return; }
+          status.replaceChildren(note('Verifying the bot token with Telegram…'));
+          try {
+            const result = await post('/bot-token', withStepUp({ botToken: value }));
+            token.input.value = '';
+            status.replaceChildren(note('Bot @' + result.botUsername + ' connected.', 'ok'));
+            redraw(false);
+          } catch (error) { token.input.value = ''; fail(error); }
+        }, { id: 'social-telegram-connect' });
+        extra.append(token.row, el('div', { class: 'op-actions' }, [connect]));
+      } else if (account.state !== 'not_configured') {
+        actions.append(button(account.state === 'connected' ? 'Reconnect' : 'Connect', async () => {
+          status.replaceChildren(note('Starting sign-in…'));
+          try {
+            const started = await post('/connect', withStepUp({}));
+            // The sign-in page is the platform's own; it opens in a new tab without access to this page.
+            window.open(started.authorizeUrl, '_blank', 'noopener,noreferrer');
+            const paste = field('social-' + id + '-paste', 'If the browser could not return to JARVIS, paste the full redirected URL here', { type: 'url', spellcheck: 'false' });
+            const finish = button('Finish sign-in', async () => {
+              const value = paste.input.value.trim();
+              if (!value) { status.replaceChildren(note('Paste the redirected URL first.', 'bad')); paste.input.focus(); return; }
+              try {
+                const done = await post('/complete', { callbackUrl: value });
+                paste.input.value = '';
+                status.replaceChildren(note(done.detail || 'Connected.', 'ok'));
+                redraw(true);
+              } catch (error) { fail(error); }
+            }, { id: 'social-' + id + '-finish' });
+            extra.replaceChildren(
+              note('Sign in on ' + name + '\'s page in the new tab (link valid until ' + new Date(started.expiresAt).toLocaleTimeString() + ').'),
+              el('a', { href: started.authorizeUrl, target: '_blank', rel: 'noopener noreferrer', class: 'op-link', text: 'Open the ' + name + ' sign-in page again' }),
+              paste.row, el('div', { class: 'op-actions' }, [finish]),
+            );
+            status.replaceChildren(note('Waiting for you to sign in on ' + name + '. Press Refresh when done.', 'warn'));
+            paste.input.focus();
+          } catch (error) { fail(error); }
+        }, { id: 'social-' + id + '-connect', 'aria-label': 'Connect ' + name + ' (opens its sign-in page in a new tab)' }));
+
+        if (id === 'youtube') {
+          actions.append(button('Sign in with a code', async () => {
+            status.replaceChildren(note('Requesting a sign-in code from Google…'));
+            try {
+              const started = await post('/device/start', withStepUp({}));
+              const userCode = el('code', { class: 'op-secret op-user-code', id: 'social-youtube-user-code', text: started.userCode });
+              extra.replaceChildren(
+                el('p', { class: 'op-note' }, ['On any device open ', el('a', { href: started.verificationUrl, target: '_blank', rel: 'noopener noreferrer', class: 'op-link', text: started.verificationUrl }), ' and enter this code:']),
+                userCode,
+              );
+              status.replaceChildren(note('Waiting for you to enter the code…', 'warn'));
+              const interval = Math.max(1, Number(started.intervalSeconds) || 5) * 1000;
+              const poll = async () => {
+                if (myGeneration !== generation || Date.now() > started.expiresAt) {
+                  if (myGeneration === generation) status.replaceChildren(note('The code expired. Start again.', 'bad'));
+                  return;
+                }
+                try {
+                  const result = await post('/device/poll', { handle: started.handle });
+                  if (result.status === 'pending') { setTimeout(poll, interval); return; }
+                  if (result.status === 'connected') { status.replaceChildren(note('YouTube connected.', 'ok')); redraw(true); return; }
+                  status.replaceChildren(note(result.status === 'denied' ? 'Access was denied on the Google page.' : 'The code expired. Start again.', 'bad'));
+                } catch (error) { fail(error); }
+              };
+              setTimeout(poll, interval);
+            } catch (error) { fail(error); }
+          }, { id: 'social-youtube-device', 'aria-label': 'Connect YouTube with a device code' }));
+        }
+      }
+
+      if (account.state === 'connected' || account.state === 'error') {
+        const disconnect = button('Disconnect', () => {
+          const confirm = button('Confirm disconnect', async () => {
+            status.replaceChildren(note('Disconnecting…'));
+            try {
+              const result = await post('/disconnect', withStepUp({}));
+              status.replaceChildren(note('Disconnected (' + result.revoked.replace(/_/g, ' ') + ').' + (result.note ? ' ' + result.note : ''), result.revoked === 'failed' ? 'warn' : 'ok'));
+              redraw(true);
+            } catch (error) { fail(error); disconnect.focus(); }
+          }, { id: 'social-' + id + '-confirm', class: 'hud-btn-mini op-btn op-btn-danger' });
+          const cancel = button('Cancel', () => { extra.replaceChildren(); disconnect.focus(); }, { id: 'social-' + id + '-cancel' });
+          extra.replaceChildren(el('div', { class: 'op-confirm', role: 'group', 'aria-label': 'Confirm disconnecting ' + name }, [
+            note('Disconnect ' + name + '? JARVIS deletes its stored sign-in and asks the platform to revoke it.', 'warn'),
+            el('div', { class: 'op-actions' }, [confirm, cancel]),
+          ]));
+          confirm.focus();
+        }, { id: 'social-' + id + '-disconnect', 'aria-label': 'Disconnect ' + name });
+        actions.append(disconnect);
+      }
+      list.appendChild(item);
+    }
+
+    body.replaceChildren(
+      note('Accounts link through each platform\'s own sign-in page; JARVIS never sees your password. Publishing and deleting always ask for approval.'),
+      el('div', { class: 'op-row' }, [refresh]),
+      totpEnabled ? code.row : null,
+      list,
+      panelStatus,
     );
   };
 })();

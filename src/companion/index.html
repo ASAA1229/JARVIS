@@ -237,8 +237,11 @@
               <div id="transaction-panel" class="challenge-box hidden">
                 <strong>Enrollment QR · expires in <span id="transaction-countdown">120s</span></strong>
                 <img id="enrollment-qr" class="security-qr" alt="Expiring device enrollment QR code">
-                <p>On the new device, open the companion and enter this code.</p>
-                <code id="enrollment-code" class="code-token"></code>
+                <p>Scan this QR with the phone camera, or paste the link below into the JARVIS Companion app.</p>
+                <p>Phone server URL: <code id="enrollment-server" class="code-token"></code></p>
+                <p>Transaction: <code id="enrollment-transaction" class="code-token"></code></p>
+                <p>One-time code: <code id="enrollment-code" class="code-token"></code></p>
+                <p>Link: <code id="enrollment-link" class="code-token"></code></p>
                 <button id="btn-cancel-transaction" class="btn btn-danger">Cancel enrollment</button>
               </div>
               <h4>Pending enrollment requests</h4><div id="pending-enrollments"><p class="muted">No pending requests.</p></div>

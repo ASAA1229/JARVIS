@@ -49,7 +49,12 @@ const prefs = {
 async function api(path, { method = 'GET', body, signal } = {}) {
   const crypto = window.JarvisDeviceCrypto;
   if (!crypto?.signedFetch) throw new Error('Secure device session unavailable');
-  const response = await crypto.signedFetch(path, { method, ...(body !== undefined ? { body } : {}), ...(signal ? { signal } : {}) });
+  const send = () => crypto.signedFetch(path, { method, ...(body !== undefined ? { body } : {}), ...(signal ? { signal } : {}) });
+  let response = await send();
+  // Sessions are short-lived but the device key is not: renew silently so the owner stays signed in until Sign out.
+  if (response.status === 401 && crypto.restoreSession) {
+    try { await crypto.restoreSession(); response = await send(); } catch { /* fall through with the original 401 */ }
+  }
   const data = await response.json().catch(() => ({}));
   if (!response.ok) {
     const error = new Error(data.error || data.message || `Request failed (HTTP ${response.status})`);
@@ -1073,12 +1078,70 @@ async function ownerLogin(event) {
   }
 }
 
-/** Show the authenticator field up front when the owner has one enabled. */
+/** Show the authenticator field up front when the owner has one enabled, and phone sign-in when configured. */
 async function probeLogin() {
   try {
     const info = await (await fetch('/api/owner/login', { cache: 'no-store' })).json();
     if (info.totpRequired) { $('login-totp').hidden = false; $('login-totp-label').hidden = false; }
+    if (info.phoneLogin) $('phone-form').hidden = false;
   } catch { /* the gate still works without the hint */ }
+}
+
+async function phonePost(path, body) {
+  const response = await fetch(path, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, cache: 'no-store', redirect: 'error', body: JSON.stringify(body),
+  });
+  const result = await response.json().catch(() => ({}));
+  if (!response.ok) throw new Error(result.error || 'Phone sign-in failed');
+  return result;
+}
+
+async function phoneSendCode() {
+  const message = $('gate-message');
+  const button = $('phone-send');
+  const phone = $('phone-number').value.trim();
+  if (!phone) { $('phone-number').focus(); return; }
+  button.disabled = true;
+  message.textContent = 'Sending a code to your WhatsApp...';
+  try {
+    await phonePost('/api/owner/login/phone/request', { phone });
+    message.textContent = 'If that is the owner number, a 6-digit code is on its way on WhatsApp. It expires in 5 minutes.';
+    $('phone-code').hidden = false; $('phone-code-label').hidden = false; $('phone-verify').hidden = false;
+    $('phone-code').focus();
+    button.textContent = 'Send a new code';
+  } catch (error) {
+    message.textContent = error?.message || 'Could not send the code';
+  } finally {
+    setTimeout(() => { button.disabled = false; }, 30000);
+  }
+}
+
+async function phoneLogin(event) {
+  event.preventDefault();
+  const message = $('gate-message');
+  const submit = $('phone-verify');
+  submit.disabled = true;
+  message.textContent = 'Checking the code...';
+  try {
+    const result = await phonePost('/api/owner/login/phone/verify', { phone: $('phone-number').value.trim(), code: $('phone-code').value.trim() });
+    $('phone-code').value = '';
+    await window.JarvisDeviceCrypto.enrollDevice(result.challengeToken, ($('login-name').value || 'Studio browser').trim());
+    await signIn();
+  } catch (error) {
+    message.textContent = error?.message || 'Phone sign-in failed';
+  } finally {
+    submit.disabled = false;
+  }
+}
+
+/** Manual sign-out: revoke this device on the server, then forget its key here. */
+async function signOut() {
+  if (!confirm('Sign out of JARVIS Studio on this browser?')) return;
+  try { await api('/api/session/sign-out', { method: 'POST', body: {} }); } catch (error) {
+    if (error.status !== 401) { notice(error.message || 'Sign-out failed', 'error'); return; }
+  }
+  await window.JarvisDeviceCrypto.forgetDevice?.();
+  location.reload();
 }
 
 async function start() {
@@ -1092,6 +1155,9 @@ async function start() {
 function bind() {
   $('gate-retry').addEventListener('click', signIn);
   $('login-form').addEventListener('submit', ownerLogin);
+  $('phone-send').addEventListener('click', phoneSendCode);
+  $('phone-form').addEventListener('submit', phoneLogin);
+  $('sign-out').addEventListener('click', signOut);
   probeLogin();
   $('new-chat').addEventListener('click', newChat);
   $('sidebar-open').addEventListener('click', openSidebar);

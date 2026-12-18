@@ -19,7 +19,10 @@ document.addEventListener('DOMContentLoaded', () => {
 });
 
 function setupEventListeners() {
-  document.getElementById('btn-create-challenge').addEventListener('click', handleCreateChallenge);
+  document.getElementById('btn-create-challenge').addEventListener('click', async () => {
+    await handleCreateChallenge();
+    if (activeChallenge?.ownerLogin) await handleBrowserDeviceEnrollment();
+  });
   document.getElementById('btn-enroll-browser').addEventListener('click', handleBrowserDeviceEnrollment);
   document.getElementById('btn-revoke-device').addEventListener('click', handleRevokeDevice);
   document.getElementById('btn-send-request').addEventListener('click', handleSendRequest);
@@ -103,11 +106,21 @@ async function handleCreateChallenge() {
       method: 'POST',
       headers: { 'x-owner-control-token': ownerToken },
     });
-    const data = await res.json().catch(() => ({}));
-    if (!res.ok || !data.challengeToken) {
-      if (res.status === 403) {
-        throw new Error('Bootstrap enrollment is closed because an active device exists. Create an enrollment transaction from an authorized owner device, then enter its transaction reference and one-time code below.');
+    let data = await res.json().catch(() => ({}));
+    if (res.status === 403) {
+      // Another device is already active. On the JARVIS host itself the owner can still sign this
+      // browser in with the owner token plus the authenticator code (server enforces loopback-only).
+      data = await ownerHostLogin(ownerToken);
+      if (data.challengeToken) {
+        activeChallenge = { challengeToken: data.challengeToken, expiresAt: Number(data.expiresAt || Date.now() + 120000), ownerLogin: true };
+        token.textContent = data.challengeToken;
+        if (qr) qr.classList.add('hidden');
+        box.classList.remove('hidden');
+        status.textContent = 'Owner sign-in accepted. Enrolling this browser...';
+        return;
       }
+    }
+    if (!res.ok || !data.challengeToken) {
       throw new Error(data.error || 'Enrollment challenge failed with HTTP ' + res.status);
     }
     const expiresAt = Number(data.expiresAt || Date.now() + 120000);
@@ -149,6 +162,27 @@ async function handleCreateChallenge() {
     if (qr) qr.classList.add('hidden');
     alert('Failed to generate challenge: ' + (err instanceof Error ? err.message : 'Unknown error'));
   }
+}
+
+/** Owner sign-in on the JARVIS host: works while other devices are active, asks for the authenticator code when enabled. */
+async function ownerHostLogin(ownerToken) {
+  const post = (totp) => fetch('/api/owner/login', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, cache: 'no-store',
+    body: JSON.stringify({ ownerToken, ...(totp ? { totp } : {}) }),
+  });
+  let res = await post();
+  let data = await res.json().catch(() => ({}));
+  if (res.status === 401 && data.totpRequired) {
+    const totp = window.prompt('Enter the 6-digit code from your authenticator app:');
+    if (!totp) throw new Error('Authenticator code is required to sign this browser in.');
+    res = await post(totp.trim());
+    data = await res.json().catch(() => ({}));
+  }
+  if (res.status === 403) {
+    throw new Error('A device is already enrolled. Open this page on the JARVIS laptop (http://127.0.0.1:3000/companion) to sign in with the owner token, or create an enrollment transaction from an enrolled owner device and enter its reference and code below.');
+  }
+  if (!res.ok || !data.challengeToken) throw new Error(data.error || 'Owner sign-in failed with HTTP ' + res.status);
+  return data;
 }
 
 async function handleBrowserDeviceEnrollment() {
@@ -208,7 +242,7 @@ function updateUIWithDevice() {
   document.getElementById('header-device-name').innerText = currentDevice ? currentDevice.name : 'Enrolled';
   const canManage = Boolean(currentDevice?.permissions?.includes('device:manage:execute'));
   document.getElementById('owner-security').classList.toggle('hidden', !canManage);
-  if (canManage) refreshSecurityPanels();
+  if (canManage) { refreshSecurityPanels(); startPendingEnrollmentPolling(); }
   void fetchNotifications();
   // Schedule listing is user-triggered to avoid competing with a newly submitted request.
 }
@@ -258,7 +292,30 @@ function renderDevices(devices) {
   }
 }
 
+// A phone's enrollment request arrives without any click on this page, so watch for it.
+let pendingEnrollmentTimer = null;
+let lastPendingKey = '';
+function startPendingEnrollmentPolling() {
+  if (pendingEnrollmentTimer) return;
+  pendingEnrollmentTimer = setInterval(async () => {
+    if (document.hidden || !currentDevice?.permissions?.includes('device:manage:execute')) return;
+    try {
+      const result = await signedJson('/api/enrollment/pending');
+      const requests = result.requests || [];
+      const key = requests.map((r) => r.transactionId + ':' + r.requestHash).join('|');
+      if (key === lastPendingKey) return; // do not re-render (and disturb clicks) when nothing changed
+      const isNew = requests.some((r) => !lastPendingKey.includes(r.transactionId));
+      renderPendingEnrollments(requests);
+      if (isNew) {
+        document.getElementById('owner-security')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        addFeedItem('system-pending', 'Phone enrollment request received: enter an authenticator code and select Approve under Pending enrollment requests.');
+      }
+    } catch { /* the next tick retries; session errors surface through the other panels */ }
+  }, 3000);
+}
+
 function renderPendingEnrollments(requests) {
+  lastPendingKey = requests.map((r) => r.transactionId + ':' + r.requestHash).join('|');
   const container = document.getElementById('pending-enrollments'); container.replaceChildren();
   if (!requests.length) { container.textContent = 'No pending requests.'; return; }
   for (const request of requests) {
@@ -269,8 +326,9 @@ function renderPendingEnrollments(requests) {
     details.append(title, meta); row.append(details);
     const approve = document.createElement('button'); approve.className = 'btn btn-primary'; approve.textContent = 'Approve';
     approve.addEventListener('click', async () => {
-      const totpCode = document.getElementById('enrollment-totp-code').value.trim();
-      if (!totpCode) { alert('Enter a fresh authenticator code first.'); return; }
+      const typed = document.getElementById('enrollment-totp-code').value.trim();
+      const totpCode = typed || (window.prompt('Approve "' + (request.deviceName || 'this device') + '": enter the current 6-digit code from your authenticator app (use a new code, not the one used to create the QR):') || '').trim();
+      if (!totpCode) return;
       try { await signedJson('/api/enrollment/approve', 'POST', { transactionId: request.transactionId, requestHash: request.requestHash, totpCode }); document.getElementById('enrollment-totp-code').value = ''; await refreshSecurityPanels(); }
       catch (error) { alert('Approval failed: ' + error.message); }
     });
@@ -317,6 +375,9 @@ async function handleCreateTransaction() {
     activeChallenge = result;
     document.getElementById('enrollment-qr').src = qrData(result.qrSvg);
     document.getElementById('enrollment-code').textContent = result.code;
+    document.getElementById('enrollment-transaction').textContent = result.transactionId;
+    document.getElementById('enrollment-link').textContent = result.link || '';
+    document.getElementById('enrollment-server').textContent = result.serverUrl || 'not configured (set JARVIS_LAN_HOST and JARVIS_LAN_TLS_* on the laptop)';
     document.getElementById('transaction-panel').classList.remove('hidden');
     document.getElementById('enrollment-totp-code').value = '';
     const update = () => {

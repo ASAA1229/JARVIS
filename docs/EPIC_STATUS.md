@@ -1,24 +1,27 @@
 # Epic Status — JARVIS — Cross-device Personal AI Assistant
 
-**Review date:** 2026-12-13  
-**Branch:** `new`
+**Review date:** 2026-12-14  
+**Reporting window:** 2026-12-13 Asia/Kolkata  
+**Evidence head:** new / ad9756cb2729258c40f89c2da4ade939da48da88
 
-This is the current documentation tracking view. Epic states below are planning/revalidation states, not claims that implementation has been completed.
+| Epic | State | Score | Evidence / next acceptance |
+|---|---|---:|---|
+| JARVIS-EPIC-01 — Core assistant and orchestration | PARTIALLY COMPLETE | 0.50 | New-head run 49139928770 passed; PR #147 browser smoke run 49163328617 fails at test/browser-smoke.mjs:206. |
+| JARVIS-EPIC-02 — Local-first AI and memory | PARTIALLY COMPLETE | 0.50 | Local-first configuration exists; offline model, memory privacy and persistence acceptance NOT TESTED. |
+| JARVIS-EPIC-03 — Voice and multimodal interaction | PARTIALLY COMPLETE | 0.50 | Implementation exists; physical wake/microphone/interrupt tests NOT TESTED. |
+| JARVIS-EPIC-04 — Cross-platform device integration | PARTIALLY COMPLETE | 0.50 | Android build and HTTPS LAN listener merged; physical phone enrollment and iOS NOT TESTED. |
+| JARVIS-EPIC-05 — Safe actions and approvals | PARTIALLY COMPLETE | 0.50 | Approval-gated social operations merged; live account and end-to-end approval acceptance open. |
+| JARVIS-EPIC-06 — Engineering and delivery | IMPLEMENTED BUT NOT VERIFIED | 0.75 | CI/SBOM/audit/build/tests/provenance pass; extension-host skipped and PR #147 browser smoke fails. |
 
-| Epic | Name | Status | Exit evidence |
-|---|---|---|---|
-| JARVIS-EPIC-01 | Core assistant and orchestration | In progress / revalidation required | Approved scope, acceptance criteria, implementation traceability and test evidence |
-| JARVIS-EPIC-02 | Local-first AI and memory | In progress / revalidation required | Approved scope, acceptance criteria, implementation traceability and test evidence |
-| JARVIS-EPIC-03 | Voice and multimodal interaction | Planned / revalidation required | Approved scope, acceptance criteria, implementation traceability and test evidence |
-| JARVIS-EPIC-04 | Cross-platform device integration | Planned / revalidation required | Approved scope, acceptance criteria, implementation traceability and test evidence |
-| JARVIS-EPIC-05 | Safe actions and approvals | In progress / revalidation required | Approved scope, acceptance criteria, implementation traceability and test evidence |
-| JARVIS-EPIC-06 | Engineering and delivery | Planned / revalidation required | Approved scope, acceptance criteria, implementation traceability and test evidence |
+**Overall:** 54.2% = (5 × 0.50 + 0.75) / 6.
 
-## Status rules
+The 13 December critical path was dependency approval for telegram 2.26.22; Configuration PR #58 subsequently recorded approval and policy run 49106525839 passed. Current PR #147's browser smoke failure is a separate current-state issue.
 
-- **Planned:** accepted scope exists; implementation has not been verified.
-- **In progress:** some work is known, but completion requires traceable acceptance evidence.
-- **Blocked:** a documented dependency prevents progress; record the dependency and owner.
-- **Complete:** all acceptance criteria pass and required test/release evidence is linked.
 
-No epic is marked complete by this documentation pass.
+## Monitoring addendum — 2026-12-15
+
+**Overall remains 54.2%** (five epics PARTIALLY COMPLETE; JARVIS-EPIC-06 IMPLEMENTED BUT NOT VERIFIED). PR #147 added enrollment, authenticator approval and phone HUD work, but run 49326952272 failed browser smoke after 1,096 automated tests, Android build and extension unit tests passed; extension-host and downstream release steps were skipped. PR #148's companion Vercel configuration passed JARVIS CI 49339145377 and Organization gates 49339146887. No epic is upgraded: browser, extension-host, physical-device and safe-action acceptance remain incomplete.
+
+## Monitoring addendum — 2026-12-16
+
+No 2026-12-15 evidence crossed an epic acceptance threshold. Overall remains **54.2%**: JARVIS-EPIC-01 through JARVIS-EPIC-05 PARTIALLY COMPLETE; JARVIS-EPIC-06 IMPLEMENTED BUT NOT VERIFIED. PR #147's browser smoke failure (49383823249) prevents acceptance of the enrollment/HUD path; PR #148's CI and policy gates passed (49384021657, 49384022522) but do not prove hosting. Documentation-head run 49450052772 was affected by Maven Central HTTP 429 during Android dependency resolution. Physical-device, extension-host and safe-action acceptance remain incomplete.

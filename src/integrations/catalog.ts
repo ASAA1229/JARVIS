@@ -8,6 +8,7 @@
  * Connection and authentication state is not stored here; it comes from each adapter's verified status().
  */
 import type { IntegrationDescriptor } from './types.js';
+import { NOT_OFFERED, SOCIAL_OPERATIONS } from './social/operationCatalog.js';
 
 const PAID_NOTE = 'Paid API tiers need explicit owner authorization before use.';
 
@@ -38,10 +39,18 @@ export const INTEGRATIONS: readonly IntegrationDescriptor[] = [
   },
   {
     id: 'telegram', name: 'Telegram', category: 'communication', platforms: ['windows', 'linux', 'macos', 'android', 'ios'],
-    methods: ['official-api', 'mcp'], linking: ['phone-code', 'qr-code', 'bot-token'], status: 'planned', testing: 'untested', operations: [],
-    permissions: ['Owner account: Telegram API id/hash (free, my.telegram.org), then sign in with the phone number and the code Telegram sends to the app; or a bot token. Stored in the local secret store'],
-    limitations: ['The Bot API can only message users who started the bot; acting as the owner needs the user API (MTProto/TDLib).'],
-    remainingWork: ['Adapter on TDLib or the Bot API', 'Approval-bound send', 'Tests'],
+    // Bot-token linking and owner-account sign-in (phone number + login code, MTProto via GramJS) are implemented.
+    methods: ['official-api', 'mcp'], linking: ['bot-token', 'phone-code', 'qr-code'], status: 'partial', testing: 'unit', operations: [],
+    permissions: [
+      'Bot token from @BotFather, connected from JARVIS (POST /api/integrations/social/telegram/bot-token) or JARVIS_TELEGRAM_BOT_TOKEN; kept in the encrypted local secret store',
+      'Owner account: Telegram API id/hash (free, my.telegram.org) in JARVIS_TELEGRAM_API_ID / JARVIS_TELEGRAM_API_HASH, then sign in with the phone number, the code Telegram sends and the two-step password if set (POST /api/integrations/telegram-user/start, /verify); the session is kept in the encrypted local secret store',
+    ],
+    limitations: [
+      'The Bot API can only message users who started the bot; acting as the owner needs the user API (MTProto/TDLib).',
+      'The owner-account session has full account access, like a Telegram Desktop login; it appears under Settings > Devices and can be ended there or with /logout.',
+      'Bot tokens cannot be revoked through the API; disconnecting deletes the local copy and /revoke in @BotFather invalidates it.',
+    ],
+    remainingWork: ['Approval-bound send', 'Live verification with a real bot and a real owner account'],
   },
   {
     id: 'microsoft-teams', name: 'Microsoft Teams', category: 'communication', platforms: ['windows', 'macos', 'web'],
@@ -98,19 +107,35 @@ export const INTEGRATIONS: readonly IntegrationDescriptor[] = [
   ...([
     ['instagram', 'Instagram', 'Graph API covers business and creator accounts only; personal accounts and personal DMs have no API.'],
     ['facebook', 'Facebook', 'Graph API covers Pages the owner manages; personal profiles and Messenger chats are not available.'],
-    ['x', 'X (Twitter)', `Posting and reading need a paid API tier. ${PAID_NOTE}`],
+    ['x', 'X (Twitter)', `The Free API tier allows posting, deleting and reading the own profile; reading posts needs a paid tier. ${PAID_NOTE}`],
     ['linkedin', 'LinkedIn', 'Posting needs the Share on LinkedIn product; messaging and feed reading are not open to apps.'],
     ['reddit', 'Reddit', 'OAuth API with rate limits; commercial use needs Reddit approval.'],
     ['youtube', 'YouTube', 'YouTube Data API with daily quota; uploads need OAuth consent.'],
-  ] as const).map(([id, name, limitation]): IntegrationDescriptor => ({
-    id, name, category: 'social', platforms: ['web', 'android', 'ios'], methods: ['oauth2', 'official-api'],
-    // Social networks link only through their own sign-in page; none offers phone-number device linking to apps.
-    linking: id === 'youtube' ? ['device-code', 'browser-oauth'] : ['browser-oauth'],
-    status: 'planned', testing: 'untested', operations: [],
-    permissions: ['OAuth2 consent for the narrowest scope that covers the requested operation'],
-    limitations: [limitation, 'Every post, comment or message requires explicit owner approval.'],
-    remainingWork: ['OAuth2 adapter', 'Approval-bound publishing', 'Tests'],
-  })),
+  ] as const).map(([id, name, limitation]): IntegrationDescriptor => {
+    // Account linking (src/integrations/social) exists for these; Reddit is still only planned.
+    const linked = id !== 'reddit';
+    const env = `JARVIS_${id.toUpperCase()}`;
+    return {
+      id, name, category: 'social', platforms: ['web', 'android', 'ios'], methods: ['oauth2', 'official-api'],
+      // Social networks link only through their own sign-in page; none offers phone-number device linking to apps.
+      linking: id === 'youtube' ? ['device-code', 'browser-oauth'] : ['browser-oauth'],
+      status: linked ? 'partial' : 'planned', testing: linked ? 'unit' : 'untested',
+      operations: SOCIAL_OPERATIONS.filter((spec) => spec.platform === id).map(({ operation, description, impact }) => ({ operation, description, impact })),
+      permissions: linked
+        ? [`Owner-registered developer app: ${env}_CLIENT_ID/${env}_CLIENT_SECRET (or the owner client route) and the JARVIS redirect URI`, 'OAuth2 consent on the platform\'s own sign-in page for the default scopes, which cover reading the account\'s own profile and posts and publishing']
+        : ['OAuth2 consent for the narrowest scope that covers the requested operation'],
+      limitations: [
+        limitation,
+        'Every post, comment or message requires explicit owner approval.',
+        ...(id !== 'reddit' ? NOT_OFFERED[id] : []),
+        ...(linked ? ['Operations are tested against mocked platform APIs only; none has been tried against a live account yet.'] : []),
+        // Meta's "Enforce HTTPS" Login setting is on by default for apps created since March 2018
+        // (developers.facebook.com/docs/facebook-login/security, checked 2026-12-13).
+        ...(id === 'instagram' || id === 'facebook' ? ['Meta apps enforce HTTPS redirect URIs by default: register an HTTPS redirect URI and paste the redirected URL into JARVIS when the browser cannot load it.'] : []),
+      ],
+      remainingWork: linked ? ['Live verification with a real account and developer app'] : ['OAuth2 adapter', 'Approval-bound publishing', 'Tests'],
+    };
+  }),
   {
     id: 'snapchat', name: 'Snapchat', category: 'social', platforms: ['android', 'ios'], methods: ['none'], linking: [],
     status: 'blocked', testing: 'untested', operations: [], permissions: [],

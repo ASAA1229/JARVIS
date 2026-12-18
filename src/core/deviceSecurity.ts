@@ -10,7 +10,10 @@ import { DeviceRecord, Permission } from './types.js';
 import { CryptoUtil } from '../crypto/crypto.js';
 import { renameWithRetry } from './atomicRename.js';
 
-export type EnrollmentState = 'WAITING_FOR_SCAN' | 'AWAITING_OWNER_AUTHORIZATION' | 'ENROLLED' | 'REJECTED' | 'CANCELLED' | 'EXPIRED';
+/** How long the owner has to approve a phone's request once it has arrived (the scan window itself stays 2 minutes). */
+const OWNER_APPROVAL_WINDOW_MS = 10 * 60_000;
+
+export type EnrollmentState ='WAITING_FOR_SCAN' | 'AWAITING_OWNER_AUTHORIZATION' | 'ENROLLED' | 'REJECTED' | 'CANCELLED' | 'EXPIRED';
 interface EnrollmentTransaction {
   id: string; tokenHash: string; expiresAt: number; createdAt: number; createdBy: string;
   permissions: Permission[]; state: EnrollmentState; deviceId?: string; request?: { name: string; platform: string; publicKey: string; requestHash: string; requestedAt: number };
@@ -166,7 +169,7 @@ export class DeviceSecurityService {
     catch (error) { this.audit.record('TOTP_FAILURE_STATE_PERSIST_FAILED', {}, undefined); throw error; }
   }
 
-  async createEnrollment(device: DeviceRecord, totpCode: string, permissions: Permission[] = [Permission.SYSTEM_INFO_READ]): Promise<{ transactionId: string; code: string; expiresAt: number; qrSvg: string }> {
+  async createEnrollment(device: DeviceRecord, totpCode: string, permissions: Permission[] = [Permission.SYSTEM_INFO_READ], serverUrl?: string): Promise<{ transactionId: string; code: string; expiresAt: number; qrSvg: string; link: string; serverUrl?: string }> {
     this.expire();
     this.requireManage(device);
     if (!this.verifyStepUp(device, totpCode)) throw new Error('Fresh authenticator verification required');
@@ -178,8 +181,10 @@ export class DeviceSecurityService {
     const transaction: EnrollmentTransaction = { id: transactionId, tokenHash: CryptoUtil.sha256(code), expiresAt, createdAt: Date.now(), createdBy: device.id, permissions: safePermissions, state: 'WAITING_FOR_SCAN' };
     this.audit.record('ENROLLMENT_TRANSACTION_CREATED', { transactionId, expiresAt, permissions: safePermissions }, device.id);
     this.transactions.set(transactionId, transaction);
-    const uri = `jarvis://enroll?transaction=${encodeURIComponent(transactionId)}&code=${encodeURIComponent(code)}`;
-    return { transactionId, code, expiresAt, qrSvg: await QRCode.toString(uri, { type: 'svg', errorCorrectionLevel: 'M', margin: 2, width: 240 }) };
+    // The phone address is only ever the server's own configured HTTPS LAN listener, never a client-supplied value.
+    const phoneUrl = serverUrl && /^https:\/\/[0-9.]+:\d+$/.test(serverUrl) ? serverUrl : undefined;
+    const uri = `jarvis://enroll?transaction=${encodeURIComponent(transactionId)}&code=${encodeURIComponent(code)}${phoneUrl ? `&server=${encodeURIComponent(phoneUrl)}` : ''}`;
+    return { transactionId, code, expiresAt, link: uri, ...(phoneUrl ? { serverUrl: phoneUrl } : {}), qrSvg: await QRCode.toString(uri, { type: 'svg', errorCorrectionLevel: 'M', margin: 2, width: 240 }) };
   }
 
   exchangeEnrollment(input: { transactionId: string; code: string; name: string; platform: string; publicKey: string; proofSignature: string }): { state: EnrollmentState } {
@@ -190,7 +195,15 @@ export class DeviceSecurityService {
     }
     if (!input.name.trim() || input.name.length > 80 || !/^[a-zA-Z0-9 ._-]{1,40}$/.test(input.platform) || !CryptoUtil.isValidEd25519PublicKey(input.publicKey)) throw new Error('Invalid enrollment details');
     if (!/^[A-Za-z0-9+/]{86}==$/.test(input.proofSignature)) throw new Error('Enrollment proof verification failed');
-    if (!/^[A-Za-z0-9+/]{86}==$/.test(input.proofSignature)) throw new Error('Enrollment proof verification failed');
+    // A key that is already on record (active or revoked) can never be enrolled again. Refuse it at scan
+    // time with a clear reason, instead of failing only after the owner approves.
+    const known = this.identity.getDevice(`dev-${CryptoUtil.sha256(input.publicKey).substring(0, 16)}`);
+    if (known) {
+      this.audit.record('ENROLLMENT_EXCHANGE_REJECTED', { reason: 'DUPLICATE_PUBLIC_KEY', deviceId: known.id, status: known.status });
+      throw new Error(known.status === 'ACTIVE'
+        ? 'This device key is already enrolled; this phone is already connected'
+        : 'This device key was revoked and is already enrolled on record; update the JARVIS app (or clear its data) so it creates a new key, then scan a new enrollment QR');
+    }
     const requestHash = CryptoUtil.canonicalHash({ transactionId: tx.id, name: input.name.trim(), platform: input.platform, publicKey: input.publicKey, permissions: tx.permissions, expiresAt: tx.expiresAt });
     const proof = `JARVIS_ENROLLMENT_V1:${tx.id}:${requestHash}:${input.code}`;
     if (!CryptoUtil.verifySignature(proof, input.proofSignature, input.publicKey)) throw new Error('Enrollment proof verification failed');
@@ -200,6 +213,10 @@ export class DeviceSecurityService {
     this.audit.record('ENROLLMENT_REQUEST_RECEIVED', { transactionId: tx.id, deviceName: input.name.trim(), platform: input.platform, requestHash }, tx.createdBy);
     tx.state = 'AWAITING_OWNER_AUTHORIZATION';
     tx.request = { name: input.name.trim(), platform: input.platform, publicKey: input.publicKey, requestHash, requestedAt: Date.now() };
+    // The 2-minute window is for scanning. Once the phone's signed request has arrived, give the owner a
+    // real window to see and approve it; otherwise a late scan expired seconds before the owner could act.
+    // requestHash already bound the original expiresAt, and approval still needs a fresh authenticator code.
+    tx.expiresAt = Math.max(tx.expiresAt, Date.now() + OWNER_APPROVAL_WINDOW_MS);
     return { state: tx.state };
   }
 
