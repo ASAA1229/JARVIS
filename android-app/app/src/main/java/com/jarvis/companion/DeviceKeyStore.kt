@@ -4,8 +4,12 @@ import android.content.Context
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.Base64
-import net.i2p.crypto.eddsa.EdDSASecurityProvider
-import net.i2p.crypto.eddsa.spec.EdDSAGenParameterSpec
+import net.i2p.crypto.eddsa.EdDSAEngine
+import net.i2p.crypto.eddsa.EdDSAPrivateKey
+import net.i2p.crypto.eddsa.EdDSAPublicKey
+import net.i2p.crypto.eddsa.spec.EdDSANamedCurveTable
+import net.i2p.crypto.eddsa.spec.EdDSAPrivateKeySpec
+import net.i2p.crypto.eddsa.spec.EdDSAPublicKeySpec
 import java.security.*
 import java.security.spec.PKCS8EncodedKeySpec
 import javax.crypto.Cipher
@@ -19,18 +23,29 @@ class DeviceKeyStore(context: Context) {
     private val alias = "jarvis_ed25519_wrapping_key"
     private val localDataAlias = "jarvis_local_data_key"
 
-    init { if (Security.getProvider("EdDSA") == null) Security.addProvider(EdDSASecurityProvider()) }
+    // Ed25519 is used through the library classes directly, not through a JCA provider lookup: Android's
+    // provider registry does not serve the library's "EdDSA" entries ("no such algorithm: EdDSA for provider EdDSA").
+    private val ed25519 = EdDSANamedCurveTable.getByName(EdDSANamedCurveTable.ED_25519)
 
     @Synchronized fun publicKeyPem(): String {
         val saved = prefs.getString("public", null)
         if (saved != null && prefs.getString("private", null) != null) return saved
-        val generator = KeyPairGenerator.getInstance("EdDSA", "EdDSA")
-        generator.initialize(EdDSAGenParameterSpec("Ed25519"))
-        val pair = generator.generateKeyPair()
+        // EdDSAPrivateKeySpec keeps a reference to the seed array (no copy) and the stored PKCS#8 form
+        // is that seed. Wiping it here saved an all-zero private key that no longer matched the public
+        // key, so every enrollment proof failed. Give the spec its own copy and wipe only ours.
+        val seed = ByteArray(32).also { SecureRandom().nextBytes(it) }
+        val privateSpec = EdDSAPrivateKeySpec(seed.copyOf(), ed25519)
+        seed.fill(0)
+        val privateKey = EdDSAPrivateKey(privateSpec)
+        val publicKey = EdDSAPublicKey(EdDSAPublicKeySpec(privateSpec.a, ed25519))
+        // Self-check: the key as it will be stored must reproduce this public key.
+        check(EdDSAPrivateKey(PKCS8EncodedKeySpec(privateKey.encoded)).abyte.contentEquals(publicKey.abyte)) {
+            "Device key self-check failed"
+        }
         val pem = "-----BEGIN PUBLIC KEY-----\n" +
-            Base64.encodeToString(pair.public.encoded, Base64.NO_WRAP) +
+            Base64.encodeToString(publicKey.encoded, Base64.NO_WRAP) +
             "\n-----END PUBLIC KEY-----"
-        prefs.edit().putString("public", pem).putString("private", encrypt(pair.private.encoded)).apply()
+        prefs.edit().putString("public", pem).putString("private", encrypt(privateKey.encoded)).apply()
         return pem
     }
 
@@ -42,8 +57,9 @@ class DeviceKeyStore(context: Context) {
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")
         cipher.init(Cipher.DECRYPT_MODE, wrappingKey(), GCMParameterSpec(128, iv))
         val privateBytes = cipher.doFinal(packed.copyOfRange(12, packed.size))
-        val privateKey = KeyFactory.getInstance("EdDSA", "EdDSA").generatePrivate(PKCS8EncodedKeySpec(privateBytes))
-        val signer = Signature.getInstance("EdDSA", "EdDSA")
+        val privateKey = EdDSAPrivateKey(PKCS8EncodedKeySpec(privateBytes))
+        privateBytes.fill(0)
+        val signer = EdDSAEngine(MessageDigest.getInstance(ed25519.hashAlgorithm))
         signer.initSign(privateKey)
         signer.update(payload.toByteArray(Charsets.UTF_8))
         return Base64.encodeToString(signer.sign(), Base64.NO_WRAP)
@@ -63,6 +79,19 @@ class DeviceKeyStore(context: Context) {
             if (store.containsAlias(alias)) store.deleteEntry(alias)
             if (store.containsAlias(localDataAlias)) store.deleteEntry(localDataAlias)
         } catch (_: Exception) { /* a missing wrapping key is already the reset state */ }
+    }
+
+    /**
+     * Start a new enrollment with a brand-new key pair. A key that was enrolled before (and maybe
+     * revoked since) is refused by the laptop, so every new enrollment request uses a fresh identity.
+     * Local encrypted data keeps its own key and is not touched.
+     */
+    @Synchronized fun rotateIdentity() {
+        prefs.edit().remove("public").remove("private").apply()
+        try {
+            val store = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+            if (store.containsAlias(alias)) store.deleteEntry(alias)
+        } catch (_: Exception) { /* no wrapping key yet */ }
     }
 
     fun deviceId(): String {

@@ -1,21 +1,31 @@
 # Release Readiness — JARVIS — Cross-device Personal AI Assistant
 
-**Review date:** 2026-12-13  
-**Branch:** `new`  
-**Overall assessment:** **Not assessed — evidence collection required.**
+**Review date:** 2026-12-14  
+**Evidence head:** new / ad9756cb2729258c40f89c2da4ade939da48da88  
+**Overall assessment:** **NO-GO — browser smoke and device/extension acceptance remain open.**
 
-| Gate | Required evidence | Status |
+| Gate | State | Evidence |
 |---|---|---|
-| Scope freeze | Approved release scope and exclusions | Not assessed |
-| Requirements | Acceptance criteria mapped to delivered capabilities | Not assessed |
-| Development | No unresolved release-blocking implementation defects | Not assessed |
-| Testing | Required unit, integration, end-to-end, regression and security tests pass | Not assessed |
-| CI / DevOps | Required CI jobs pass; skipped jobs explained; artifacts traceable | Not assessed |
-| Security | Authentication, authorization, secrets, dependency and threat reviews complete | Not assessed |
-| Operations | Monitoring, logs, backup, restore and incident procedures documented | Not assessed |
-| Rollback | Tested rollback or recovery procedure and accountable owner | Not assessed |
-| Approval | Required reviewers approve the exact release candidate | Not assessed |
+| Scope and requirements | PARTIALLY COMPLETE | Six epics tracked; platform and device acceptance remain open. |
+| Core build and tests | VERIFIED COMPLETE for current new-head scope | Run 49139928770 passed validation, TypeScript, build, automated tests and browser security smoke. |
+| Dependency security audit | VERIFIED COMPLETE for current new-head scope | Dependency audit passed in run 49139928770. External alert dashboard: NOT VERIFIED. |
+| Android package | VERIFIED COMPLETE for build scope | Android build and debug APK artifact passed in run 49139928770. Physical-device acceptance is separate. |
+| VS Code extension | IMPLEMENTED BUT NOT VERIFIED | Extension unit tests passed; extension-host job SKIPPED. |
+| Browser E2E on open enrollment PR | BLOCKED | PR #147 run 49163328617 failed browser smoke due waitForFunction timeout at test/browser-smoke.mjs:206. |
+| Device identity / LAN enrollment | PARTIALLY COMPLETE | HTTPS listener merged; PR #147 remains open and physical device tests are NOT TESTED. |
+| Safe action approval | PARTIALLY COMPLETE | Approval-gated social operations merged; live account acceptance absent. |
+| Operations / rollback | NOT VERIFIED | Jenkins, recovery and update/rollback acceptance not evidenced. |
+| Owner approval | NOT STARTED | No exact release-candidate approval. |
 
 ## Release decision
 
-No release approval is implied by this document. A release is ready only after all mandatory gates have evidence and the designated approvers accept the release candidate. Promotion must follow `new → dev → main` through pull requests.
+Do not release. First resolve PR #147 browser smoke, complete extension-host and physical-device tests, verify local-first voice/memory and safe-action behavior, and obtain owner approval. No deployment or release tag was recorded. Branch promotion remains owner-controlled; paid Nexus is paused and is not a blocker.
+
+
+## Monitoring addendum — 2026-12-15
+
+**Decision remains NO-GO.** PR #147 browser smoke failed in run 49326952272 at `test/browser-smoke.mjs:206`; current-day head run 49383823249 also failed. Android build and extension unit tests passed, but extension-host and downstream provenance/release steps were skipped. PR #148's static companion deployment config passed CI 49339145377 and policy gates 49339146887; that does not establish production hosting. Physical phone enrollment, authenticator approval, microphone/wake behavior, extension-host, live safe-action approval, rollback and owner approval remain NOT VERIFIED.
+
+## Monitoring addendum — 2026-12-16
+
+**Decision remains NO-GO.** PR #147 run 49383823249 failed browser smoke at `test/browser-smoke.mjs:206`; 1,096 automated tests, Android build and extension unit tests passed, but extension-host and downstream release/provenance steps were skipped. Documentation-head run 49450052772 failed Android dependency resolution with Maven Central HTTP 429, while its main validation and extension unit-test jobs passed. PR #148's CI 49384021657 and Organization gates 49384022522 passed, but this is static hosting configuration, not a production deployment. Physical-device enrollment, authenticator approval, microphone/wake behavior, extension-host, live safe-action approval, rollback and owner release approval remain NOT VERIFIED.

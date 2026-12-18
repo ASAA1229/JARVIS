@@ -1,6 +1,8 @@
 import { REQUEST_ID_HEADER, resolveRequestId } from '../gateway/siteAiGateway.js';
 import { runWithRequestId } from '../core/requestContext.js';
 import { createServer, IncomingMessage, ServerResponse } from 'node:http';
+import { createServer as createHttpsServer } from 'node:https';
+import { checkLanRequest, readLanListenerConfig, type LanListenerConfig } from './lanListener.js';
 import { timingSafeEqual } from 'node:crypto';
 import { readFileSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
@@ -46,12 +48,15 @@ import { IdeRoutes, defaultIdeProvider, isIdePath, type IdeRouteContext } from '
 import { BrowserKeyStore } from '../browser/browserKeys.js';
 import { BrowserStore, BROWSING_COLLECTION, pageToText } from '../browser/browserStore.js';
 import { BrowserRoutes, BROWSER_PREFIX } from './browserRoutes.js';
+import { isSocialRoute, SocialConnectRoutes } from './socialConnectRoutes.js';
+import { handleTelegramUserRoute, isTelegramUserRoute } from './telegramUserRoutes.js';
+import { TelegramUserLogin } from '../integrations/telegram/telegramUserLogin.js';
 import { handleWorkspaceRoute, isWorkspaceRoute } from './workspaceRoutes.js';
 import { handleModelRoute, isModelRoute } from './modelRoutes.js';
 import { handleLanguageRoute, isLanguageRoute, languageServiceFor } from './languageRoutes.js';
 import { ChatPipeline } from '../pipeline/index.js';
 import type { RagService } from '../rag/index.js';
-import { isStudioApiPath, isStudioStaticPath, redirectStudioStatic, StudioRoutes, type StudioDeps } from './studioRoutes.js';
+import { serveStudioStatic, isStudioApiPath, isStudioStaticPath, redirectStudioStatic, StudioRoutes, type StudioDeps } from './studioRoutes.js';
 import { StudioStore } from '../studio/studioStore.js';
 import type { MirrorSources } from '../persistence/mirror.js';
 import { createRagService } from '../rag/index.js';
@@ -72,11 +77,17 @@ import { evaluateRuntimeBudgets, summarizeMeasurements } from '../evaluation/run
 import { AsaaEventProducer, categorizeAuditFailure } from '../integration/asaaEvents.js';
 import { OidcSso, SsoError, SSO_CALLBACK_PATH, SSO_LOGIN_PATH, readOidcConfig } from '../identity/ssoOidc.js';
 import { AndroidCommandQueue } from '../android/commandQueue.js';
+import { phoneOtpLoginFromEnv, type PhoneOtpLogin } from '../identity/phoneOtpLogin.js';
 
 export class JarvisServer {
   private jarvis: JarvisCoreService;
   private server: ReturnType<typeof createServer>;
   private port: number;
+  /** Optional HTTPS listener on the private LAN address for the companion app (off unless JARVIS_LAN_HOST is set). */
+  private readonly lanConfig: LanListenerConfig | undefined;
+  private lanServer?: ReturnType<typeof createHttpsServer>;
+  /** Requests that passed the LAN listener's gate; only these may carry the LAN Host name. */
+  private readonly lanRequests = new WeakSet<IncomingMessage>();
   private readonly ownerControlToken: string | undefined;
   private readonly syncStore: SyncStateStore | undefined;
   private readonly syncService: SyncService | undefined;
@@ -99,6 +110,10 @@ export class JarvisServer {
   /** Failed owner-recovery attempts (timestamps) for rate limiting. */
   private recoveryFailures: number[] = [];
   private ownerLoginFailures: number[] = [];
+  /** Telegram personal-account sign-in (phone number + login code); the session lives in the encrypted secret store. */
+  private telegramUser?: TelegramUserLogin;
+  /** Owner sign-in by phone number + WhatsApp one-time code; undefined unless JARVIS_OWNER_PHONE is set. */
+  private readonly phoneOtpLogin: PhoneOtpLogin | undefined = phoneOtpLoginFromEnv();
   /** Failed owner-token attempts against bootstrap enrollment (separate from the recovery lockout). */
   private enrollmentTokenFailures: number[] = [];
   private readonly conversationSessions: ConversationSessionStore;
@@ -321,12 +336,51 @@ export class JarvisServer {
       this.jarvis.audit.onFailClosed = (reason) => this.asaaEvents.auditIntegrityFailed(categorizeAuditFailure(reason));
     }
     this.server = createServer(this.handleRequest.bind(this));
+    this.lanConfig = readLanListenerConfig(process.env, port);
+  }
+
+  /** Address of the LAN listener once started, for logs and tests. */
+  public lanAddress(): { host: string; port: number } | undefined {
+    const address = this.lanServer?.address();
+    return address && typeof address === 'object' ? { host: address.address, port: address.port } : undefined;
+  }
+
+  private startLanListener(): Promise<void> {
+    const config = this.lanConfig;
+    if (!config) return Promise.resolve();
+    const server = createHttpsServer({ ...config.tls, minVersion: 'TLSv1.2' }, (req, res) => {
+      res.setHeader('Strict-Transport-Security', 'max-age=31536000');
+      const rejection = checkLanRequest(req, config, (sessionId) => this.jarvis.identity.validateDeviceSession(sessionId).valid);
+      if (rejection) {
+        res.writeHead(rejection.status, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
+        res.end(JSON.stringify({ error: rejection.error }));
+        return;
+      }
+      this.lanRequests.add(req);
+      void this.handleRequest(req, res);
+    });
+    server.on('clientError', (_error, socket) => socket.destroy());
+    this.lanServer = server;
+    return new Promise((resolve, reject) => {
+      server.once('error', reject);
+      server.listen(config.port, config.host, () => {
+        server.off('error', reject);
+        console.info(`[JARVIS] Companion LAN listener: https://${config.host}:${config.port} (device API only, private clients only)`);
+        resolve();
+      });
+    });
   }
 
   public start(): Promise<number> {
     return new Promise((resolve, reject) => {
       const onListening = () => {
         this.server.off('error', onError);
+        this.startLanListener().then(onReady, (error: Error) => {
+          this.server.close();
+          reject(new Error(`JARVIS LAN listener could not start: ${error.message}`));
+        });
+      };
+      const onReady = () => {
         this.jarvis.startBackgroundServices();
         // Expire phone commands that nobody touches, so none stays queued or running past its deadline.
         if (!this.androidSweepTimer) {
@@ -368,6 +422,10 @@ export class JarvisServer {
     void this.rag?.close();
     this.approvalRuntime?.repo.close();
     this.approvalRuntime = undefined;
+    if (this.lanServer?.listening) {
+      this.lanServer.closeAllConnections?.();
+      this.lanServer.close();
+    }
     if (!this.server.listening) return Promise.resolve();
 
     return new Promise((resolve, reject) => {
@@ -490,8 +548,9 @@ export class JarvisServer {
     res.setHeader('Cache-Control', 'no-store');
     res.setHeader('Content-Security-Policy', "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'");
 
-    // DNS-rebinding defence: the listener is loopback-only, so only loopback host names are valid.
-    if (req.headers.host !== undefined && !JarvisServer.LOOPBACK_HOST.test(req.headers.host)) {
+    // DNS-rebinding defence: the main listener is loopback-only, so only loopback host names are valid there.
+    // Requests from the LAN listener were already checked against its own host name (see checkLanRequest).
+    if (req.headers.host !== undefined && !JarvisServer.LOOPBACK_HOST.test(req.headers.host) && !this.lanRequests.has(req)) {
       res.writeHead(403, { 'Content-Type': 'application/json' });
       res.end(JSON.stringify({ error: 'Host not allowed' }));
       return;
@@ -532,6 +591,24 @@ export class JarvisServer {
       }
       // Browser extension API: browser key (/ext) or owner session (/admin); loopback only.
       if (url.pathname.startsWith(BROWSER_PREFIX)) return await this.browser.handle(req, res, url);
+      // Social account linking: owner routes plus the loopback OAuth callback (state-bound, single use).
+      if (isTelegramUserRoute(url.pathname)) {
+        this.telegramUser ??= new TelegramUserLogin(this.ownerControlToken ? { ownerControlToken: this.ownerControlToken } : {});
+        return await handleTelegramUserRoute({
+          jarvis: this.jarvis, login: this.telegramUser,
+          readJsonBody: (request, maxBytes) => this.readJsonBody(request, maxBytes),
+          authorize: (request, sessionId, path, body) => this.authorizeSignedRequest(request, sessionId, path, body),
+          json: (response, status, data) => this.jsonResponse(response, status, data),
+        }, req, res, url);
+      }
+      if (isSocialRoute(url.pathname)) {
+        return await new SocialConnectRoutes({
+          jarvis: this.jarvis, connector: this.jarvis.social,
+          readJsonBody: (request, maxBytes) => this.readJsonBody(request, maxBytes),
+          authorize: (request, sessionId, path, body) => this.authorizeSignedRequest(request, sessionId, path, body),
+          json: (response, status, data) => this.jsonResponse(response, status, data),
+        }).handle(req, res, url);
+      }
       // Capability metadata is descriptive only; it does not grant action permissions.
       if (req.method === 'GET' && url.pathname === '/api/capabilities') {
         const requestedPlatform = url.searchParams.get('platform');
@@ -550,7 +627,12 @@ export class JarvisServer {
       }
 
       // Move the legacy Core-hosted Studio URL to the standalone owner Studio listener.
-      if (req.method === 'GET' && isStudioStaticPath(url.pathname)) return redirectStudioStatic(url, res);
+      if (req.method === 'GET' && isStudioStaticPath(url.pathname)) {
+        // On the phone listener the owner Studio page is served here (it signs with the phone's owner
+        // session through the app); on the laptop it keeps redirecting to the loopback Studio service.
+        if (this.lanRequests.has(req)) return serveStudioStatic(url, res);
+        return redirectStudioStatic(url, res);
+      }
       if (isStudioApiPath(url.pathname) && this.studio) return await this.studio.handle(req, res, url);
       if (isRagApiPath(url.pathname) && this.rag) return await this.rag.handle(req, res, url);
       if (isResearchApiPath(url.pathname) && this.researchKnowledge?.research) return await this.researchKnowledge.research.handle(req, res, url);
@@ -766,6 +848,58 @@ export class JarvisServer {
       if (req.method === 'GET' && url.pathname === SSO_LOGIN_PATH) return this.handleSsoLogin(res);
       if (req.method === 'GET' && url.pathname === SSO_CALLBACK_PATH) return await this.handleSsoCallback(req, res, url);
 
+      // Owner sign-in by phone number: a one-time code is sent to the owner's registered number over the linked
+      // WhatsApp account; verifying it issues the same single-use enrollment challenge as the owner-token login,
+      // so the browser enrolls its own device key and stays signed in until it signs out or is revoked.
+      // Host-only unless JARVIS_PHONE_OTP_ALLOW_LAN=true (for the phone app on the trusted LAN over HTTPS).
+      if (req.method === 'POST' && (url.pathname === '/api/owner/login/phone/request' || url.pathname === '/api/owner/login/phone/verify')) {
+        if (!this.ownerControlToken || !this.jarvis.deviceSecurity || !this.phoneOtpLogin) {
+          return this.jsonResponse(res, 503, { error: 'Phone sign-in is not configured (set JARVIS_OWNER_PHONE and link WhatsApp)', code: 'PHONE_LOGIN_NOT_CONFIGURED' });
+        }
+        const remote = req.socket.remoteAddress || '';
+        const loopback = ['127.0.0.1', '::1', '::ffff:127.0.0.1'].includes(remote);
+        const lanAllowed = process.env.JARVIS_PHONE_OTP_ALLOW_LAN === 'true' && Boolean((req.socket as { encrypted?: boolean }).encrypted);
+        if (!loopback && !lanAllowed) {
+          this.jarvis.audit.record('OWNER_PHONE_LOGIN_REJECTED', { reason: 'non_loopback' });
+          return this.jsonResponse(res, 403, { error: 'Phone sign-in is only enabled on the JARVIS host (or the LAN over HTTPS when allowed)' });
+        }
+        const at = Date.now();
+        this.ownerLoginFailures = this.ownerLoginFailures.filter((failedAt) => at - failedAt < 15 * 60_000);
+        if (this.ownerLoginFailures.length >= 5) return this.jsonResponse(res, 429, { error: 'Too many failed sign-in attempts; wait 15 minutes' });
+        const body = await this.readJsonBody(req);
+        if (!this.isJsonObject(body)) return this.jsonResponse(res, 400, { error: 'JSON body must be an object' });
+        if (url.pathname.endsWith('/request')) {
+          const result = await this.phoneOtpLogin.request(body.phone);
+          this.jarvis.audit.record('OWNER_PHONE_OTP_REQUESTED', { outcome: result.status });
+          if (result.status === 'ignored') this.ownerLoginFailures.push(at);
+          if (result.status === 'rate_limited') return this.jsonResponse(res, 429, { error: 'Please wait before requesting another code', retryAfterSeconds: Math.ceil(result.retryAfterMs / 1000) });
+          if (result.status === 'delivery_failed') return this.jsonResponse(res, 503, { error: 'The code could not be delivered over WhatsApp; check that the WhatsApp bridge is running' });
+          // Same answer for any number, so the endpoint does not reveal the owner's number.
+          return this.jsonResponse(res, 202, { sent: true, channel: 'whatsapp', expiresInSeconds: 300 });
+        }
+        const verified = this.phoneOtpLogin.verify(body.phone, body.code);
+        if (!verified.ok) {
+          this.ownerLoginFailures.push(at);
+          this.jarvis.audit.record('OWNER_LOGIN_REJECTED', { reason: `phone_otp_${verified.reason}` });
+          return this.jsonResponse(res, 401, { error: verified.reason === 'expired' ? 'The code has expired; request a new one' : verified.reason === 'locked' ? 'Too many wrong codes; request a new one' : 'Phone sign-in failed' });
+        }
+        const loginChallenge = this.jarvis.identity.createEnrollmentChallenge([Permission.SYSTEM_INFO_READ, Permission.APP_LAUNCH, Permission.DEVICE_MANAGE]);
+        this.jarvis.audit.record('OWNER_LOGIN_CHALLENGE_ISSUED', { method: 'phone_otp' });
+        return this.jsonResponse(res, 201, { challengeToken: loginChallenge.challengeToken, expiresAt: loginChallenge.expiresAt });
+      }
+
+      // Manual sign-out: the calling device revokes itself, so its saved key can never open a session again.
+      if (req.method === 'POST' && url.pathname === '/api/session/sign-out') {
+        const sessionId = req.headers['x-session-id'];
+        if (typeof sessionId !== 'string') return this.jsonResponse(res, 401, { error: 'Missing authenticated device session' });
+        const body = await this.readJsonBody(req);
+        const auth = this.authorizeSignedRequest(req, sessionId, url.pathname, body);
+        if (!auth.valid || !auth.device) return this.jsonResponse(res, 401, { error: auth.error || 'Signed request authentication failed' });
+        if (!this.jarvis.identity.revokeDevice(auth.device.id, 'Owner signed out')) return this.jsonResponse(res, 409, { error: 'Sign-out could not be persisted' });
+        this.jarvis.audit.record('OWNER_SIGNED_OUT', {}, auth.device.id);
+        return this.jsonResponse(res, 200, { signedOut: true });
+      }
+
       // Studio owner login: proves the owner (control token from this machine, plus the authenticator code
       // when one is enabled) and issues a single-use challenge so THIS browser enrolls its own device key.
       // Existing devices stay valid; the Policy Gateway and signed-request model are untouched.
@@ -800,7 +934,7 @@ export class JarvisServer {
         return this.jsonResponse(res, 201, { challengeToken: loginChallenge.challengeToken, expiresAt: loginChallenge.expiresAt, totpRequired: factor.required });
       }
       if (req.method === 'GET' && url.pathname === '/api/owner/login') {
-        return this.jsonResponse(res, 200, { available: Boolean(this.ownerControlToken), totpRequired: this.jarvis.deviceSecurity?.getTotpStatus() === 'ENABLED' });
+        return this.jsonResponse(res, 200, { available: Boolean(this.ownerControlToken), totpRequired: this.jarvis.deviceSecurity?.getTotpStatus() === 'ENABLED', phoneLogin: Boolean(this.ownerControlToken && this.phoneOtpLogin) });
       }
 
       // Create enrollment challenge
@@ -903,7 +1037,8 @@ export class JarvisServer {
         const auth = this.authorizeControl(req, url.pathname, body, 'device:enrollment:create');
         if (!auth.device) return this.jsonResponse(res, auth.status, { error: auth.error });
         if (!this.jarvis.deviceSecurity) return this.jsonResponse(res, 503, { error: 'Owner security is not configured' });
-        const result = await this.jarvis.deviceSecurity.createEnrollment(auth.device, body.totpCode, Array.isArray(body.permissions) ? body.permissions as Permission[] : undefined);
+        const result = await this.jarvis.deviceSecurity.createEnrollment(auth.device, body.totpCode, Array.isArray(body.permissions) ? body.permissions as Permission[] : undefined,
+          this.lanConfig ? `https://${this.lanConfig.host}:${this.lanConfig.port}` : undefined);
         return this.jsonResponse(res, 201, result);
       }
 
@@ -2221,7 +2356,7 @@ export class JarvisServer {
       if (message.startsWith('Authentication failed')) {
         return this.jsonResponse(res, 401, { error: 'Unauthorized session' });
       }
-      if (/authenticator verification required|invalid or unknown|invalid, expired|expired or changed|lacks active device-management|invalid enrollment details|permission allowlist/i.test(message)) {
+      if (/authenticator verification required|invalid or unknown|invalid, expired|expired or changed|lacks active device-management|invalid enrollment details|permission allowlist|already enrolled|enrollment could not be completed/i.test(message)) {
         return this.jsonResponse(res, 403, { error: message });
       }
       // Keep internal exception details in server-side diagnostics only.

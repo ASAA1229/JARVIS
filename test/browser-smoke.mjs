@@ -187,7 +187,8 @@ try {
     throw new Error('Browser enrollment did not update the device identity UI');
   }
 
-  // A second browser cannot use the first-device bootstrap once an active owner device exists.
+  // A second browser cannot use the first-device bootstrap once an active owner device exists. On the JARVIS host
+  // the companion then falls back to the loopback-only owner sign-in (owner token, plus TOTP when enabled).
   const secondContext = await browser.newContext();
   try {
     const secondPage = await secondContext.newPage();
@@ -196,6 +197,9 @@ try {
       if (dialog.type() === 'prompt') await dialog.accept(ownerToken);
       else await dialog.dismiss();
     });
+    const ownerLoginResponse = secondPage.waitForResponse((response) =>
+      response.url().endsWith('/api/owner/login') && response.request().method() === 'POST',
+    );
     const bootstrapResponse = secondPage.waitForResponse((response) =>
       response.url().endsWith('/api/enrollment/challenge') && response.request().method() === 'POST',
     );
@@ -203,8 +207,12 @@ try {
     if ((await bootstrapResponse).status() !== 403) {
       throw new Error('Bootstrap enrollment must remain closed while an active device exists');
     }
+    const ownerLogin = await ownerLoginResponse;
+    if (!ownerLogin.ok()) {
+      throw new Error(`Owner sign-in on the host must succeed with the owner token (HTTP ${ownerLogin.status()})`);
+    }
     await secondPage.waitForFunction(() =>
-      document.getElementById('challenge-status')?.textContent.includes('active device exists'),
+      document.getElementById('challenge-status')?.textContent.includes('Owner sign-in accepted'),
     );
   } finally {
     await secondContext.close();

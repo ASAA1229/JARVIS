@@ -1,4 +1,5 @@
 import { DEVELOPER_OPERATIONS } from '../developer/operations.js';
+import { SOCIAL_OPERATION_IDS } from '../integrations/social/operationCatalog.js';
 import { WORKSPACE_OPERATIONS } from '../workspace/operations.js';
 import { planDeveloperRequest } from '../developer/developerPlanner.js';
 import { WORKFLOW_OPERATIONS } from '../workflows/operations.js';
@@ -128,6 +129,7 @@ export class LocalHeuristicPlanner implements IAIPlannerProvider {
     'whatsapp:send_message',
     'whatsapp:logout',
     ...DEVELOPER_OPERATIONS,
+    ...SOCIAL_OPERATION_IDS,
     ...WORKSPACE_OPERATIONS,
     ...WORKFLOW_OPERATIONS,
     ...GATEWAY_SITE_OPERATIONS,

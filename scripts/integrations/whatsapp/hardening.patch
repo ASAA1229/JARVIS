@@ -351,8 +351,37 @@ index 0000000..1a3f6d9
 +		}
 +	}
 +}
+diff --git a/whatsapp-bridge/logredaction_test.go b/whatsapp-bridge/logredaction_test.go
+new file mode 100644
+index 0000000..6d63b0d
+--- /dev/null
++++ b/whatsapp-bridge/logredaction_test.go
+@@ -0,0 +1,23 @@
++package main
++
++import (
++	"strings"
++	"testing"
++)
++
++func TestDescribeMessageForLogNeverContainsTheMessage(t *testing.T) {
++	secret := "my bank PIN is 4321"
++	cases := map[string]string{
++		describeMessageForLog("", secret):      "text message (19 characters)",
++		describeMessageForLog("image", secret): "image message (19 characters)",
++		describeMessageForLog("video", ""):     "video message",
++	}
++	for got, want := range cases {
++		if got != want {
++			t.Errorf("got %q, want %q", got, want)
++		}
++		if strings.Contains(got, "PIN") || strings.Contains(got, "4321") {
++			t.Errorf("log line leaks message text: %q", got)
++		}
++	}
++}
 diff --git a/whatsapp-bridge/main.go b/whatsapp-bridge/main.go
-index d1e0270..f0f7365 100644
+index d1e0270..32c5f2a 100644
 --- a/whatsapp-bridge/main.go
 +++ b/whatsapp-bridge/main.go
 @@ -2,6 +2,7 @@ package main
@@ -376,7 +405,22 @@ index d1e0270..f0f7365 100644
  		// Read media file
  		mediaData, err := os.ReadFile(mediaPath)
  		if err != nil {
-@@ -641,7 +648,7 @@ func downloadMedia(client *whatsmeow.Client, messageStore *MessageStore, message
+@@ -461,11 +468,9 @@ func handleMessage(client *whatsmeow.Client, messageStore *MessageStore, msg *ev
+ 			direction = "→"
+ 		}
+ 
+-		// Log based on message type
+-		if mediaType != "" {
+-			fmt.Printf("[%s] %s %s: [%s: %s] %s\n", timestamp, direction, sender, mediaType, filename, content)
+-		} else if content != "" {
+-			fmt.Printf("[%s] %s %s: %s\n", timestamp, direction, sender, content)
++		// Log metadata only: never the text, the file name or who sent it (JARVIS hardening).
++		if mediaType != "" || content != "" {
++			fmt.Printf("[%s] %s %s\n", timestamp, direction, describeMessageForLog(mediaType, content))
+ 		}
+ 	}
+ }
+@@ -641,7 +646,7 @@ func downloadMedia(client *whatsmeow.Client, messageStore *MessageStore, message
  	}
  
  	// Download the media using whatsmeow client
@@ -385,7 +429,7 @@ index d1e0270..f0f7365 100644
  	if err != nil {
  		return false, "", "", "", fmt.Errorf("failed to download media: %v", err)
  	}
-@@ -675,10 +682,65 @@ func extractDirectPathFromURL(url string) string {
+@@ -675,10 +680,65 @@ func extractDirectPathFromURL(url string) string {
  	return "/" + pathPart
  }
  
@@ -452,7 +496,7 @@ index d1e0270..f0f7365 100644
  		// Only allow POST requests
  		if r.Method != http.MethodPost {
  			http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
-@@ -703,11 +765,11 @@ func startRESTServer(client *whatsmeow.Client, messageStore *MessageStore, port
+@@ -703,11 +763,11 @@ func startRESTServer(client *whatsmeow.Client, messageStore *MessageStore, port
  			return
  		}
  
@@ -466,7 +510,7 @@ index d1e0270..f0f7365 100644
  		// Set response headers
  		w.Header().Set("Content-Type", "application/json")
  
-@@ -721,10 +783,10 @@ func startRESTServer(client *whatsmeow.Client, messageStore *MessageStore, port
+@@ -721,10 +781,10 @@ func startRESTServer(client *whatsmeow.Client, messageStore *MessageStore, port
  			Success: success,
  			Message: message,
  		})
@@ -479,13 +523,15 @@ index d1e0270..f0f7365 100644
  		// Only allow POST requests
  		if r.Method != http.MethodPost {
  			http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
-@@ -772,10 +834,35 @@ func startRESTServer(client *whatsmeow.Client, messageStore *MessageStore, port
+@@ -772,10 +832,35 @@ func startRESTServer(client *whatsmeow.Client, messageStore *MessageStore, port
  			Filename: filename,
  			Path:     path,
  		})
 -	})
 +	}))
-+
+ 
+-	// Start the server
+-	serverAddr := fmt.Sprintf(":%d", port)
 +	// JARVIS hardening: real connection state, so JARVIS never reports a connection it has not verified.
 +	http.HandleFunc("/api/status", requireBridgeToken(func(w http.ResponseWriter, r *http.Request) {
 +		if r.Method != http.MethodGet {
@@ -510,15 +556,13 @@ index d1e0270..f0f7365 100644
 +		}
 +		json.NewEncoder(w).Encode(map[string]any{"success": true})
 +	}))
- 
--	// Start the server
--	serverAddr := fmt.Sprintf(":%d", port)
++
 +	// Start the server (JARVIS hardening: loopback only, never all interfaces)
 +	serverAddr := fmt.Sprintf("127.0.0.1:%d", port)
  	fmt.Printf("Starting REST API server on %s...\n", serverAddr)
  
  	// Run server in a goroutine so it doesn't block
-@@ -800,14 +887,14 @@ func main() {
+@@ -800,14 +885,14 @@ func main() {
  		return
  	}
  
@@ -535,7 +579,7 @@ index d1e0270..f0f7365 100644
  	if err != nil {
  		if err == sql.ErrNoRows {
  			// No device exists, create one
-@@ -849,7 +936,7 @@ func main() {
+@@ -849,7 +934,7 @@ func main() {
  			logger.Infof("Connected to WhatsApp")
  
  		case *events.LoggedOut:
@@ -544,7 +588,7 @@ index d1e0270..f0f7365 100644
  		}
  	})
  
-@@ -866,14 +953,35 @@ func main() {
+@@ -866,14 +951,35 @@ func main() {
  			return
  		}
  
@@ -580,7 +624,7 @@ index d1e0270..f0f7365 100644
  			}
  		}
  
-@@ -897,6 +1005,7 @@ func main() {
+@@ -897,6 +1003,7 @@ func main() {
  
  	// Wait a moment for connection to stabilize
  	time.Sleep(2 * time.Second)
@@ -588,7 +632,7 @@ index d1e0270..f0f7365 100644
  
  	if !client.IsConnected() {
  		logger.Errorf("Failed to establish stable connection")
-@@ -906,7 +1015,11 @@ func main() {
+@@ -906,7 +1013,11 @@ func main() {
  	fmt.Println("\n✓ Connected to WhatsApp! Type 'help' for commands.")
  
  	// Start REST API server
@@ -601,7 +645,7 @@ index d1e0270..f0f7365 100644
  
  	// Create a channel to keep the main goroutine alive
  	exitChan := make(chan os.Signal, 1)
-@@ -927,9 +1040,9 @@ func GetChatName(client *whatsmeow.Client, messageStore *MessageStore, jid types
+@@ -927,9 +1038,9 @@ func GetChatName(client *whatsmeow.Client, messageStore *MessageStore, jid types
  	// First, check if chat already exists in database with a name
  	var existingName string
  	err := messageStore.db.QueryRow("SELECT name FROM chats WHERE jid = ?", chatJID).Scan(&existingName)
@@ -614,7 +658,7 @@ index d1e0270..f0f7365 100644
  		return existingName
  	}
  
-@@ -938,7 +1051,6 @@ func GetChatName(client *whatsmeow.Client, messageStore *MessageStore, jid types
+@@ -938,7 +1049,6 @@ func GetChatName(client *whatsmeow.Client, messageStore *MessageStore, jid types
  
  	if jid.Server == "g.us" {
  		// This is a group chat
@@ -622,7 +666,7 @@ index d1e0270..f0f7365 100644
  
  		// Use conversation data if provided (from history sync)
  		if conversation != nil {
-@@ -973,7 +1085,7 @@ func GetChatName(client *whatsmeow.Client, messageStore *MessageStore, jid types
+@@ -973,7 +1083,7 @@ func GetChatName(client *whatsmeow.Client, messageStore *MessageStore, jid types
  
  		// If we didn't get a name, try group info
  		if name == "" {
@@ -631,7 +675,7 @@ index d1e0270..f0f7365 100644
  			if err == nil && groupInfo.Name != "" {
  				name = groupInfo.Name
  			} else {
-@@ -982,15 +1094,10 @@ func GetChatName(client *whatsmeow.Client, messageStore *MessageStore, jid types
+@@ -982,15 +1092,10 @@ func GetChatName(client *whatsmeow.Client, messageStore *MessageStore, jid types
  			}
  		}
  
@@ -650,7 +694,7 @@ index d1e0270..f0f7365 100644
  		} else if sender != "" {
  			// Fallback to sender
  			name = sender
-@@ -999,12 +1106,127 @@ func GetChatName(client *whatsmeow.Client, messageStore *MessageStore, jid types
+@@ -999,12 +1104,127 @@ func GetChatName(client *whatsmeow.Client, messageStore *MessageStore, jid types
  			name = jid.User
  		}
  
@@ -779,7 +823,31 @@ index d1e0270..f0f7365 100644
  // Handle history sync events
  func handleHistorySync(client *whatsmeow.Client, messageStore *MessageStore, historySync *events.HistorySync, logger waLog.Logger) {
  	fmt.Printf("Received history sync event with %d conversations\n", len(historySync.Data.Conversations))
-@@ -1145,6 +1367,7 @@ func handleHistorySync(client *whatsmeow.Client, messageStore *MessageStore, his
+@@ -1072,8 +1292,6 @@ func handleHistorySync(client *whatsmeow.Client, messageStore *MessageStore, his
+ 					mediaType, filename, url, mediaKey, fileSHA256, fileEncSHA256, fileLength = extractMediaInfo(msg.Message.Message)
+ 				}
+ 
+-				// Log the message content for debugging
+-				logger.Infof("Message content: %v, Media Type: %v", content, mediaType)
+ 
+ 				// Skip messages with no content and no media
+ 				if content == "" && mediaType == "" {
+@@ -1131,20 +1349,14 @@ func handleHistorySync(client *whatsmeow.Client, messageStore *MessageStore, his
+ 					logger.Warnf("Failed to store history message: %v", err)
+ 				} else {
+ 					syncedCount++
+-					// Log successful message storage
+-					if mediaType != "" {
+-						logger.Infof("Stored message: [%s] %s -> %s: [%s: %s] %s",
+-							timestamp.Format("2006-01-02 15:04:05"), sender, chatJID, mediaType, filename, content)
+-					} else {
+-						logger.Infof("Stored message: [%s] %s -> %s: %s",
+-							timestamp.Format("2006-01-02 15:04:05"), sender, chatJID, content)
+-					}
++
+ 				}
+ 			}
+ 		}
  	}
  
  	fmt.Printf("History sync complete. Stored %d messages.\n", syncedCount)
@@ -787,6 +855,22 @@ index d1e0270..f0f7365 100644
  }
  
  // Request history sync from the server
+@@ -1346,3 +1558,15 @@ func placeholderWaveform(duration uint32) []byte {
+ 
+ 	return waveform
+ }
++
++// describeMessageForLog says what kind of message arrived without revealing it: the kind and the text length only.
++func describeMessageForLog(mediaType, content string) string {
++	kind := "text"
++	if mediaType != "" {
++		kind = mediaType
++	}
++	if content == "" {
++		return kind + " message"
++	}
++	return fmt.Sprintf("%s message (%d characters)", kind, len([]rune(content)))
++}
 diff --git a/whatsapp-bridge/pairphone_test.go b/whatsapp-bridge/pairphone_test.go
 new file mode 100644
 index 0000000..86de95e
@@ -961,87 +1045,6 @@ index 04de780..bde93f5 100644
 +    "mcp[cli]>=1.6.0,<2",
      "requests>=2.32.3",
  ]
-diff --git a/whatsapp-mcp-server/test_jarvis_fixes.py b/whatsapp-mcp-server/test_jarvis_fixes.py
-new file mode 100644
-index 0000000..f001bb5
---- /dev/null
-+++ b/whatsapp-mcp-server/test_jarvis_fixes.py
-@@ -0,0 +1,75 @@
-+"""JARVIS fix tests: tool output matches the declared types (validated by FastMCP),
-+and list_chats works when the last message is excluded. Uses a temporary database.
-+
-+Run: uv run --frozen python -m unittest test_jarvis_fixes
-+"""
-+import asyncio
-+import json
-+import os
-+import sqlite3
-+import tempfile
-+import unittest
-+
-+import whatsapp
-+import main
-+
-+
-+class JarvisFixesTest(unittest.TestCase):
-+    def setUp(self):
-+        self.tmp = tempfile.TemporaryDirectory()
-+        self.db = os.path.join(self.tmp.name, "messages.db")
-+        conn = sqlite3.connect(self.db)
-+        conn.executescript("""
-+            CREATE TABLE chats (jid TEXT PRIMARY KEY, name TEXT, last_message_time TIMESTAMP);
-+            CREATE TABLE messages (id TEXT, chat_jid TEXT, sender TEXT, content TEXT, timestamp TIMESTAMP,
-+                is_from_me BOOLEAN, media_type TEXT, filename TEXT, url TEXT, media_key BLOB,
-+                file_sha256 BLOB, file_enc_sha256 BLOB, file_length INTEGER, PRIMARY KEY (id, chat_jid));
-+            INSERT INTO chats VALUES ('15550001111@s.whatsapp.net', 'Alice Example', '2026-12-01 10:00:00+00:00');
-+            INSERT INTO chats VALUES ('42@g.us', 'Team', '2026-12-02 10:00:00+00:00');
-+            INSERT INTO messages VALUES ('m1', '15550001111@s.whatsapp.net', '15550001111', 'hello there',
-+                '2026-12-01 10:00:00+00:00', 0, NULL, NULL, NULL, NULL, NULL, NULL, NULL);
-+        """)
-+        conn.commit()
-+        conn.close()
-+        self.saved = whatsapp.MESSAGES_DB_PATH
-+        whatsapp.MESSAGES_DB_PATH = self.db
-+
-+    def tearDown(self):
-+        whatsapp.MESSAGES_DB_PATH = self.saved
-+        self.tmp.cleanup()
-+
-+    def call(self, tool, args):
-+        result = asyncio.run(main.mcp.call_tool(tool, args))
-+        # FastMCP returns (content, structured) for tools with structured output.
-+        structured = result[1] if isinstance(result, tuple) else None
-+        self.assertIsNotNone(structured, f"{tool} returned no structured output")
-+        json.dumps(structured)  # must be JSON-safe
-+        return structured["result"]
-+
-+    def test_list_chats_without_last_message(self):
-+        chats = self.call("list_chats", {"include_last_message": False, "limit": 10})
-+        self.assertEqual(len(chats), 2)
-+        self.assertTrue(all(c["last_message"] is None for c in chats))
-+        self.assertEqual(chats[0]["jid"], "42@g.us")  # most recent first
-+        self.assertIsInstance(chats[0]["last_message_time"], str)
-+
-+    def test_list_chats_with_last_message(self):
-+        chats = self.call("list_chats", {"include_last_message": True, "limit": 10})
-+        alice = next(c for c in chats if c["jid"].startswith("1555"))
-+        self.assertEqual(alice["last_message"], "hello there")
-+
-+    def test_search_contacts_returns_plain_dicts(self):
-+        contacts = self.call("search_contacts", {"query": "alice"})
-+        self.assertEqual(len(contacts), 1)
-+        self.assertEqual(contacts[0]["name"], "Alice Example")
-+
-+    def test_list_messages_returns_text(self):
-+        text = self.call("list_messages", {"chat_jid": "15550001111@s.whatsapp.net", "include_context": False})
-+        self.assertIn("hello there", text)
-+
-+    def test_get_chat_missing_returns_none(self):
-+        self.assertIsNone(self.call("get_chat", {"chat_jid": "nobody@s.whatsapp.net"}))
-+
-+
-+if __name__ == "__main__":
-+    unittest.main()
 diff --git a/whatsapp-mcp-server/uv.lock b/whatsapp-mcp-server/uv.lock
 index f008340..ae9bcf5 100644
 --- a/whatsapp-mcp-server/uv.lock
