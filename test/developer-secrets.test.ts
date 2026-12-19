@@ -5,12 +5,12 @@ import { containsSecret, redactSecrets } from '../src/developer/secrets.js';
 test('redacts private keys and common provider credentials', () => {
   const input = [
     '-----BEGIN PRIVATE KEY-----\nprivate-material\n-----END PRIVATE KEY-----',
-    'sk-proj-1234567890abcdefghijklmnop',
-    'ghp_abcdefghijklmnopqrstuvwxyz1234567890',
-    'github_pat_abcdefghijklmnopqrstuvwxyz12345678901234567890',
+    'sk-proj-' + '1234567890abcdefghijklmnop',
+    'ghp_' + 'abcdefghijklmnopqrstuvwxyz1234567890',
+    'github_pat_' + 'abcdefghijklmnopqrstuvwxyz12345678901234567890',
     'xoxb-1234567890-abcdefghijkl',
-    'AKIA1234567890ABCDEF',
-    'AIza12345678901234567890123456789012345',
+    'AKIA' + '1234567890ABCDEF',
+    'AIza' + '12345678901234567890123456789012345',
     'eyJabcdefghijk.abcdefghijk.abcdefghijk',
   ].join('\n');
   const output = redactSecrets(input);

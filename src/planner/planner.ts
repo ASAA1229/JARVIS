@@ -102,6 +102,21 @@ export class LocalHeuristicPlanner implements IAIPlannerProvider {
     'desktop:set_value',
     'desktop:set_toggle',
     'desktop:list_windows',
+    'screen:list_monitors',
+    'screen:observe',
+    'screen:read_text',
+    'desktop:mouse_move',
+    'desktop:mouse_click',
+    'desktop:scroll',
+    'desktop:click_element',
+    'overlay:show_guide',
+    'overlay:show_steps',
+    'overlay:annotate',
+    'overlay:clear',
+    'vscode:status',
+    'vscode:list_extensions',
+    'vscode:open_folder',
+    'vscode:open_file',
     'memory:update',
     'desktop:focus_window',
     'desktop:close_window',
@@ -551,6 +566,46 @@ export class LocalHeuristicPlanner implements IAIPlannerProvider {
           ? 'Will inspect accessible control names only if the foreground process matches the named application; control values are not read.'
           : 'Will inspect accessible control names in the foreground window; control values are not read.',
       };
+    }
+
+    // VS Code adapter: open connected repositories and their files through VS Code's own command line.
+    const VSCODE = String.raw`(?:vs\s*code|vscode|visual\s+studio\s+code)`;
+    const openRepoFile = requestText.match(new RegExp(String.raw`^\s*(?:please\s+)?open\s+(?:the\s+)?(?:file\s+)?["“]?([\w./\\-]+\.[A-Za-z0-9]{1,10})["”]?\s+(?:from|in)\s+(?:the\s+)?([A-Za-z0-9._-]{1,64})\s+(?:repo|repository|project)(?:\s+at\s+line\s+(\d{1,7}))?(?:\s+in\s+${VSCODE})?\s*$`, 'i'));
+    if (openRepoFile) {
+      const line = openRepoFile[3] ? Number(openRepoFile[3]) : undefined;
+      return {
+        intent: 'Open a repository file in VS Code',
+        operations: [{ operation: 'vscode:open_file', parameters: { repo: openRepoFile[2], path: openRepoFile[1], ...(line ? { line } : {}) }, justification: 'Owner named the file and the connected repository' }],
+        confidence: 0.88,
+        explanation: 'Will open the file in the VS Code window for that repository after approval, then confirm it from the window title.',
+      };
+    }
+    const openRepo = requestText.match(new RegExp(String.raw`^\s*(?:please\s+)?open\s+(?:the\s+|my\s+)?([A-Za-z0-9._-]{1,64})\s+(?:repo|repository|project)\s+in\s+${VSCODE}\s*$`, 'i'));
+    if (openRepo) {
+      return {
+        intent: 'Open a connected repository in VS Code',
+        operations: [{ operation: 'vscode:open_folder', parameters: { repo: openRepo[1] }, justification: 'Owner asked to open the repository in VS Code' }],
+        confidence: 0.9,
+        explanation: 'Will open the connected repository in VS Code after approval and confirm the window.',
+      };
+    }
+    if (new RegExp(String.raw`^\s*(?:list|show)\s+(?:my\s+)?(?:installed\s+)?${VSCODE}\s+extensions\s*$`, 'i').test(requestText)) {
+      return { intent: 'List VS Code extensions', operations: [{ operation: 'vscode:list_extensions', parameters: {}, justification: 'Owner asked for installed VS Code extensions' }], confidence: 0.95, explanation: 'Reads the installed extension list from the VS Code command line.' };
+    }
+
+    // Teaching mode: point at a control on screen without clicking it.
+    const showWhere = requestText.match(/\b(?:show|tell)\s+me\s+where\s+(?:the\s+)?["“]?(.+?)["”]?(?:\s+(?:button|control|menu|option|field|tab|link))?\s+is(?:\s+in\s+([A-Za-z0-9._-]{1,64}))?\s*\??$/i);
+    if (showWhere && showWhere[1].trim()) {
+      const expectProcess = showWhere[2]?.replace(/\.exe$/i, '');
+      return {
+        intent: 'Point at a control on screen without acting',
+        operations: [{ operation: 'overlay:show_guide', parameters: { name: showWhere[1].trim(), ...(expectProcess ? { expectProcess } : {}) }, justification: 'Owner asked where a control is' }],
+        confidence: 0.85,
+        explanation: 'Will highlight the matching control on screen. Nothing is clicked.',
+      };
+    }
+    if (/^\s*(?:clear|hide|remove)\s+(?:the\s+)?(?:overlay|highlights?|annotations?|screen\s+marks)\s*$/i.test(requestText)) {
+      return { intent: 'Clear the visual overlay', operations: [{ operation: 'overlay:clear', parameters: {}, justification: 'Owner asked to clear the overlay' }], confidence: 0.95, explanation: 'Removes JARVIS highlights from the screen.' };
     }
 
     const clickControl = requestText.match(/\bclick\s+(?:the\s+)?(?:button|control)\s+(?:named\s+)?["“]?(.+?)["”]?\s*$/i);

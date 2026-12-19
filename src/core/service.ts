@@ -21,6 +21,12 @@ import { WindowsSystemAdapter } from '../adapters/windowsSystem.js';
 import { WindowsAppLauncherAdapter } from '../adapters/windowsAppLauncher.js';
 import { assessBrowserNavigation } from '../adapters/browserSearch.js';
 import { WindowsDesktopAgent, DesktopAction } from '../adapters/windowsDesktopAgent.js';
+import { WindowsScreenDriver } from '../adapters/windowsScreen.js';
+import { ComputerUseEngine } from '../computerUse/engine.js';
+import { NullOverlayRenderer, WindowsOverlayRenderer } from '../adapters/windowsOverlay.js';
+import { OverlayController, isOverlayOperation } from '../overlay/overlayController.js';
+import { VSCODE_WINDOW_TITLES_SCRIPT, VsCodeAdapter, parseTitles } from '../integrations/vscode/vscodeAdapter.js';
+import { PowerShellHost } from '../adapters/powershellHost.js';
 import { WorkspaceFileAdapter } from '../adapters/workspaceFiles.js';
 import { TerminalRunner } from '../adapters/terminalRunner.js';
 import { OutcomeVerifier } from '../verification/verifier.js';
@@ -172,6 +178,10 @@ export class JarvisCoreService {
   public readonly systemAdapter: WindowsSystemAdapter;
   public readonly appAdapter: WindowsAppLauncherAdapter;
   public readonly desktopAgent: WindowsDesktopAgent;
+  /** Observe -> act -> verify engine for screen understanding and pointer input (src/computerUse). */
+  public readonly computerUse: ComputerUseEngine;
+  /** Click-through progress/teaching overlay (src/overlay); JARVIS_OVERLAY=off disables it. */
+  public readonly overlay: OverlayController;
   public readonly fileAdapter: WorkspaceFileAdapter;
   public readonly terminal: TerminalRunner;
   public readonly communications: CommunicationsAdapter;
@@ -226,12 +236,26 @@ export class JarvisCoreService {
     this.systemAdapter = new WindowsSystemAdapter();
     this.appAdapter = new WindowsAppLauncherAdapter();
     this.desktopAgent = new WindowsDesktopAgent();
+    const screenDriver = new WindowsScreenDriver();
+    const overlayEnabled = process.env.JARVIS_OVERLAY !== 'off';
+    this.overlay = new OverlayController(
+      process.platform === 'win32' && overlayEnabled ? new WindowsOverlayRenderer() : new NullOverlayRenderer(),
+      { listMonitors: (signal) => screenDriver.listMonitors(signal), locate: (parameters, signal) => this.computerUse.locate(parameters, signal) },
+      { enabled: overlayEnabled },
+    );
+    this.computerUse = new ComputerUseEngine(screenDriver, { observer: this.overlay });
     this.fileAdapter = new WorkspaceFileAdapter();
     this.terminal = new TerminalRunner(this.fileAdapter);
     this.communications = new CommunicationsAdapter();
     this.integrations.register(new WhatsAppAdapter());
     this.social = new SocialConnector({ ...(ownerControlToken ? { ownerControlToken } : {}) });
     for (const adapter of this.social.adapters()) this.integrations.register(adapter);
+    // VS Code adapter: repositories come only from the developer assistant's connections (read scope).
+    const vscodeWindowHost = new PowerShellHost();
+    this.integrations.register(new VsCodeAdapter({
+      requireRepo: (name) => this.developer.repos.require(name, 'read'),
+      windowTitles: async (signal) => parseTitles(await vscodeWindowHost.run(VSCODE_WINDOW_TITLES_SCRIPT, { timeoutMs: 10_000, signal })),
+    }));
     this.verifier = new OutcomeVerifier();
     this.workspace = new WorkspaceService(statePath ? statePath + '.workspace' : './data/workspace');
     this.developer = new DeveloperAssistant(statePath ? statePath + '.developer' : './data/developer', createConfiguredAgentModelAdapter);
@@ -1106,6 +1130,19 @@ export class JarvisCoreService {
         case 'desktop:focus_window':
         case 'desktop:close_window':
           return this.desktopAgent.execute({ operation: opRequest.operation, parameters } as unknown as DesktopAction, signal);
+        case 'screen:list_monitors':
+        case 'screen:observe':
+        case 'screen:read_text':
+        case 'desktop:mouse_move':
+        case 'desktop:mouse_click':
+        case 'desktop:scroll':
+        case 'desktop:click_element':
+          return this.computerUse.execute(opRequest.operation, parameters, signal);
+        case 'overlay:show_guide':
+        case 'overlay:show_steps':
+        case 'overlay:annotate':
+        case 'overlay:clear':
+          return this.overlay.execute(opRequest.operation, parameters, signal);
         case 'file:list':
           return this.fileAdapter.list(parameters.path);
         case 'file:search':
@@ -1188,6 +1225,10 @@ export class JarvisCoreService {
         queueTimeoutMs: 30_000,
       }, async () => {
         dispatchStarted = true;
+        // Screen tasks show "now / next" on the overlay; other tasks reset it.
+        if (!isOverlayOperation(opRequest.operation) || opRequest.operation === 'overlay:show_guide') {
+          this.overlay.setProgress(taskRecord.requestText, taskRecord.operations ?? [opRequest], taskRecord.operationIndex ?? 0);
+        }
         do {
           attempts++;
           rawResult = await dispatch();

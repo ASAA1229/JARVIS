@@ -6,14 +6,15 @@
 
 | ID | Priority | Area | Pending work | State | Evidence / acceptance required |
 |---|---|---|---|---|---|
-| JARVIS-PW-01 | Critical | Browser validation | Resolve PR #147 browser smoke timeout at test/browser-smoke.mjs:206; verify Playwright Chromium provisioning and Edge fallback. | BLOCKED | PR #147 CI run 49163328617 fails browser smoke; Android and extension unit jobs pass. |
-| JARVIS-PW-02 | High | Device enrollment | Complete QR enrollment and signed LAN request tests on both physical Android phones. | PARTIALLY COMPLETE | PR #145 HTTPS listener merged; PR #147 remains open. Physical device acceptance NOT TESTED. |
-| JARVIS-PW-03 | High | Extension | Run VS Code extension-host integration tests. | NOT TESTED | Extension unit tests pass; extension-host job skipped in 49139928770 and 49163328617. |
+| JARVIS-PW-01 | Critical | Browser validation | Verify Playwright Chromium provisioning and retain browser-smoke evidence for Chromium and Edge fallback. | PARTIALLY COMPLETE | CI #1516 / run 50281791382 passed `test/browser-smoke.mjs` with Edge 159 fallback; Playwright Chromium headless-shell was missing. |
+| JARVIS-PW-02 | High | Device enrollment | Complete QR enrollment and signed LAN request tests on both physical Android phones. | PARTIALLY COMPLETE | PR #145 HTTPS listener and PR #147 LAN QR enrollment merged. Physical device acceptance NOT TESTED. |
+| JARVIS-PW-03 | High | Extension | Run VS Code extension-host integration tests. | NOT TESTED | Extension unit tests pass; extension-host job skipped in 49139928770, 49163328617 and 50388680500. |
 | JARVIS-PW-04 | High | Voice / AI | Verify wake phrase, push-to-talk, interruption, local Ollama offline behavior and categorized memory privacy. | PARTIALLY COMPLETE | Current CI does not prove physical voice or offline runtime acceptance. |
 | JARVIS-PW-05 | High | Safety | Verify approval/denial, exact email approval word, audit trail and social account actions using test accounts. | PARTIALLY COMPLETE | PR #144 merged; manual end-to-end acceptance not evidenced. |
 | JARVIS-PW-06 | Medium | Security | Retain current new-head dependency audit evidence and separately verify GitHub alert dashboard. | NOT VERIFIED | Run 49139928770 dependency audit passed; Dependabot/code-scanning alert access unavailable. |
 | JARVIS-PW-07 | Medium | DevOps | Verify Jenkins build/credential and release pipeline execution. | NOT VERIFIED | No connected Jenkins execution evidence available. |
-| JARVIS-PW-08 | High | Release | Complete exact-candidate regression, extension-host, physical device acceptance and owner release approval. | NOT STARTED | No GitHub release tag or deployment recorded. |
+| JARVIS-PW-08 | High | Release | Complete exact-candidate regression, extension-host, physical device acceptance and owner release approval. | NOT STARTED | Vercel companion static deployment `dpl_GBJYE2ePEy3S9qPyLXawGKA7tVXE` is READY, but no Android/Desktop/iOS release, physical-device acceptance, GitHub release tag or rollback is evidenced. |
+| JARVIS-PW-09 | High | Vercel access intent | Confirm companion production access is intended to be public and app-level controls are sufficient. | NOT VERIFIED | Production SSO protection is `all_except_custom_domains`; password protection and trusted-IP restrictions are disabled; live access verification unavailable. |
 
 ## Approval and dependency history
 
@@ -35,3 +36,10 @@ Owner-controlled branch promotion remains outside this monitor. Paid Nexus remai
 - **High — Android build repeatability:** documentation-head run 49450052772 failed because Maven Central returned HTTP 429 while Gradle resolved Android dependencies. Retry after rate limiting clears; do not treat this transient external response as a dependency vulnerability or source-code defect.
 - **High — PR #148 hosting config:** commit `710ce35ed65ad1e03ddb4a574662826cdf9ef10b`; CI 49384021657 and gates 49384022522 passed. Production Vercel hosting/runtime remains NOT VERIFIED.
 - Physical QR/LAN enrollment, TOTP approval, key rotation, microphone/wake behavior on both phones, extension-host tests, safe-action approval and exact-candidate release approval remain open.
+
+
+## Monitoring addendum — 2026-12-19 (reporting window 2026-12-18)
+
+- **JARVIS-PW-01 — Browser validation is PARTIALLY COMPLETE, not blocked:** run 50281791382 / CI #1516 passed `test/browser-smoke.mjs` using Microsoft Edge 159 fallback after Playwright Chromium headless-shell was missing. Provision/verify Playwright Chromium and retain both-browser evidence before closing the item.
+- **JARVIS-PW-08 — Release remains NOT STARTED:** Vercel companion static deployment `dpl_GBJYE2ePEy3S9qPyLXawGKA7tVXE` is READY, but this does not establish Android/Desktop/iOS release, physical-device acceptance, GitHub release tagging or rollback.
+- **JARVIS-PW-09 — Vercel access intent (High, NOT VERIFIED):** production protection is `all_except_custom_domains`; password protection and trusted-IP restrictions are disabled. Confirm the companion production domain is intended to be public and that app-level access control is sufficient; direct live HTTP/access verification was unavailable.
