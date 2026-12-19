@@ -200,7 +200,7 @@ jobs:
           cmdline-tools-version: 12266719
           packages: 'platform-tools platforms;android-35 build-tools;35.0.0'
       - name: Assemble native Android companion
-        run: gradle -p android-app :app:assembleDebug
+        run: gradle -p android-app :app:assembleDebug :app:testDebugUnitTest
       - name: Publish debug APK artifact
         uses: actions/upload-artifact@v4
         with:

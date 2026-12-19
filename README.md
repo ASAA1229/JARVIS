@@ -88,6 +88,8 @@ The code reads more variables than this (search `src/` for `JARVIS_`).
 
 The Android app enrolls by scanning a QR code shown by the PC. The QR code carries the LAN listener address. The phone holds an Ed25519 key and signs its requests, and it can open the HUD and Studio. `src/companion` can also be deployed to Vercel as a static site (`vercel.json`); the phone app still talks to the PC's device API over the LAN. Physical-device acceptance is still open (see the status docs).
 
+The first screen (companion 0.2.0) uses the HUD's dark theme. A status chip shows Not connected, Waiting for approval or Connected, plus the server host. A guided card walks through the five connection steps (server address, enrollment link, request, owner approval, check and connect), and the next step's button is highlighted. The server must be an HTTPS origin (`https://host` or `https://host:port`, no path). An enrollment QR may carry either the LAN listener address or a public HTTPS host name. To prefill the server field at build time, run `gradle -p android-app :app:assembleDebug -PjarvisDefaultServer=https://jarvis.example.com`. The default is empty, and an address saved on the phone takes precedence. `gradle -p android-app :app:testDebugUnitTest` runs the JVM unit tests for address validation and the guided flow.
+
 ## In review, not merged
 
 - Computer use (screen observation, OCR and pointer control on Windows): PR #153, open against `new`.
