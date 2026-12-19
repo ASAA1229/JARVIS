@@ -373,7 +373,8 @@ export class ComputerUseEngine {
       failureKind: 'cancelled',
       interrupted: true,
       data: { manualTakeover: true },
-      evidence: { operation, manualTakeover: true, attempts },
+      // inputSent is exact: a hand-back happens before this attempt's input, so only an earlier attempt can have sent any.
+      evidence: { operation, manualTakeover: true, attempts, inputSent: attempts.some((a) => a.result === 'sent' || a.result === 'no_change') },
     };
   }
 }
