@@ -11,8 +11,8 @@
 | Dependency security audit | VERIFIED COMPLETE for current new-head scope | Dependency audit passed in run 49139928770. External alert dashboard: NOT VERIFIED. |
 | Android package | VERIFIED COMPLETE for build scope | Android build and debug APK artifact passed in run 49139928770. Physical-device acceptance is separate. |
 | VS Code extension | IMPLEMENTED BUT NOT VERIFIED | Extension unit tests passed; extension-host job SKIPPED. |
-| Browser E2E on open enrollment PR | BLOCKED | PR #147 run 49163328617 failed browser smoke due waitForFunction timeout at test/browser-smoke.mjs:206. |
-| Device identity / LAN enrollment | PARTIALLY COMPLETE | HTTPS listener merged; PR #147 remains open and physical device tests are NOT TESTED. |
+| Browser E2E | PARTIALLY COMPLETE | PR #147 run 49163328617 failed at test/browser-smoke.mjs:206; after PRs #147 and #149 merged, new-head run 50388680500 passed browser smoke via the Edge fallback. Playwright Chromium is not provisioned. (Corrected 2026-12-19.) |
+| Device identity / LAN enrollment | PARTIALLY COMPLETE | HTTPS listener (PR #145) and LAN QR enrollment (PR #147, merged 2026-12-16) are in code; physical device tests are NOT TESTED. |
 | Safe action approval | PARTIALLY COMPLETE | Approval-gated social operations merged; live account acceptance absent. |
 | Operations / rollback | NOT VERIFIED | Jenkins, recovery and update/rollback acceptance not evidenced. |
 | Owner approval | NOT STARTED | No exact release-candidate approval. |
