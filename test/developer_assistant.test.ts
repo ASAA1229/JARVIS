@@ -51,7 +51,7 @@ test('policy: reads need no approval, every git write needs owner approval', () 
 
 test('secret redaction covers common credential formats', () => {
   const input = [
-    'OPENAI_API_KEY=sk-proj-TESTFIXTURE000000000000000000',
+    'OPENAI_API_KEY=sk-proj-' + 'TESTFIXTURE000000000000000000',
     'token: ghp_TESTFIXTURE0000000000000000000000',
     'jrv_0123456789ab_' + 'A'.repeat(43),
     'password = "hunter2hunter2"',

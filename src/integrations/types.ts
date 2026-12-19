@@ -11,7 +11,7 @@ import type { ExecutionResult } from '../core/types.js';
 
 export type IntegrationCategory =
   | 'communication' | 'email-productivity' | 'social' | 'browser-internet' | 'files-media'
-  | 'device-communication' | 'entertainment' | 'system';
+  | 'device-communication' | 'entertainment' | 'system' | 'developer-tools';
 
 export type IntegrationMethod =
   | 'official-api' | 'oauth2' | 'mcp' | 'webhook' | 'local-api' | 'browser-automation' | 'desktop-gui'

@@ -1,0 +1,108 @@
+# JARVIS
+
+JARVIS is a local-first personal AI assistant. A Node.js 24 / TypeScript core runs on the owner's Windows PC and serves a browser HUD. A native Android companion app, a VS Code extension and a browser extension connect to it as separately enrolled clients.
+
+It is a development project and is **not released**. The current evidence-based status, open acceptance gates and the release decision are in [docs/PROJECT_STATUS.md](docs/PROJECT_STATUS.md) and [docs/RELEASE_READINESS.md](docs/RELEASE_READINESS.md). Code being present does not mean it has passed acceptance.
+
+## Repository layout
+
+| Path | What it is |
+|---|---|
+| `src/` | Core assistant: HTTP server and HUD (`server/`, `companion/`), AI provider routing (`ai/`), planner, workflows and scheduler, memory and RAG, policy and approvals, audit, identity, voice, desktop adapters, integrations (WhatsApp, Telegram, social accounts), Studio, site AI gateway |
+| `test/` | Core tests (`node --test`), plus `browser-smoke.mjs` |
+| `vscode-extension/` | `jarvis-learn` VS Code extension (unit and extension-host tests) |
+| `browser-extension/` | Browser extension source; `npm run build:browser-extension` emits Chromium and Firefox builds into `browser-extension/dist/` |
+| `android-app/` | Native Kotlin companion app (`com.jarvis.companion`, minSdk 28, targetSdk 35) |
+| `scripts/` | Release, provenance, backup, owner-token, database and test-runner scripts; `scripts/integrations/whatsapp/` sets up the WhatsApp bridge |
+| `tests/` | Python tests for the release tooling |
+| `contracts/`, `schemas/` | ASAA ecosystem registry contract and release/provenance JSON schemas |
+| `ci/jenkins/`, `Jenkinsfile` | Jenkins pipeline and agent scripts |
+| `deploy/` | Example Caddy reverse-proxy config; `deploy/local/` has PowerShell scripts to install, start, stop, check, roll back and uninstall a local bundle |
+| `docs/` | Status and evidence registers (see below) |
+
+## Run it locally (Windows)
+
+Prerequisites: Node.js 24, npm, Git and Windows 11 (the desktop adapter is Windows-focused). Ollama is the default local model provider.
+
+```powershell
+ollama pull llama3.2:latest
+npm install
+# Create .env in the repo root (it is gitignored), then generate the owner token:
+node scripts/configure-owner-token.mjs
+npm start            # tsx src/index.ts
+```
+
+Open http://127.0.0.1:3000/ for the HUD. The main server binds to loopback only. Keep `.env`, keys, tokens and `data/` out of Git.
+
+Other entry points:
+
+- `npm run studio`: standalone JARVIS Studio (defaults: UI port 54403, API port 54404, core port 3000).
+- `npm run site-key`, `ingest-key`, `ide-key`, `browser-key`: issue client keys for the site AI gateway, ingestion, the VS Code extension and the browser extension.
+- `npm run owner-recovery`: owner recovery helper.
+- `npm run db:check`: database health check, reading `.env` if present.
+
+## Checks
+
+| Command | What it runs |
+|---|---|
+| `npm run lint` | `tsc --noEmit` |
+| `npm run build` | `tsc` |
+| `npm test` | Core `node --test` suite plus the on-site change detection test, with a check that tests do not change the `data/` directory |
+| `npm run test:browser` | Browser security smoke (Playwright Chromium, falling back to an installed Edge) |
+| `npm run test:extension` / `test:extension:host` | VS Code extension unit / extension-host tests |
+| `npm run test:all` | All suites via `scripts/run-all-tests.mjs` |
+| `npm run test:desktop` | Desktop acceptance runner (real Windows host) |
+| `npm run test:ollama` | Checks a local Ollama install |
+| `npm run perf`, `npm run eval` | Performance soak and offline evaluation |
+
+Python release-tooling tests: `python -m unittest discover -s tests -t . -v`.
+
+## Configuration
+
+Settings come from environment variables (usually `.env`). The most common ones:
+
+| Variable | Default | Purpose |
+|---|---|---|
+| `PORT` | `3000` | Main server port (loopback) |
+| `JARVIS_OWNER_CONTROL_TOKEN` | none | Owner token (32 to 256 URL-safe characters); owner enrollment is disabled without it |
+| `OLLAMA_URL`, `OLLAMA_MODEL`, `OLLAMA_TIMEOUT` | `http://localhost:11434` | Local model provider |
+| `JARVIS_EMBED_MODEL` | `nomic-embed-text` | Embedding model for retrieval |
+| `JARVIS_CLOUD_OPENAI_*`, `JARVIS_CLOUD_ANTHROPIC_*`, `JARVIS_CLOUD_GEMINI_*`, `JARVIS_CLOUD_AZURE_OPENAI_*` | unset | Optional cloud providers; used only when configured |
+| `JARVIS_LAN_HOST`, `JARVIS_LAN_PORT`, `JARVIS_LAN_TLS_CERT`, `JARVIS_LAN_TLS_KEY` | port `3443` | Optional HTTPS LAN listener for the phone app (device API and HUD files only, private-network clients only; requires a certificate and key) |
+| `JARVIS_SITE_GATEWAY_PORT`, `JARVIS_SITE_GATEWAY_HOST` | unset, `127.0.0.1` | Optional site AI gateway |
+| `JARVIS_POSTGRES_URL`, `JARVIS_MONGODB_DB`, `JARVIS_MYSQL_URL` | unset | Optional database persistence |
+| `JARVIS_RAG_STORE` and `JARVIS_RAG_*` | `local` (SQLite) | Document RAG store and connectors |
+| `JARVIS_WAKE_PHRASE`, `JARVIS_WHISPER_*`, `JARVIS_PIPER_*` | | Voice: wake phrase, local speech recognition and speech output |
+| `JARVIS_OWNER_PHONE` | unset | Owner phone number for WhatsApp one-time-code sign-in |
+| `JARVIS_TELEGRAM_*` | unset | Telegram bot and owner-account sign-in |
+
+The code reads more variables than this (search `src/` for `JARVIS_`).
+
+## Integrations
+
+- **WhatsApp:** a local WhatsApp MCP bridge, set up with `node scripts/integrations/whatsapp/whatsapp-mcp.mjs setup` and started (and paired) with `... whatsapp-mcp.mjs bridge`. It listens on loopback port 38080, is protected by a token and logs only the message kind and length. It is used for messaging and for one-time-code owner sign-in.
+- **Telegram:** bot linking and owner-account sign-in by phone number and login code.
+- **Social accounts:** OAuth connections. Posting and other account operations wait for approval in the HUD.
+
+## Phone companion
+
+The Android app enrolls by scanning a QR code shown by the PC. The QR code carries the LAN listener address. The phone holds an Ed25519 key and signs its requests, and it can open the HUD and Studio. `src/companion` can also be deployed to Vercel as a static site (`vercel.json`); the phone app still talks to the PC's device API over the LAN. Physical-device acceptance is still open (see the status docs).
+
+## In review, not merged
+
+- Computer use (screen observation, OCR and pointer control on Windows): PR #153, open against `new`.
+
+## CI
+
+- `.github/workflows/ci.yml` (JARVIS CI): runs on pushes to `new`, `test`, `fix` and `fix-*`, and on pull requests into `new`/`dev`. It runs SBOM and lockfile verification, a dependency audit, type check and build, the core tests, the browser smoke test, the Python release-tooling tests and SHA-256 provenance on Windows. Separate jobs run the VS Code extension unit tests and the Android build. The extension-host job is currently skipped.
+- `.github/workflows/android-apk.yml`: builds the debug APK when `android-app/**` changes on `new`.
+- `.github/workflows/organization-gates.yml`: organization change-control and cross-repository policy checks on pull requests.
+
+## Status documents
+
+- [Project status](docs/PROJECT_STATUS.md): progress score, component states, CI evidence
+- [Epic register](docs/EPIC_REGISTER.md) and [epic status](docs/EPIC_STATUS.md)
+- [Pending work register](docs/PENDING_WORK_REGISTER.md)
+- [Release readiness](docs/RELEASE_READINESS.md)
+
+Branches: work goes on `fix-<topic>` branches with pull requests into `new`. Promotion `new` → `dev` → `main` is controlled by the owner.

@@ -264,6 +264,27 @@ export function parseReadback(output: string): InsertionReadback | null {
  * Windows-side interaction adapter. It acts on the current foreground window
  * only. The caller must authorize each action through PolicyGateway first.
  */
+/**
+ * PowerShell prelude shared by every foreground-acting adapter: resolves the
+ * foreground window ($foregroundHwnd, $foregroundPid, $foreground), refuses
+ * payment/financial windows and a locked desktop, and pins the expected process.
+ * `expectProcess` must already be validated as a plain process name.
+ */
+export function buildForegroundGuardScript(expectProcess?: string): string {
+  return [
+    "$ErrorActionPreference = \"Stop\"",
+    "Add-Type -TypeDefinition 'using System; using System.Runtime.InteropServices; public class JarvisForeground { [DllImport(\"user32.dll\")] public static extern IntPtr GetForegroundWindow(); [DllImport(\"user32.dll\")] public static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint processId); }' -ErrorAction SilentlyContinue",
+    "$foregroundHwnd = [JarvisForeground]::GetForegroundWindow()",
+    "if ($foregroundHwnd -eq [IntPtr]::Zero) { throw 'NO_FOREGROUND_WINDOW' }",
+    "$foregroundPid = [uint32]0",
+    "[void][JarvisForeground]::GetWindowThreadProcessId($foregroundHwnd, [ref]$foregroundPid)",
+    "$foreground = Get-Process -Id $foregroundPid -ErrorAction Stop",
+    "if (($foreground.ProcessName + ' ' + $foreground.MainWindowTitle) -match '" + PAYMENT_POWERSHELL_PATTERN + "') { throw 'JARVIS policy blocks interaction with financial/payment applications or windows.' }",
+    LOCKED_DESKTOP_GUARD,
+    ...(expectProcess ? ["if ($foreground.ProcessName -ne '" + expectProcess + "') { throw 'TARGET_MISMATCH' }"] : []),
+  ].join('; ');
+}
+
 export class WindowsDesktopAgent {
   private readonly windows = new WindowsWindowManager();
 
@@ -279,18 +300,7 @@ export class WindowsDesktopAgent {
   }
 
   private foregroundWindowGuard(expectProcess?: string): string {
-    return [
-      "$ErrorActionPreference = \"Stop\"",
-      "Add-Type -TypeDefinition 'using System; using System.Runtime.InteropServices; public class JarvisForeground { [DllImport(\"user32.dll\")] public static extern IntPtr GetForegroundWindow(); [DllImport(\"user32.dll\")] public static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint processId); }' -ErrorAction SilentlyContinue",
-      "$foregroundHwnd = [JarvisForeground]::GetForegroundWindow()",
-      "if ($foregroundHwnd -eq [IntPtr]::Zero) { throw 'NO_FOREGROUND_WINDOW' }",
-      "$foregroundPid = [uint32]0",
-      "[void][JarvisForeground]::GetWindowThreadProcessId($foregroundHwnd, [ref]$foregroundPid)",
-      "$foreground = Get-Process -Id $foregroundPid -ErrorAction Stop",
-      "if (($foreground.ProcessName + ' ' + $foreground.MainWindowTitle) -match '" + PAYMENT_POWERSHELL_PATTERN + "') { throw 'JARVIS policy blocks interaction with financial/payment applications or windows.' }",
-      LOCKED_DESKTOP_GUARD,
-      ...(expectProcess ? ["if ($foreground.ProcessName -ne '" + expectProcess + "') { throw 'TARGET_MISMATCH' }"] : []),
-    ].join('; ');
+    return buildForegroundGuardScript(expectProcess);
   }
 
   private async runPowerShell(script: string, signal?: AbortSignal): Promise<string> {

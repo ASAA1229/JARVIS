@@ -193,6 +193,24 @@ export const INTEGRATIONS: readonly IntegrationDescriptor[] = [
     limitations: ['Most games expose no API; control is limited to launch, focus and media keys. Purchases are always blocked without approval.'],
     remainingWork: ['Launcher discovery (Steam, Epic, Xbox app)', 'Media key control', 'Tests'],
   },
+  // ---------------------------------------------------------------- developer tools
+  {
+    id: 'vscode', name: 'Visual Studio Code', category: 'developer-tools', platforms: ['windows'],
+    methods: ['local-api', 'desktop-gui'], linking: ['none'], status: 'partial', testing: 'unit',
+    operations: [
+      { operation: 'vscode:status', description: 'Check that VS Code is installed and its command line responds', impact: 'read' },
+      { operation: 'vscode:list_extensions', description: 'List installed VS Code extensions', impact: 'read' },
+      { operation: 'vscode:open_folder', description: 'Open a connected repository in VS Code', impact: 'write' },
+      { operation: 'vscode:open_file', description: 'Open a file of a connected repository at a line', impact: 'write' },
+    ],
+    permissions: ['Visual Studio Code installed for the Windows user (or JARVIS_VSCODE_HOME)', 'The repository connected to the developer assistant with the read scope'],
+    limitations: [
+      'Only files inside connected repositories can be opened; secret and credential files are refused.',
+      'Opening is confirmed from VS Code window titles; a custom window.title setting prevents confirmation, and the cursor line is not verified.',
+      'Reading the Problems panel and running VS Code tasks need the JARVIS VS Code extension bridge (not yet built); use dev:run_script for tests and builds.',
+    ],
+    remainingWork: ['Extension bridge for diagnostics, tasks and commands', 'macOS and Linux CLI discovery'],
+  },
   // ---------------------------------------------------------------- installed applications and system
   {
     id: 'desktop-apps', name: 'Installed desktop applications', category: 'system', platforms: ['windows'],

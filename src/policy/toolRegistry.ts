@@ -110,6 +110,28 @@ export const TOOL_REGISTRY: ReadonlyMap<string, PolicyRule> = new Map<string, Po
   // name listings need no approval; everything that reads content, changes state,
   // runs a process, or schedules future work requires a fresh single-use approval.
   ...([
+    // Computer use (src/computerUse). Element structure and monitor layout are read-only like
+    // desktop:inspect_window; recognised screen text is content, so it needs approval like file:read.
+    // Pointer input is approved per exact target/point and expectation.
+    ['screen:list_monitors', Permission.APP_LAUNCH, RiskTier.LOW, false, []],
+    ['screen:observe', Permission.APP_LAUNCH, RiskTier.LOW, false, ['expectProcess']],
+    ['screen:read_text', Permission.APP_LAUNCH, RiskTier.MEDIUM, true, ['expectProcess']],
+    ['desktop:mouse_move', Permission.APP_LAUNCH, RiskTier.MEDIUM, true, ['x', 'y', 'expectProcess']],
+    ['desktop:scroll', Permission.APP_LAUNCH, RiskTier.MEDIUM, true, ['direction', 'amount', 'x', 'y', 'expectProcess', 'expect', 'retries']],
+    ['desktop:mouse_click', Permission.APP_LAUNCH, RiskTier.HIGH, true, ['x', 'y', 'button', 'clicks', 'expectProcess', 'expect', 'retries']],
+    ['desktop:click_element', Permission.APP_LAUNCH, RiskTier.HIGH, true, ['name', 'automationId', 'controlType', 'text', 'index', 'button', 'clicks', 'expectProcess', 'expect', 'retries']],
+    // Visual overlay (src/overlay): drawing only, in a click-through window that is never focused and is
+    // excluded from capture. Nothing in any application is clicked or changed, so no approval is needed.
+    ['overlay:show_guide', Permission.APP_LAUNCH, RiskTier.LOW, false, ['name', 'automationId', 'controlType', 'text', 'index', 'expectProcess', 'note', 'ttlSeconds']],
+    ['overlay:show_steps', Permission.APP_LAUNCH, RiskTier.LOW, false, ['title', 'steps', 'current', 'ttlSeconds']],
+    ['overlay:annotate', Permission.APP_LAUNCH, RiskTier.LOW, false, ['shapes', 'ttlSeconds']],
+    ['overlay:clear', Permission.APP_LAUNCH, RiskTier.LOW, false, []],
+    // VS Code application adapter (src/integrations/vscode): opening a connected repository or one of its files
+    // changes what is on screen, so it needs approval like app:launch; status and extensions are read-only.
+    ['vscode:status', Permission.APP_LAUNCH, RiskTier.LOW, false, []],
+    ['vscode:list_extensions', Permission.APP_LAUNCH, RiskTier.LOW, false, []],
+    ['vscode:open_folder', Permission.APP_LAUNCH, RiskTier.MEDIUM, true, ['repo']],
+    ['vscode:open_file', Permission.APP_LAUNCH, RiskTier.MEDIUM, true, ['repo', 'path', 'line', 'column']],
     ['desktop:list_windows', Permission.APP_LAUNCH, RiskTier.LOW, false, []],
     ['desktop:focus_window', Permission.APP_LAUNCH, RiskTier.MEDIUM, true, ['processName', 'titleContains']],
     ['desktop:close_window', Permission.APP_LAUNCH, RiskTier.HIGH, true, ['pid', 'processName', 'titleContains']],
@@ -271,6 +293,7 @@ const PARAMETER_TYPES: Readonly<Record<string, ParameterType>> = {
   path: 'string', query: 'string', text: 'string', content: 'string', find: 'string', replace: 'string',
   command: 'string', cwd: 'string', quarantineId: 'string', requestText: 'string', automationId: 'string',
   repo: 'string', root: 'string', to: 'string', diff: 'string', baseHash: 'string', branch: 'string', script: 'string', suggestionId: 'string', direction: 'string',
+  controlType: 'string', button: 'string', note: 'string', steps: 'array',
   args: 'array', keys: 'array',
 };
 
