@@ -6,16 +6,16 @@
 
 | Epic | State | Score | Evidence / next acceptance |
 |---|---|---:|---|
-| JARVIS-EPIC-01 — Core assistant and orchestration | PARTIALLY COMPLETE | 0.50 | New-head run 49139928770 passed; PR #147 browser smoke run 49163328617 fails at test/browser-smoke.mjs:206. |
+| JARVIS-EPIC-01 — Core assistant and orchestration | PARTIALLY COMPLETE | 0.50 | New-head run 49139928770 passed; PR #147's browser smoke failure (run 49163328617) was fixed by PR #149, and new-head run 50388680500 passed via the Edge fallback. |
 | JARVIS-EPIC-02 — Local-first AI and memory | PARTIALLY COMPLETE | 0.50 | Local-first configuration exists; offline model, memory privacy and persistence acceptance NOT TESTED. |
 | JARVIS-EPIC-03 — Voice and multimodal interaction | PARTIALLY COMPLETE | 0.50 | Implementation exists; physical wake/microphone/interrupt tests NOT TESTED. |
 | JARVIS-EPIC-04 — Cross-platform device integration | PARTIALLY COMPLETE | 0.50 | Android build and HTTPS LAN listener merged; physical phone enrollment and iOS NOT TESTED. |
 | JARVIS-EPIC-05 — Safe actions and approvals | PARTIALLY COMPLETE | 0.50 | Approval-gated social operations merged; live account and end-to-end approval acceptance open. |
-| JARVIS-EPIC-06 — Engineering and delivery | IMPLEMENTED BUT NOT VERIFIED | 0.75 | CI/SBOM/audit/build/tests/provenance pass; extension-host skipped and PR #147 browser smoke fails. |
+| JARVIS-EPIC-06 — Engineering and delivery | IMPLEMENTED BUT NOT VERIFIED | 0.75 | CI/SBOM/audit/build/tests/provenance pass; extension-host skipped; browser smoke passes only via the Edge fallback. |
 
 **Overall:** 54.2% = (5 × 0.50 + 0.75) / 6.
 
-The 13 December critical path was dependency approval for telegram 2.26.22; Configuration PR #58 subsequently recorded approval and policy run 49106525839 passed. Current PR #147's browser smoke failure is a separate current-state issue.
+The 13 December critical path was dependency approval for telegram 2.26.22; Configuration PR #58 subsequently recorded approval and policy run 49106525839 passed. PR #147's browser smoke failure was a separate issue; PRs #147 and #149 merged and new-head browser smoke passes (corrected 2026-12-19).
 
 
 ## Monitoring addendum — 2026-12-15

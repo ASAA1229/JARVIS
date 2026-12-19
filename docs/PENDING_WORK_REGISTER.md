@@ -7,8 +7,8 @@
 | ID | Priority | Area | Pending work | State | Evidence / acceptance required |
 |---|---|---|---|---|---|
 | JARVIS-PW-01 | Critical | Browser validation | Verify Playwright Chromium provisioning and retain browser-smoke evidence for Chromium and Edge fallback. | PARTIALLY COMPLETE | CI #1516 / run 50281791382 passed `test/browser-smoke.mjs` with Edge 159 fallback; Playwright Chromium headless-shell was missing. |
-| JARVIS-PW-02 | High | Device enrollment | Complete QR enrollment and signed LAN request tests on both physical Android phones. | PARTIALLY COMPLETE | PR #145 HTTPS listener merged; PR #147 remains open. Physical device acceptance NOT TESTED. |
-| JARVIS-PW-03 | High | Extension | Run VS Code extension-host integration tests. | NOT TESTED | Extension unit tests pass; extension-host job skipped in 49139928770 and 49163328617. |
+| JARVIS-PW-02 | High | Device enrollment | Complete QR enrollment and signed LAN request tests on both physical Android phones. | PARTIALLY COMPLETE | PR #145 HTTPS listener and PR #147 LAN QR enrollment merged. Physical device acceptance NOT TESTED. |
+| JARVIS-PW-03 | High | Extension | Run VS Code extension-host integration tests. | NOT TESTED | Extension unit tests pass; extension-host job skipped in 49139928770, 49163328617 and 50388680500. |
 | JARVIS-PW-04 | High | Voice / AI | Verify wake phrase, push-to-talk, interruption, local Ollama offline behavior and categorized memory privacy. | PARTIALLY COMPLETE | Current CI does not prove physical voice or offline runtime acceptance. |
 | JARVIS-PW-05 | High | Safety | Verify approval/denial, exact email approval word, audit trail and social account actions using test accounts. | PARTIALLY COMPLETE | PR #144 merged; manual end-to-end acceptance not evidenced. |
 | JARVIS-PW-06 | Medium | Security | Retain current new-head dependency audit evidence and separately verify GitHub alert dashboard. | NOT VERIFIED | Run 49139928770 dependency audit passed; Dependabot/code-scanning alert access unavailable. |

@@ -17,12 +17,12 @@ Calculation: (5 × 0.50 + 1 × 0.75) / 6 = 54.2%. Earlier estimates are historic
 
 | Epic | State | Evidence / remaining acceptance |
 |---|---|---|
-| JARVIS-EPIC-01 — Core assistant and orchestration | PARTIALLY COMPLETE | New-head validation, TypeScript, build, automated tests and browser security smoke passed; current phone-enrollment PR browser smoke fails. |
+| JARVIS-EPIC-01 — Core assistant and orchestration | PARTIALLY COMPLETE | New-head validation, TypeScript, build, automated tests and browser security smoke passed (latest: run 50388680500 on 8e34925, Edge fallback). The PR #147 browser smoke failure was fixed by PR #149. |
 | JARVIS-EPIC-02 — Local-first AI and memory | PARTIALLY COMPLETE | Local-first configuration is present; offline/local-model and memory behavior still require real-device acceptance. |
 | JARVIS-EPIC-03 — Voice and multimodal interaction | PARTIALLY COMPLETE | Implementation work exists, but wake phrase, interruption, audio privacy and physical microphone acceptance are NOT TESTED. |
-| JARVIS-EPIC-04 — Cross-platform device integration | PARTIALLY COMPLETE | Android APK build and HTTPS LAN listener work merged; physical phone enrollment and cross-device runtime acceptance remain open. |
+| JARVIS-EPIC-04 — Cross-platform device integration | PARTIALLY COMPLETE | Android APK build, HTTPS LAN listener (PR #145) and LAN QR enrollment (PR #147) merged; physical phone enrollment and cross-device runtime acceptance remain open. |
 | JARVIS-EPIC-05 — Safe actions and approvals | PARTIALLY COMPLETE | Approval-gated social operations merged; live end-to-end approval and action audit acceptance remain open. |
-| JARVIS-EPIC-06 — Engineering and delivery | IMPLEMENTED BUT NOT VERIFIED | New-head CI, SBOM, dependency audit, TypeScript, automated tests and SHA-256 provenance pass; extension-host is skipped and current PR #147 browser smoke fails. |
+| JARVIS-EPIC-06 — Engineering and delivery | IMPLEMENTED BUT NOT VERIFIED | New-head CI, SBOM, dependency audit, TypeScript, automated tests and SHA-256 provenance pass; extension-host is skipped; browser smoke passes only via the Edge fallback. |
 
 ## Previous-day activity — 13 December
 
