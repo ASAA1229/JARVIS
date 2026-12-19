@@ -19,7 +19,7 @@ import {
   ComputerUseInputError, assessChange, cursorMovedByUser, rectContains, resolveTarget, summarizeObservation, unmetExpectations,
   validateExpectProcess, validateExpectation, validatePoint, validateSelector,
 } from './analysis.js';
-import { PointerAction, ResolvedTarget, ScreenDriver, ScreenObservation, TargetSelector } from './types.js';
+import { PointerAction, Rect, ResolvedTarget, ScreenDriver, ScreenObservation, TargetSelector } from './types.js';
 
 export const COMPUTER_USE_OPERATIONS = [
   'screen:list_monitors',
@@ -41,6 +41,60 @@ export interface ComputerUseOptions {
   settleMs?: number;
   /** Wait before re-resolving a target that was not found yet. */
   retryDelayMs?: number;
+  /** Told about each target before input and about each result; used by the visual overlay. */
+  observer?: ComputerUseObserver;
+}
+
+export interface TargetEvent {
+  operation: string;
+  action: PointerAction;
+  /** What will be acted on: the resolved control, or a small box around the point. */
+  bounds: Rect;
+  label?: string;
+  source?: 'uia' | 'ocr';
+  window: Rect;
+  monitorIndex: number;
+  attempt: number;
+}
+
+export interface ResultEvent {
+  operation: string;
+  result: ExecutionResult;
+  bounds?: Rect;
+  monitorIndex?: number;
+}
+
+/**
+ * Observers may show progress but can never change or block an action: they are
+ * awaited for at most OBSERVER_BUDGET_MS and their errors are ignored.
+ */
+export interface ComputerUseObserver {
+  onTarget?(event: TargetEvent): void | Promise<void>;
+  onResult?(event: ResultEvent): void | Promise<void>;
+}
+
+const OBSERVER_BUDGET_MS = 600;
+
+async function notify(callback: (() => void | Promise<void>) | undefined): Promise<void> {
+  if (!callback) return;
+  try {
+    let timer: NodeJS.Timeout | undefined;
+    await Promise.race([
+      Promise.resolve().then(callback),
+      new Promise<void>((resolve) => { timer = setTimeout(resolve, OBSERVER_BUDGET_MS); timer.unref(); }),
+    ]).finally(() => clearTimeout(timer));
+  } catch {
+    // Drawing progress must never affect the action itself.
+  }
+}
+
+export type LocateResult =
+  | { ok: true; target: ResolvedTarget; window: ScreenObservation['window']; monitorIndex: number }
+  | { ok: false; message: string; reason: string; candidates: string[] };
+
+interface CallContext {
+  bounds?: Rect;
+  monitorIndex?: number;
 }
 
 interface Attempt {
@@ -57,10 +111,12 @@ class Takeover extends Error {}
 export class ComputerUseEngine {
   private readonly settleMs: number;
   private readonly retryDelayMs: number;
+  private readonly observer?: ComputerUseObserver;
 
   constructor(private readonly driver: ScreenDriver, options: ComputerUseOptions = {}) {
     this.settleMs = options.settleMs ?? 400;
     this.retryDelayMs = options.retryDelayMs ?? 500;
+    this.observer = options.observer;
   }
 
   public isSupportedHost(): boolean {
@@ -94,20 +150,48 @@ export class ComputerUseEngine {
         case 'desktop:mouse_click':
         case 'desktop:scroll':
         case 'desktop:click_element':
-          return await this.verifiedPointer(operation, parameters, signal);
+        {
+          const context: CallContext = {};
+          const result = await this.verifiedPointer(operation, parameters, signal, context).catch((error) => this.failure(operation, error, signal));
+          await notify(this.observer?.onResult && (() => this.observer!.onResult!({ operation, result, bounds: context.bounds, monitorIndex: context.monitorIndex })));
+          return result;
+        }
         default:
           return { success: false, outcome: VerificationOutcome.VERIFIED_FAILURE, error: 'Unsupported computer-use operation.', failureKind: 'unsupported', evidence };
       }
     } catch (error) {
-      if (error instanceof ComputerUseInputError) {
-        return { success: false, outcome: VerificationOutcome.VERIFIED_FAILURE, error: error.message, failureKind: /policy blocks/.test(error.message) ? 'blocked' : 'unsupported', evidence: { ...evidence, inputValidated: false } };
-      }
-      const classified = classifyPowerShellError(error, signal);
-      return { success: false, outcome: VerificationOutcome.VERIFIED_FAILURE, error: classified.message, failureKind: classified.kind, interrupted: classified.kind === 'cancelled' ? true : undefined, evidence: { ...evidence, inputSent: false } };
+      return this.failure(operation, error, signal);
     }
   }
 
-  private async verifiedPointer(operation: ComputerUseOperation, parameters: Record<string, unknown>, signal?: AbortSignal): Promise<ExecutionResult> {
+  /** Failures raised before any input was sent (validation, observation, guards). */
+  private failure(operation: string, error: unknown, signal?: AbortSignal): ExecutionResult {
+    const evidence = { host: 'windows', operation, mechanism: 'computer-use engine (UI Automation + local OCR + pointer)' };
+    if (error instanceof ComputerUseInputError) {
+      return { success: false, outcome: VerificationOutcome.VERIFIED_FAILURE, error: error.message, failureKind: /policy blocks/.test(error.message) ? 'blocked' : 'unsupported', evidence: { ...evidence, inputValidated: false } };
+    }
+    const classified = classifyPowerShellError(error, signal);
+    return { success: false, outcome: VerificationOutcome.VERIFIED_FAILURE, error: classified.message, failureKind: classified.kind, interrupted: classified.kind === 'cancelled' ? true : undefined, evidence: { ...evidence, inputSent: false } };
+  }
+
+  /**
+   * Find a control the same way a click would (UI Automation first, then local
+   * OCR), without acting. Used by teaching mode to point at things.
+   */
+  public async locate(parameters: Record<string, unknown>, signal?: AbortSignal): Promise<LocateResult> {
+    const selector = validateSelector(parameters);
+    const expectProcess = validateExpectProcess(parameters.expectProcess);
+    let observation = await this.driver.observe({ expectProcess, includeText: Boolean(selector.text) }, signal);
+    let resolution = resolveTarget(observation, selector);
+    if (!resolution.ok && resolution.needsText) {
+      observation = await this.driver.observe({ expectProcess, includeText: true }, signal);
+      resolution = resolveTarget(observation, selector);
+    }
+    if (!resolution.ok) return { ok: false, message: resolution.message, reason: resolution.reason, candidates: resolution.candidates };
+    return { ok: true, target: resolution.target, window: observation.window, monitorIndex: observation.monitorIndex };
+  }
+
+  private async verifiedPointer(operation: ComputerUseOperation, parameters: Record<string, unknown>, signal: AbortSignal | undefined, context: CallContext): Promise<ExecutionResult> {
     // Validate everything up front; nothing is observed or sent for bad input.
     let expectProcess = validateExpectProcess(parameters.expectProcess);
     const expectation = validateExpectation(parameters.expect);
@@ -192,6 +276,13 @@ export class ComputerUseEngine {
           ? { kind: 'move', ...fixedPoint! }
           : { kind: 'click', ...fixedPoint!, button: button as 'left' | 'right', clicks: clicks as 1 | 2 };
       }
+
+      context.bounds = target?.bounds ?? { x: action.x - 12, y: action.y - 12, width: 24, height: 24 };
+      context.monitorIndex = before.monitorIndex;
+      await notify(this.observer?.onTarget && (() => this.observer!.onTarget!({
+        operation, action, bounds: context.bounds!, label: target?.label, source: target?.source, window: before.window.bounds, monitorIndex: before.monitorIndex, attempt,
+      })));
+      if (signal?.aborted) throw new WindowsAgentError('cancelled', 'The action was cancelled.');
 
       let pointer;
       try {

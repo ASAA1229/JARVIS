@@ -120,6 +120,12 @@ export const TOOL_REGISTRY: ReadonlyMap<string, PolicyRule> = new Map<string, Po
     ['desktop:scroll', Permission.APP_LAUNCH, RiskTier.MEDIUM, true, ['direction', 'amount', 'x', 'y', 'expectProcess', 'expect', 'retries']],
     ['desktop:mouse_click', Permission.APP_LAUNCH, RiskTier.HIGH, true, ['x', 'y', 'button', 'clicks', 'expectProcess', 'expect', 'retries']],
     ['desktop:click_element', Permission.APP_LAUNCH, RiskTier.HIGH, true, ['name', 'automationId', 'controlType', 'text', 'index', 'button', 'clicks', 'expectProcess', 'expect', 'retries']],
+    // Visual overlay (src/overlay): drawing only, in a click-through window that is never focused and is
+    // excluded from capture. Nothing in any application is clicked or changed, so no approval is needed.
+    ['overlay:show_guide', Permission.APP_LAUNCH, RiskTier.LOW, false, ['name', 'automationId', 'controlType', 'text', 'index', 'expectProcess', 'note', 'ttlSeconds']],
+    ['overlay:show_steps', Permission.APP_LAUNCH, RiskTier.LOW, false, ['title', 'steps', 'current', 'ttlSeconds']],
+    ['overlay:annotate', Permission.APP_LAUNCH, RiskTier.LOW, false, ['shapes', 'ttlSeconds']],
+    ['overlay:clear', Permission.APP_LAUNCH, RiskTier.LOW, false, []],
     ['desktop:list_windows', Permission.APP_LAUNCH, RiskTier.LOW, false, []],
     ['desktop:focus_window', Permission.APP_LAUNCH, RiskTier.MEDIUM, true, ['processName', 'titleContains']],
     ['desktop:close_window', Permission.APP_LAUNCH, RiskTier.HIGH, true, ['pid', 'processName', 'titleContains']],
@@ -281,7 +287,7 @@ const PARAMETER_TYPES: Readonly<Record<string, ParameterType>> = {
   path: 'string', query: 'string', text: 'string', content: 'string', find: 'string', replace: 'string',
   command: 'string', cwd: 'string', quarantineId: 'string', requestText: 'string', automationId: 'string',
   repo: 'string', root: 'string', to: 'string', diff: 'string', baseHash: 'string', branch: 'string', script: 'string', suggestionId: 'string', direction: 'string',
-  controlType: 'string', button: 'string',
+  controlType: 'string', button: 'string', note: 'string', steps: 'array',
   args: 'array', keys: 'array',
 };
 
