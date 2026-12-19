@@ -23,6 +23,8 @@ import { assessBrowserNavigation } from '../adapters/browserSearch.js';
 import { WindowsDesktopAgent, DesktopAction } from '../adapters/windowsDesktopAgent.js';
 import { WindowsScreenDriver } from '../adapters/windowsScreen.js';
 import { ComputerUseEngine } from '../computerUse/engine.js';
+import { NullOverlayRenderer, WindowsOverlayRenderer } from '../adapters/windowsOverlay.js';
+import { OverlayController, isOverlayOperation } from '../overlay/overlayController.js';
 import { WorkspaceFileAdapter } from '../adapters/workspaceFiles.js';
 import { TerminalRunner } from '../adapters/terminalRunner.js';
 import { OutcomeVerifier } from '../verification/verifier.js';
@@ -176,6 +178,8 @@ export class JarvisCoreService {
   public readonly desktopAgent: WindowsDesktopAgent;
   /** Observe -> act -> verify engine for screen understanding and pointer input (src/computerUse). */
   public readonly computerUse: ComputerUseEngine;
+  /** Click-through progress/teaching overlay (src/overlay); JARVIS_OVERLAY=off disables it. */
+  public readonly overlay: OverlayController;
   public readonly fileAdapter: WorkspaceFileAdapter;
   public readonly terminal: TerminalRunner;
   public readonly communications: CommunicationsAdapter;
@@ -230,7 +234,14 @@ export class JarvisCoreService {
     this.systemAdapter = new WindowsSystemAdapter();
     this.appAdapter = new WindowsAppLauncherAdapter();
     this.desktopAgent = new WindowsDesktopAgent();
-    this.computerUse = new ComputerUseEngine(new WindowsScreenDriver());
+    const screenDriver = new WindowsScreenDriver();
+    const overlayEnabled = process.env.JARVIS_OVERLAY !== 'off';
+    this.overlay = new OverlayController(
+      process.platform === 'win32' && overlayEnabled ? new WindowsOverlayRenderer() : new NullOverlayRenderer(),
+      { listMonitors: (signal) => screenDriver.listMonitors(signal), locate: (parameters, signal) => this.computerUse.locate(parameters, signal) },
+      { enabled: overlayEnabled },
+    );
+    this.computerUse = new ComputerUseEngine(screenDriver, { observer: this.overlay });
     this.fileAdapter = new WorkspaceFileAdapter();
     this.terminal = new TerminalRunner(this.fileAdapter);
     this.communications = new CommunicationsAdapter();
@@ -1119,6 +1130,11 @@ export class JarvisCoreService {
         case 'desktop:scroll':
         case 'desktop:click_element':
           return this.computerUse.execute(opRequest.operation, parameters, signal);
+        case 'overlay:show_guide':
+        case 'overlay:show_steps':
+        case 'overlay:annotate':
+        case 'overlay:clear':
+          return this.overlay.execute(opRequest.operation, parameters, signal);
         case 'file:list':
           return this.fileAdapter.list(parameters.path);
         case 'file:search':
@@ -1201,6 +1217,10 @@ export class JarvisCoreService {
         queueTimeoutMs: 30_000,
       }, async () => {
         dispatchStarted = true;
+        // Screen tasks show "now / next" on the overlay; other tasks reset it.
+        if (!isOverlayOperation(opRequest.operation) || opRequest.operation === 'overlay:show_guide') {
+          this.overlay.setProgress(taskRecord.requestText, taskRecord.operations ?? [opRequest], taskRecord.operationIndex ?? 0);
+        }
         do {
           attempts++;
           rawResult = await dispatch();

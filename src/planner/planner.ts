@@ -109,6 +109,10 @@ export class LocalHeuristicPlanner implements IAIPlannerProvider {
     'desktop:mouse_click',
     'desktop:scroll',
     'desktop:click_element',
+    'overlay:show_guide',
+    'overlay:show_steps',
+    'overlay:annotate',
+    'overlay:clear',
     'memory:update',
     'desktop:focus_window',
     'desktop:close_window',
@@ -558,6 +562,21 @@ export class LocalHeuristicPlanner implements IAIPlannerProvider {
           ? 'Will inspect accessible control names only if the foreground process matches the named application; control values are not read.'
           : 'Will inspect accessible control names in the foreground window; control values are not read.',
       };
+    }
+
+    // Teaching mode: point at a control on screen without clicking it.
+    const showWhere = requestText.match(/\b(?:show|tell)\s+me\s+where\s+(?:the\s+)?["“]?(.+?)["”]?(?:\s+(?:button|control|menu|option|field|tab|link))?\s+is(?:\s+in\s+([A-Za-z0-9._-]{1,64}))?\s*\??$/i);
+    if (showWhere && showWhere[1].trim()) {
+      const expectProcess = showWhere[2]?.replace(/\.exe$/i, '');
+      return {
+        intent: 'Point at a control on screen without acting',
+        operations: [{ operation: 'overlay:show_guide', parameters: { name: showWhere[1].trim(), ...(expectProcess ? { expectProcess } : {}) }, justification: 'Owner asked where a control is' }],
+        confidence: 0.85,
+        explanation: 'Will highlight the matching control on screen. Nothing is clicked.',
+      };
+    }
+    if (/^\s*(?:clear|hide|remove)\s+(?:the\s+)?(?:overlay|highlights?|annotations?|screen\s+marks)\s*$/i.test(requestText)) {
+      return { intent: 'Clear the visual overlay', operations: [{ operation: 'overlay:clear', parameters: {}, justification: 'Owner asked to clear the overlay' }], confidence: 0.95, explanation: 'Removes JARVIS highlights from the screen.' };
     }
 
     const clickControl = requestText.match(/\bclick\s+(?:the\s+)?(?:button|control)\s+(?:named\s+)?["“]?(.+?)["”]?\s*$/i);
