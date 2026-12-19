@@ -25,3 +25,8 @@ The 13 December critical path was dependency approval for telegram 2.26.22; Conf
 ## Monitoring addendum — 2026-12-16
 
 No 2026-12-15 evidence crossed an epic acceptance threshold. Overall remains **54.2%**: JARVIS-EPIC-01 through JARVIS-EPIC-05 PARTIALLY COMPLETE; JARVIS-EPIC-06 IMPLEMENTED BUT NOT VERIFIED. PR #147's browser smoke failure (49383823249) prevents acceptance of the enrollment/HUD path; PR #148's CI and policy gates passed (49384021657, 49384022522) but do not prove hosting. Documentation-head run 49450052772 was affected by Maven Central HTTP 429 during Android dependency resolution. Physical-device, extension-host and safe-action acceptance remain incomplete.
+
+
+## Monitoring addendum — 2026-12-19 (reporting window 2026-12-18)
+
+Overall remains **54.2%** (JARVIS-EPIC-01 through -05 PARTIALLY COMPLETE at 0.50; JARVIS-EPIC-06 IMPLEMENTED BUT NOT VERIFIED at 0.75). The previous-day new-head CI #1516 passed, including Edge-fallback browser smoke and provenance; Playwright Chromium headless-shell is still unavailable and extension-host was skipped. PR #153 CI and gates pass, but physical-device, voice/memory privacy, extension-host, safe-action and owner release acceptance do not cross an epic threshold.
