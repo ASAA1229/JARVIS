@@ -608,6 +608,21 @@ export class LocalHeuristicPlanner implements IAIPlannerProvider {
       return { intent: 'Clear the visual overlay', operations: [{ operation: 'overlay:clear', parameters: {}, justification: 'Owner asked to clear the overlay' }], confidence: 0.95, explanation: 'Removes JARVIS highlights from the screen.' };
     }
 
+    // Computer use: read-only screen understanding, and scrolling the foreground window.
+    if (/^\s*(?:what(?:'s|\u2019s|\s+is)\s+on\s+(?:my|the)\s+screen|(?:describe|look\s+at)\s+(?:my|the)\s+screen)\s*\??\s*$/i.test(requestText)) {
+      return { intent: 'Observe the foreground window', operations: [{ operation: 'screen:observe', parameters: {}, justification: 'Owner asked what is on screen' }], confidence: 0.9, explanation: 'Lists the controls of the foreground window through UI Automation. No screen text is read and nothing is clicked.' };
+    }
+    if (/^\s*read\s+(?:the\s+|all\s+the\s+)?(?:text\s+on\s+)?(?:my|the)\s+screen(?:\s+text)?\s*$/i.test(requestText)) {
+      return { intent: 'Read the text in the foreground window', operations: [{ operation: 'screen:read_text', parameters: {}, justification: 'Owner asked to read the screen' }], confidence: 0.9, explanation: 'Reads the foreground window text with local OCR after approval. Pixels are not kept.' };
+    }
+    if (/^\s*(?:list|show)\s+(?:me\s+)?(?:my\s+|the\s+)?(?:monitors|displays|screens)\s*$/i.test(requestText)) {
+      return { intent: 'List monitors', operations: [{ operation: 'screen:list_monitors', parameters: {}, justification: 'Owner asked for the monitor layout' }], confidence: 0.95, explanation: 'Lists connected monitors and their positions.' };
+    }
+    const scroll = requestText.match(/^\s*scroll\s+(up|down|left|right)(?:\s+(\d{1,2})(?:\s+(?:notches|times|steps))?)?\s*$/i);
+    if (scroll && (!scroll[2] || (Number(scroll[2]) >= 1 && Number(scroll[2]) <= 15))) {
+      return { intent: 'Scroll the foreground window', operations: [{ operation: 'desktop:scroll', parameters: { direction: scroll[1].toLowerCase(), ...(scroll[2] ? { amount: Number(scroll[2]) } : {}) }, justification: 'Owner asked to scroll' }], confidence: 0.85, explanation: 'Scrolls the centre of the foreground window after approval, then checks what changed.' };
+    }
+
     const clickControl = requestText.match(/\bclick\s+(?:the\s+)?(?:button|control)\s+(?:named\s+)?["“]?(.+?)["”]?\s*$/i);
     if (clickControl && clickControl[1].trim()) {
       const target = splitForegroundTarget(clickControl[1]);
