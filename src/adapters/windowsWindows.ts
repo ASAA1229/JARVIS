@@ -35,6 +35,10 @@ export function classifyPowerShellError(error: unknown, signal?: AbortSignal): W
     return new WindowsAgentError('timeout', 'The Windows operation timed out; its side effects are unknown.');
   }
   const stderr = typeof candidate?.stderr === 'string' ? candidate.stderr : '';
+  // The persistent PowerShell host died while a script ran: like a timeout, its side effects are unknown.
+  if (stderr === 'HOST_EXITED') {
+    return new WindowsAgentError('timeout', 'The PowerShell host stopped during the operation; its side effects are unknown.');
+  }
   const message = typeof candidate?.message === 'string' ? candidate.message : '';
   const haystack = stderr + ' ' + message;
   if (haystack.includes('DESKTOP_LOCKED')) {

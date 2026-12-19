@@ -15,14 +15,11 @@
  * Every foreground call starts with the shared guard from windowsDesktopAgent
  * (locked desktop, payment windows, expected process).
  */
-import { execFile } from 'node:child_process';
-import { promisify } from 'node:util';
 import { PAYMENT_POWERSHELL_PATTERN } from '../policy/exclusions.js';
 import { MonitorInfo, PointerAction, PointerResult, Rect, ScreenDriver, ScreenElement, ScreenObservation, TextLine } from '../computerUse/types.js';
 import { buildForegroundGuardScript } from './windowsDesktopAgent.js';
 import { classifyPowerShellError } from './windowsWindows.js';
-
-const execFileAsync = promisify(execFile);
+import { PowerShellHost } from './powershellHost.js';
 
 export const MAX_ELEMENTS = 200;
 const MAX_TEXT_LINES = 300;
@@ -116,9 +113,15 @@ export function buildObserveScript(expectProcess: string | undefined, includeTex
     `$isControl = New-Object ${UIA}.PropertyCondition([${UIA}.AutomationElement]::IsControlElementProperty, $true)`,
     `$onScreen = New-Object ${UIA}.PropertyCondition([${UIA}.AutomationElement]::IsOffscreenProperty, $false)`,
     `$cond = New-Object ${UIA}.AndCondition -ArgumentList (,[${UIA}.Condition[]]@($isControl, $onScreen))`,
-    `$all = $root.FindAll([${UIA}.TreeScope]::Descendants, $cond)`,
+    // One CacheRequest fetches every property in a single cross-process batch instead of
+    // seven round trips per element; elements are read through .Cached only.
+    `$cache = New-Object ${UIA}.CacheRequest`,
+    `foreach ($prop in @('NameProperty', 'ControlTypeProperty', 'AutomationIdProperty', 'IsEnabledProperty', 'HasKeyboardFocusProperty', 'IsPasswordProperty', 'BoundingRectangleProperty')) { $cache.Add([${UIA}.AutomationElement]::$prop) }`,
+    `$cache.AutomationElementMode = [${UIA}.AutomationElementMode]::None`,
+    '$activation = $cache.Activate()',
+    `try { $all = $root.FindAll([${UIA}.TreeScope]::Descendants, $cond) } finally { $activation.Dispose() }`,
     '$items = New-Object System.Collections.Generic.List[object]',
-    `for ($i = 0; $i -lt $all.Count -and $items.Count -lt ${MAX_ELEMENTS}; $i++) { try { $c = $all.Item($i).Current; $r = $c.BoundingRectangle; if ($r.IsEmpty -or $r.Width -lt 1 -or $r.Height -lt 1) { continue }; $n = [string]$c.Name; if ($n.Length -gt 120) { $n = $n.Substring(0, 120) }; $items.Add(@{ n = $n; t = ($c.ControlType.ProgrammaticName -replace '^ControlType\\.', ''); a = [string]$c.AutomationId; e = [bool]$c.IsEnabled; f = [bool]$c.HasKeyboardFocus; p = [bool]$c.IsPassword; b = @([int]$r.X, [int]$r.Y, [int]$r.Width, [int]$r.Height) }) } catch { } }`,
+    `for ($i = 0; $i -lt $all.Count -and $items.Count -lt ${MAX_ELEMENTS}; $i++) { try { $c = $all.Item($i).Cached; $r = $c.BoundingRectangle; if ($r.IsEmpty -or $r.Width -lt 1 -or $r.Height -lt 1) { continue }; $n = [string]$c.Name; if ($n.Length -gt 120) { $n = $n.Substring(0, 120) }; $items.Add(@{ n = $n; t = ($c.ControlType.ProgrammaticName -replace '^ControlType\\.', ''); a = [string]$c.AutomationId; e = [bool]$c.IsEnabled; f = [bool]$c.HasKeyboardFocus; p = [bool]$c.IsPassword; b = @([int]$r.X, [int]$r.Y, [int]$r.Width, [int]$r.Height) }) } catch { } }`,
     '$lines = $null',
     ...(includeText ? [buildOcrScript()] : []),
     '$bmp.Dispose()',
@@ -235,8 +238,21 @@ export function parsePointerOutput(output: string): PointerResult {
 type ScriptRunner = (script: string, signal?: AbortSignal, timeoutMs?: number) => Promise<string>;
 
 export class WindowsScreenDriver implements ScreenDriver {
-  /** `runScript` replaces PowerShell in tests; it receives the complete script. */
-  constructor(private readonly runScript?: ScriptRunner) {}
+  private host?: PowerShellHost;
+
+  /**
+   * `runScript` replaces PowerShell in tests; it receives the complete script.
+   * Otherwise scripts run in one persistent PowerShell host (warm calls take
+   * milliseconds instead of a 0.5-1.5 s process start per step).
+   */
+  constructor(private readonly runScript?: ScriptRunner, host?: PowerShellHost) {
+    this.host = host;
+  }
+
+  /** Stop the persistent PowerShell host (it also stops by itself when idle). */
+  public dispose(): void {
+    this.host?.dispose();
+  }
 
   public isSupportedHost(): boolean {
     return this.runScript !== undefined || process.platform === 'win32';
@@ -246,9 +262,8 @@ export class WindowsScreenDriver implements ScreenDriver {
     if (!this.isSupportedHost()) throw new Error('Computer use is available only on a Windows host.');
     try {
       if (this.runScript) return (await this.runScript(script, signal, timeoutMs)).trim();
-      const encoded = Buffer.from(script, 'utf16le').toString('base64');
-      const result = await execFileAsync('powershell.exe', ['-NoLogo', '-NoProfile', '-NonInteractive', '-STA', '-EncodedCommand', encoded], { timeout: timeoutMs, maxBuffer: 4 * 1024 * 1024, windowsHide: true, signal });
-      return result.stdout.trim();
+      this.host ??= new PowerShellHost();
+      return (await this.host.run(script, { timeoutMs, signal })).trim();
     } catch (error) {
       throw classifyPowerShellError(error, signal);
     }
