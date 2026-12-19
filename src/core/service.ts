@@ -25,6 +25,8 @@ import { WindowsScreenDriver } from '../adapters/windowsScreen.js';
 import { ComputerUseEngine } from '../computerUse/engine.js';
 import { NullOverlayRenderer, WindowsOverlayRenderer } from '../adapters/windowsOverlay.js';
 import { OverlayController, isOverlayOperation } from '../overlay/overlayController.js';
+import { VSCODE_WINDOW_TITLES_SCRIPT, VsCodeAdapter, parseTitles } from '../integrations/vscode/vscodeAdapter.js';
+import { PowerShellHost } from '../adapters/powershellHost.js';
 import { WorkspaceFileAdapter } from '../adapters/workspaceFiles.js';
 import { TerminalRunner } from '../adapters/terminalRunner.js';
 import { OutcomeVerifier } from '../verification/verifier.js';
@@ -248,6 +250,12 @@ export class JarvisCoreService {
     this.integrations.register(new WhatsAppAdapter());
     this.social = new SocialConnector({ ...(ownerControlToken ? { ownerControlToken } : {}) });
     for (const adapter of this.social.adapters()) this.integrations.register(adapter);
+    // VS Code adapter: repositories come only from the developer assistant's connections (read scope).
+    const vscodeWindowHost = new PowerShellHost();
+    this.integrations.register(new VsCodeAdapter({
+      requireRepo: (name) => this.developer.repos.require(name, 'read'),
+      windowTitles: async (signal) => parseTitles(await vscodeWindowHost.run(VSCODE_WINDOW_TITLES_SCRIPT, { timeoutMs: 10_000, signal })),
+    }));
     this.verifier = new OutcomeVerifier();
     this.workspace = new WorkspaceService(statePath ? statePath + '.workspace' : './data/workspace');
     this.developer = new DeveloperAssistant(statePath ? statePath + '.developer' : './data/developer', createConfiguredAgentModelAdapter);

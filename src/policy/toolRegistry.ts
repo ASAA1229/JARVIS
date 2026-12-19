@@ -126,6 +126,12 @@ export const TOOL_REGISTRY: ReadonlyMap<string, PolicyRule> = new Map<string, Po
     ['overlay:show_steps', Permission.APP_LAUNCH, RiskTier.LOW, false, ['title', 'steps', 'current', 'ttlSeconds']],
     ['overlay:annotate', Permission.APP_LAUNCH, RiskTier.LOW, false, ['shapes', 'ttlSeconds']],
     ['overlay:clear', Permission.APP_LAUNCH, RiskTier.LOW, false, []],
+    // VS Code application adapter (src/integrations/vscode): opening a connected repository or one of its files
+    // changes what is on screen, so it needs approval like app:launch; status and extensions are read-only.
+    ['vscode:status', Permission.APP_LAUNCH, RiskTier.LOW, false, []],
+    ['vscode:list_extensions', Permission.APP_LAUNCH, RiskTier.LOW, false, []],
+    ['vscode:open_folder', Permission.APP_LAUNCH, RiskTier.MEDIUM, true, ['repo']],
+    ['vscode:open_file', Permission.APP_LAUNCH, RiskTier.MEDIUM, true, ['repo', 'path', 'line', 'column']],
     ['desktop:list_windows', Permission.APP_LAUNCH, RiskTier.LOW, false, []],
     ['desktop:focus_window', Permission.APP_LAUNCH, RiskTier.MEDIUM, true, ['processName', 'titleContains']],
     ['desktop:close_window', Permission.APP_LAUNCH, RiskTier.HIGH, true, ['pid', 'processName', 'titleContains']],
