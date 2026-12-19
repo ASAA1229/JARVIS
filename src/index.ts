@@ -1,5 +1,14 @@
 import { loadLocalEnvironmentFile, ownerEnrollmentStatusMessage, readRuntimeConfig } from './config/runtimeConfig.js';
 
+/** One line for the startup log: which model chat uses, or that JARVIS runs in degraded mode. */
+async function describeModelStatus(): Promise<string> {
+  const { getAgentModelConfigStatus } = await import('./conversation/agentModelAdapter.js');
+  const status = getAgentModelConfigStatus();
+  if (status.status === 'ready') return `${status.provider} ${status.model} (${status.mode})`;
+  if (status.reason === 'not_configured') return 'none configured (degraded mode: chat replies explain how to enable a model; device control, approvals and memory still work)';
+  return `unavailable (${status.reason}); chat replies explain the cause`;
+}
+
 async function main() {
   loadLocalEnvironmentFile();
   const config = readRuntimeConfig();
@@ -24,16 +33,21 @@ async function main() {
   console.log('----------------------------------------------------');
   console.log(`- Architecture: Modular Monolith`);
   console.log(`- Security: Default-Deny Policy Gateway & Tamper-Evident Audit`);
-  console.log(`- Host: Windows 11 Home`);
+  console.log(`- Host: ${process.platform}/${process.arch}`);
   console.log(`- Companion Endpoint: http://127.0.0.1:${config.port}`);
+  if (process.env.JARVIS_PUBLIC_URL) console.log(`- Public URL: ${process.env.JARVIS_PUBLIC_URL} (through the HTTPS proxy)`);
+  console.log(`- Model: ${await describeModelStatus()}`);
   console.log('----------------------------------------------------');
 
   await server.start();
   console.log(`✅ JARVIS Core service is listening on http://127.0.0.1:${config.port}`);
 
-  const { StandaloneStudioServer } = await import('./studio/standaloneServer.js');
-  const studio = new StandaloneStudioServer();
-  await studio.start();
+  // The password Studio is a separate loopback service for the laptop; a headless server (container) turns it off.
+  if (process.env.JARVIS_STANDALONE_STUDIO !== 'false') {
+    const { StandaloneStudioServer } = await import('./studio/standaloneServer.js');
+    const studio = new StandaloneStudioServer();
+    await studio.start();
+  }
 
   if ((persistenceConfig.postgresUrl || persistenceConfig.mysqlUrl || persistenceConfig.mongoUri) && config.ownerControlToken) {
     const { PersistenceMirror } = await import('./persistence/mirror.js');

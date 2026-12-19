@@ -23,6 +23,7 @@
     "export-episodes": "node --import tsx scripts/export-episodes.mjs",
     "test:ollama": "node scripts/test-ollama.mjs",
     "owner-recovery": "node scripts/owner-recovery.mjs",
+    "owner-bootstrap-link": "node scripts/owner-bootstrap-link.mjs",
     "db:check": "node --env-file-if-exists=.env --import tsx scripts/db-health-check.mjs",
     "lint": "tsc --noEmit",
     "perf": "tsx scripts/perf-soak.ts",

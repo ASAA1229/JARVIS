@@ -3,6 +3,7 @@ import { runWithRequestId } from '../core/requestContext.js';
 import { createServer, IncomingMessage, ServerResponse } from 'node:http';
 import { createServer as createHttpsServer } from 'node:https';
 import { checkLanRequest, readLanListenerConfig, type LanListenerConfig } from './lanListener.js';
+import { checkEdgeRequest, edgeClientAddress, readEdgeListenerConfig, type EdgeListenerConfig } from './edgeListener.js';
 import { timingSafeEqual } from 'node:crypto';
 import { readFileSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
@@ -88,6 +89,11 @@ export class JarvisServer {
   private lanServer?: ReturnType<typeof createHttpsServer>;
   /** Requests that passed the LAN listener's gate; only these may carry the LAN Host name. */
   private readonly lanRequests = new WeakSet<IncomingMessage>();
+  /** Optional plain-HTTP listener for a TLS-terminating reverse proxy (cloud VM; off unless JARVIS_EDGE_PORT is set). */
+  private readonly edgeConfig: EdgeListenerConfig | undefined;
+  private edgeServer?: ReturnType<typeof createServer>;
+  /** Requests that passed the edge listener's gate; only these may carry the public Host name. */
+  private readonly edgeRequests = new WeakSet<IncomingMessage>();
   private readonly ownerControlToken: string | undefined;
   private readonly syncStore: SyncStateStore | undefined;
   private readonly syncService: SyncService | undefined;
@@ -326,7 +332,9 @@ export class JarvisServer {
         if (event.type === 'accepted') this.jarvis.audit.record('LAN_PEER_MESSAGE', { peerDeviceId: event.deviceId, type: event.message });
       });
     }
-    const oidc = readOidcConfig(process.env, port);
+    this.lanConfig = readLanListenerConfig(process.env, port);
+    this.edgeConfig = readEdgeListenerConfig(process.env, port, this.lanConfig ? [this.lanConfig.port] : []);
+    const oidc = readOidcConfig(process.env, port, this.edgeConfig?.publicUrl);
     if (oidc.enabled) this.sso = new OidcSso(oidc.config);
     else if (oidc.reason !== 'not-configured') console.warn(`[JARVIS] ASAA single sign-on disabled: ${oidc.reason}.`);
     // ASAA ecosystem events: a disabled no-op unless ASAA_EVENTS_URL, ASAA_EVENTS_TOKEN and ASAA_ORG_ID are all set.
@@ -336,7 +344,49 @@ export class JarvisServer {
       this.jarvis.audit.onFailClosed = (reason) => this.asaaEvents.auditIntegrityFailed(categorizeAuditFailure(reason));
     }
     this.server = createServer(this.handleRequest.bind(this));
-    this.lanConfig = readLanListenerConfig(process.env, port);
+  }
+
+  /** Address of the edge listener once started, for logs and tests. */
+  public edgeAddress(): { host: string; port: number } | undefined {
+    const address = this.edgeServer?.address();
+    return address && typeof address === 'object' ? { host: address.address, port: address.port } : undefined;
+  }
+
+  /** The public HTTPS address phones should use (edge first, then the LAN listener), if any. */
+  private phoneServerUrl(): string | undefined {
+    if (this.edgeConfig) return this.edgeConfig.publicUrl;
+    return this.lanConfig ? `https://${this.lanConfig.host}:${this.lanConfig.port}` : undefined;
+  }
+
+  private async startEdgeListener(): Promise<void> {
+    const config = this.edgeConfig;
+    if (!config) return;
+    await config.trustedProxies.start();
+    const server = createServer((req, res) => {
+      // The proxy terminates TLS for the public host; tell browsers to keep using HTTPS.
+      res.setHeader('Strict-Transport-Security', 'max-age=31536000');
+      const rejection = checkEdgeRequest(req, config, (sessionId) => this.jarvis.identity.validateDeviceSession(sessionId).valid);
+      if (rejection) {
+        if (rejection.status === 403) {
+          console.warn(`[JARVIS] Edge request refused (${rejection.error}) from ${edgeClientAddress(req, config.trustedProxies) || 'unknown'}`);
+        }
+        res.writeHead(rejection.status, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
+        res.end(JSON.stringify({ error: rejection.error }));
+        return;
+      }
+      this.edgeRequests.add(req);
+      void this.handleRequest(req, res);
+    });
+    server.on('clientError', (_error, socket) => socket.destroy());
+    this.edgeServer = server;
+    await new Promise<void>((resolve, reject) => {
+      server.once('error', reject);
+      server.listen(config.port, config.host, () => {
+        server.off('error', reject);
+        console.info(`[JARVIS] Public edge listener: http://${config.host}:${config.port} for ${config.publicUrl} (trusted proxy only)`);
+        resolve();
+      });
+    });
   }
 
   /** Address of the LAN listener once started, for logs and tests. */
@@ -375,7 +425,12 @@ export class JarvisServer {
     return new Promise((resolve, reject) => {
       const onListening = () => {
         this.server.off('error', onError);
-        this.startLanListener().then(onReady, (error: Error) => {
+        this.startLanListener().then(() => this.startEdgeListener().then(onReady, (error: Error) => {
+          this.server.close();
+          this.lanServer?.close();
+          this.edgeConfig?.trustedProxies.stop();
+          reject(new Error(`JARVIS edge listener could not start: ${error.message}`));
+        }), (error: Error) => {
           this.server.close();
           reject(new Error(`JARVIS LAN listener could not start: ${error.message}`));
         });
@@ -426,6 +481,11 @@ export class JarvisServer {
       this.lanServer.closeAllConnections?.();
       this.lanServer.close();
     }
+    this.edgeConfig?.trustedProxies.stop();
+    if (this.edgeServer?.listening) {
+      this.edgeServer.closeAllConnections?.();
+      this.edgeServer.close();
+    }
     if (!this.server.listening) return Promise.resolve();
 
     return new Promise((resolve, reject) => {
@@ -448,14 +508,14 @@ export class JarvisServer {
   private static readonly LOOPBACK_HOST = /^(?:127\.0\.0\.1|localhost|\[::1\])(?::\d{1,5})?$/i;
 
   /** Starts the OIDC login. The state is also bound to this browser by a short-lived HttpOnly cookie (login CSRF defence). */
-  private async handleSsoLogin(res: ServerResponse): Promise<void> {
+  private async handleSsoLogin(res: ServerResponse, secure = false): Promise<void> {
     if (!this.sso) return this.jsonResponse(res, 404, { error: 'Single sign-on is not configured' });
     try {
       const login = await this.sso.beginLogin();
       res.writeHead(302, {
         Location: login.url,
         'Cache-Control': 'no-store',
-        'Set-Cookie': `${JarvisServer.SSO_COOKIE}=${login.state}; HttpOnly; SameSite=Lax; Path=${SSO_CALLBACK_PATH}; Max-Age=600`,
+        'Set-Cookie': `${JarvisServer.SSO_COOKIE}=${login.state}; HttpOnly; SameSite=Lax; Path=${SSO_CALLBACK_PATH}; Max-Age=600${secure ? '; Secure' : ''}`,
       });
       res.end();
     } catch {
@@ -549,8 +609,8 @@ export class JarvisServer {
     res.setHeader('Content-Security-Policy', "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'");
 
     // DNS-rebinding defence: the main listener is loopback-only, so only loopback host names are valid there.
-    // Requests from the LAN listener were already checked against its own host name (see checkLanRequest).
-    if (req.headers.host !== undefined && !JarvisServer.LOOPBACK_HOST.test(req.headers.host) && !this.lanRequests.has(req)) {
+    // Requests from the LAN and edge listeners were already checked against their own host names (checkLanRequest, checkEdgeRequest).
+    if (req.headers.host !== undefined && !JarvisServer.LOOPBACK_HOST.test(req.headers.host) && !this.lanRequests.has(req) && !this.edgeRequests.has(req)) {
       res.writeHead(403, { 'Content-Type': 'application/json' });
       res.end(JSON.stringify({ error: 'Host not allowed' }));
       return;
@@ -630,7 +690,7 @@ export class JarvisServer {
       if (req.method === 'GET' && isStudioStaticPath(url.pathname)) {
         // On the phone listener the owner Studio page is served here (it signs with the phone's owner
         // session through the app); on the laptop it keeps redirecting to the loopback Studio service.
-        if (this.lanRequests.has(req)) return serveStudioStatic(url, res);
+        if (this.lanRequests.has(req) || this.edgeRequests.has(req)) return serveStudioStatic(url, res);
         return redirectStudioStatic(url, res);
       }
       if (isStudioApiPath(url.pathname) && this.studio) return await this.studio.handle(req, res, url);
@@ -845,7 +905,7 @@ export class JarvisServer {
       if (req.method === 'GET' && url.pathname === '/api/sso/status') {
         return this.jsonResponse(res, 200, { enabled: Boolean(this.sso) });
       }
-      if (req.method === 'GET' && url.pathname === SSO_LOGIN_PATH) return this.handleSsoLogin(res);
+      if (req.method === 'GET' && url.pathname === SSO_LOGIN_PATH) return this.handleSsoLogin(res, this.edgeRequests.has(req));
       if (req.method === 'GET' && url.pathname === SSO_CALLBACK_PATH) return await this.handleSsoCallback(req, res, url);
 
       // Owner sign-in by phone number: a one-time code is sent to the owner's registered number over the linked
@@ -1038,7 +1098,7 @@ export class JarvisServer {
         if (!auth.device) return this.jsonResponse(res, auth.status, { error: auth.error });
         if (!this.jarvis.deviceSecurity) return this.jsonResponse(res, 503, { error: 'Owner security is not configured' });
         const result = await this.jarvis.deviceSecurity.createEnrollment(auth.device, body.totpCode, Array.isArray(body.permissions) ? body.permissions as Permission[] : undefined,
-          this.lanConfig ? `https://${this.lanConfig.host}:${this.lanConfig.port}` : undefined);
+          this.phoneServerUrl());
         return this.jsonResponse(res, 201, result);
       }
 

@@ -1,0 +1,85 @@
+# JARVIS core on the cloud VM, behind the shared Caddy edge (cloud repo) on the external docker network
+# `asaa-edge`. Caddy terminates TLS for https://jarvis.<ip-with-dashes>.sslip.io and proxies to
+# http://jarvis:3000. No port is published on the VM: the only way in is through Caddy.
+#
+#   cp .env.example .env   # then fill it in (see README.md); never commit .env
+#   docker compose up -d --build
+#
+# The model runs in the `ollama` sidecar on a private network (free, CPU). Set JARVIS_AI_PROVIDER=none
+# in .env and start only the jarvis service to run without a model (degraded mode).
+name: jarvis
+
+services:
+  jarvis:
+    image: ${JARVIS_IMAGE:-jarvis-core:local}
+    build:
+      context: ../..
+      dockerfile: deploy/oracle/Dockerfile
+    restart: unless-stopped
+    env_file:
+      - path: ${JARVIS_ENV_FILE:-.env}
+        required: true
+    environment:
+      # Loopback listener (host-only owner routes, healthcheck) and the proxy-facing edge listener.
+      PORT: "3001"
+      JARVIS_EDGE_PORT: "3000"
+      JARVIS_EDGE_HOST: 0.0.0.0
+      JARVIS_PUBLIC_URL: ${JARVIS_PUBLIC_URL:?set JARVIS_PUBLIC_URL in .env}
+      JARVIS_TRUSTED_PROXIES: ${JARVIS_TRUSTED_PROXIES:?set JARVIS_TRUSTED_PROXIES in .env}
+      JARVIS_STANDALONE_STUDIO: "false"
+      JARVIS_DEVICE_STATE_PATH: /app/state/devices.json
+      JARVIS_AUDIT_PATH: /app/data/audit.log
+      # Model: the ollama sidecar counts as local (private network), so personal context may use it.
+      JARVIS_AI_PROVIDER: ${JARVIS_AI_PROVIDER:-ollama}
+      OLLAMA_URL: http://ollama:11434
+      JARVIS_AI_LOCAL_HOSTS: ollama
+      OLLAMA_MODEL: ${OLLAMA_MODEL:-llama3.2:3b}
+      OLLAMA_TIMEOUT: ${OLLAMA_TIMEOUT:-300}
+      JARVIS_EMBED_MODEL: ${JARVIS_EMBED_MODEL:-nomic-embed-text}
+    volumes:
+      - jarvis-data:/app/data
+      - jarvis-state:/app/state
+    networks:
+      - asaa-edge
+      - jarvis-internal
+    read_only: true
+    tmpfs:
+      - /tmp:size=64m
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 2g
+    logging:
+      driver: json-file
+      options: { max-size: "10m", max-file: "5" }
+
+  ollama:
+    image: ollama/ollama:0.40.24
+    restart: unless-stopped
+    environment:
+      OLLAMA_KEEP_ALIVE: 30m
+      OLLAMA_NUM_PARALLEL: "1"
+      OLLAMA_MAX_LOADED_MODELS: "1"
+    volumes:
+      - ollama-models:/root/.ollama
+    # Private network only: not on asaa-edge, no published port.
+    networks:
+      - jarvis-internal
+    mem_limit: 8g
+    logging:
+      driver: json-file
+      options: { max-size: "10m", max-file: "3" }
+
+networks:
+  asaa-edge:
+    external: true
+  jarvis-internal: {}
+
+volumes:
+  # Audit log, RAG index, model routing settings and other working data.
+  jarvis-data:
+  # Device identities and public keys, owner authenticator (TOTP) state, sessions, encrypted personal
+  # memory and conversations. Everything here is encrypted with JARVIS_OWNER_CONTROL_TOKEN or is public-key material.
+  jarvis-state:
+  # Downloaded model weights (re-downloadable; not needed in backups).
+  ollama-models:

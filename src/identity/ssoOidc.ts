@@ -52,7 +52,11 @@ function isSecureOrLoopback(url: URL): boolean {
   return url.protocol === 'https:' || (url.protocol === 'http:' && LOOPBACK_HOSTS.has(url.hostname));
 }
 
-export function readOidcConfig(env: NodeJS.ProcessEnv, port: number): OidcConfigResult {
+/**
+ * `publicOrigin` is the public HTTPS address of a proxied deployment (JARVIS_PUBLIC_URL with the edge
+ * listener on); the identity provider then redirects there instead of the loopback listener.
+ */
+export function readOidcConfig(env: NodeJS.ProcessEnv, port: number, publicOrigin?: string): OidcConfigResult {
   const issuerRaw = env.JARVIS_OIDC_ISSUER?.trim() ?? '';
   const clientId = env.JARVIS_OIDC_CLIENT_ID?.trim() ?? '';
   if (!issuerRaw && !clientId) return { enabled: false, reason: 'not-configured' };
@@ -80,7 +84,7 @@ export function readOidcConfig(env: NodeJS.ProcessEnv, port: number): OidcConfig
     config: {
       issuer: issuerUrl.toString().replace(/\/+$/, ''),
       clientId,
-      redirectUri: `http://127.0.0.1:${port}${SSO_CALLBACK_PATH}`,
+      redirectUri: publicOrigin ? `${publicOrigin}${SSO_CALLBACK_PATH}` : `http://127.0.0.1:${port}${SSO_CALLBACK_PATH}`,
       requiredRole,
       requiredAmr,
       rolesClaim,
