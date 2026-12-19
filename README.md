@@ -90,9 +90,14 @@ The Android app enrolls by scanning a QR code shown by the PC. The QR code carri
 
 The first screen (companion 0.2.0) uses the HUD's dark theme. A status chip shows Not connected, Waiting for approval or Connected, plus the server host. A guided card walks through the five connection steps (server address, enrollment link, request, owner approval, check and connect), and the next step's button is highlighted. The server must be an HTTPS origin (`https://host` or `https://host:port`, no path). An enrollment QR may carry either the LAN listener address or a public HTTPS host name. To prefill the server field at build time, run `gradle -p android-app :app:assembleDebug -PjarvisDefaultServer=https://jarvis.example.com`. The default is empty, and an address saved on the phone takes precedence. `gradle -p android-app :app:testDebugUnitTest` runs the JVM unit tests for address validation and the guided flow.
 
-## In review, not merged
+## Computer use
 
-- Computer use (screen observation, OCR and pointer control on Windows): PR #153, open against `new`.
+Computer use (PR #153, merged) observes the foreground window through UI Automation and local OCR, acts with the pointer, and verifies the result. The click-through overlay (PR #156) highlights targets and shows teaching steps. If the owner moves the mouse or switches windows between attempts, the engine stops and hands control back.
+
+In review, not merged (pull requests into `new`):
+
+- Manual takeover and handback of a running multi-step task (`/api/task/pause`, `/api/task/resume`, HUD TAKE OVER / HAND BACK), with optional redirection of the remaining steps: PR #161.
+- Planner routing eval (`npm run eval`) and plain-language routes for screen observe, read text, list monitors and scroll: PR #162.
 
 ## CI
 
@@ -105,6 +110,7 @@ The first screen (companion 0.2.0) uses the HUD's dark theme. A status chip show
 - [Project status](docs/PROJECT_STATUS.md): progress score, component states, CI evidence
 - [Epic register](docs/EPIC_REGISTER.md) and [epic status](docs/EPIC_STATUS.md)
 - [Pending work register](docs/PENDING_WORK_REGISTER.md)
+- [Capability register](docs/CAPABILITY-REGISTER.md): parity assessment against ChatGPT / OpenAI platform and Skydive-style computer use, one row per capability with evidence and status
 - [Release readiness](docs/RELEASE_READINESS.md)
 
 Branches: work goes on `fix-<topic>` branches with pull requests into `new`. Promotion `new` → `dev` → `main` is controlled by the owner.
