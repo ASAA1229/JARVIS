@@ -36,6 +36,8 @@ export function lifecycleFromTaskState(state: TaskState | string): CommandLifecy
     case TaskState.CREATED:
     case TaskState.AWAITING_APPROVAL:
     case TaskState.APPROVED:
+    // Paused by an owner takeover: nothing is running and the remaining steps wait for a handback.
+    case TaskState.PAUSED:
       return 'queued';
     case TaskState.EXECUTING:
       return 'running';

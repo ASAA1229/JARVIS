@@ -1902,8 +1902,11 @@ function renderTaskHistory(tasks) {
     }
     card.appendChild(details);
 
-    if (['EXECUTING', 'AWAITING_APPROVAL', 'CREATED', 'APPROVED'].includes(rawState)) {
+    if (['EXECUTING', 'AWAITING_APPROVAL', 'CREATED', 'APPROVED', 'PAUSED'].includes(rawState)) {
       card.appendChild(createTaskCancellationControl(task.id, rawState));
+    }
+    if (['EXECUTING', 'AWAITING_APPROVAL'].includes(rawState) || rawState === 'PAUSED') {
+      card.appendChild(createTaskTakeoverControl(task.id, rawState));
     }
 
     if (RECOVERY_TASK_STATES.has(rawState)) {
@@ -1911,6 +1914,59 @@ function renderTaskHistory(tasks) {
     }
     container.appendChild(card);
   }
+}
+
+// Manual takeover and handback. TAKE OVER lets the current step finish, then JARVIS
+// stops and leaves the screen to the owner. HAND BACK continues from the paused step;
+// an optional instruction replaces the steps that have not run yet (each still needs
+// its own policy check and approval).
+function createTaskTakeoverControl(taskId, taskState) {
+  const wrapper = document.createElement('div');
+  wrapper.className = 'task-cancel-control';
+  const paused = taskState === 'PAUSED';
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.className = 'hud-btn-mini task-takeover-button';
+  button.textContent = paused ? 'HAND BACK' : 'TAKE OVER';
+  let redirect;
+  if (paused) {
+    redirect = document.createElement('input');
+    redirect.type = 'text';
+    redirect.maxLength = 4000;
+    redirect.className = 'task-redirect-input';
+    redirect.placeholder = 'Optional: what JARVIS should do instead';
+    redirect.setAttribute('aria-label', 'Redirect instruction for the remaining steps');
+    wrapper.appendChild(redirect);
+  }
+  const status = document.createElement('p');
+  status.className = 'task-recovery-status';
+  status.setAttribute('role', 'status');
+  button.addEventListener('click', async () => {
+    if (!window.JarvisDeviceCrypto?.signedFetch) {
+      status.textContent = 'Secure device session unavailable. No request was sent.';
+      return;
+    }
+    button.disabled = true;
+    status.textContent = paused ? 'Handing control back to JARVIS…' : 'Asking JARVIS to stop after the current step…';
+    try {
+      const text = redirect && redirect.value.trim();
+      const response = await window.JarvisDeviceCrypto.signedFetch(paused ? '/api/task/resume' : '/api/task/pause', {
+        method: 'POST',
+        body: text ? { taskId, text } : { taskId },
+      });
+      const result = await response.json().catch(() => ({}));
+      if (!response.ok || result.success !== true) throw new Error(result.message || result.error || 'Not confirmed');
+      status.textContent = String(result.message || (paused ? 'Handed back.' : 'Takeover requested.'));
+      addFeedItem('pending', (paused ? 'Handed task ' : 'Took over task ') + String(taskId) + '. ' + String(result.message || ''));
+      await refreshTaskHistory();
+    } catch (error) {
+      status.textContent = (paused ? 'Handback' : 'Takeover') + ' not confirmed: ' + (error instanceof Error ? error.message : 'Request failed') + '.';
+    } finally {
+      button.disabled = false;
+    }
+  });
+  wrapper.append(button, status);
+  return wrapper;
 }
 
 function createTaskCancellationControl(taskId, taskState) {

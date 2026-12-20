@@ -15,6 +15,7 @@ export type NotificationKind =
   | 'task_recovery_reviewed'
   | 'task_blocked'
   | 'task_cancelled'
+  | 'task_paused'
   | 'task_expired'
   | 'schedule_triggered'
   | 'schedule_blocked'

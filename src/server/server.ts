@@ -2290,6 +2290,43 @@ export class JarvisServer {
         return this.jsonResponse(res, result.success ? 200 : 409, result);
       }
 
+      // Manual takeover: finish the current step, then pause and leave the screen to the owner.
+      if (req.method === 'POST' && url.pathname === '/api/task/pause') {
+        const sessionId = req.headers['x-session-id'];
+        if (typeof sessionId !== 'string') return this.jsonResponse(res, 401, { error: 'Missing authenticated device session' });
+        const body = await this.readJsonBody(req);
+        if (!this.isJsonObject(body) || typeof body.taskId !== 'string' || !body.taskId) return this.jsonResponse(res, 400, { error: 'taskId is required' });
+        const auth = this.authorizeSignedRequest(req, sessionId, url.pathname, body);
+        if (!auth.valid || !auth.device) return this.jsonResponse(res, 401, { error: auth.error || 'Signed request authentication failed' });
+        try {
+          const result = this.jarvis.pauseTask(body.taskId, sessionId);
+          return this.jsonResponse(res, result.success ? 200 : 409, result);
+        } catch (error) {
+          return this.jsonResponse(res, 403, { error: error instanceof Error ? error.message : 'Task cannot be paused' });
+        }
+      }
+
+      // Handback after a takeover, optionally redirected with explicit steps or a new instruction.
+      if (req.method === 'POST' && url.pathname === '/api/task/resume') {
+        const sessionId = req.headers['x-session-id'];
+        if (typeof sessionId !== 'string') return this.jsonResponse(res, 401, { error: 'Missing authenticated device session' });
+        const body = await this.readJsonBody(req);
+        if (!this.isJsonObject(body) || typeof body.taskId !== 'string' || !body.taskId) return this.jsonResponse(res, 400, { error: 'taskId is required' });
+        if (body.text !== undefined && typeof body.text !== 'string') return this.jsonResponse(res, 400, { error: 'text must be a string' });
+        if (body.operations !== undefined && !Array.isArray(body.operations)) return this.jsonResponse(res, 400, { error: 'operations must be a list' });
+        const auth = this.authorizeSignedRequest(req, sessionId, url.pathname, body);
+        if (!auth.valid || !auth.device) return this.jsonResponse(res, 401, { error: auth.error || 'Signed request authentication failed' });
+        try {
+          const result = await this.jarvis.resumeTask(body.taskId, sessionId, {
+            ...(body.text !== undefined ? { text: body.text as string } : {}),
+            ...(body.operations !== undefined ? { operations: body.operations as Array<{ operation: string; parameters?: Record<string, unknown> }> } : {}),
+          });
+          return this.jsonResponse(res, result.success ? 200 : 409, result);
+        } catch (error) {
+          return this.jsonResponse(res, 409, { error: error instanceof Error ? error.message : 'Task cannot be resumed' });
+        }
+      }
+
       // Reliable stop: cancels pending and interrupts running work for this device (or all devices for an owner).
       if (req.method === 'POST' && url.pathname === '/api/stop') {
         const sessionId = req.headers['x-session-id'];

@@ -58,7 +58,7 @@ import { TaskCoordinator } from './taskCoordinator.js';
 import { EventBus } from '../events/eventBus.js';
 import type { DeviceRevokeReason, IntegrationEventSink } from '../integration/asaaEvents.js';
 
-export type WorkflowStepStatus = 'completed' | 'failed' | 'uncertain' | 'blocked' | 'skipped' | 'awaiting_approval' | 'cancelled';
+export type WorkflowStepStatus = 'completed' | 'failed' | 'uncertain' | 'blocked' | 'skipped' | 'awaiting_approval' | 'cancelled' | 'paused';
 
 export interface WorkflowStepRecord {
   index: number;
@@ -97,7 +97,15 @@ export interface TaskLifecycleRecord {
   workflowStepId?: string;
   /** True when the task ended because a planning or execution deadline passed (lifecycle timed_out). */
   timedOut?: boolean;
+  /** Owner asked to take over: the running step finishes, then the task pauses instead of starting the next one. */
+  pauseRequested?: boolean;
+  /** Set while PAUSED: why, when, and the step index a handback continues from. */
+  pause?: { reason: 'owner_takeover' | 'input_detected'; pausedAt: number; resumeIndex: number };
 }
+
+/** A paused task that is not handed back within this window is cancelled; nothing further runs. */
+export const PAUSE_TTL_MS = 30 * 60_000;
+const MAX_REDIRECT_STEPS = 20;
 
 export interface TaskResult {
   taskId: TaskId;
@@ -366,6 +374,15 @@ export class JarvisCoreService {
         task.timedOut = true;
         task.error = 'Execution had no live controller past its deadline; reconcile external state before retrying.';
         this.#persistTask(task);
+        settled++;
+      } else if (task.state === TaskState.PAUSED && now - (task.pause?.pausedAt ?? task.updatedAt) > PAUSE_TTL_MS) {
+        task.state = TaskState.CANCELLED;
+        task.timedOut = true;
+        task.pause = undefined;
+        task.error = 'Not handed back within 30 minutes; the remaining steps were cancelled and nothing further ran.';
+        this.#skipRemainingSteps(task);
+        this.#persistTask(task);
+        try { this.audit.record('TASK_PAUSE_EXPIRED', {}, task.deviceId, task.id); } catch { /* state already terminal */ }
         settled++;
       } else if ((task.state === TaskState.CREATED || task.state === TaskState.APPROVED) &&
           !this.activePlanningTokens.has(task.id) && !this.activeExecutionTokens.has(task.id) && now - task.updatedAt > STALE_TASK_MS) {
@@ -703,6 +720,11 @@ export class JarvisCoreService {
         outcome: VerificationOutcome.UNCERTAIN,
         verified: false,
       };
+    }
+
+    // A takeover requested between steps takes effect before the next step is evaluated.
+    if (taskRecord.pauseRequested && taskRecord.state === TaskState.CREATED && !approvalId && taskRecord.operations) {
+      return this.#pauseForOwner(taskRecord, 'owner_takeover', taskRecord.operationIndex ?? 0, 'Paused before this step ran. You have control; hand back to continue.');
     }
 
     const device = this.identity.getDevice(deviceId);
@@ -1336,6 +1358,17 @@ export class JarvisCoreService {
       };
     }
 
+    // Manual takeover detected by the computer-use engine before it sent any input in this
+    // step: nothing happened, so the task can pause and re-run this step after a handback.
+    // Any doubt (input sent, cancellation, workflow branch) keeps the interrupted path below.
+    const takeoverWithoutInput = (rawResult.data as { manualTakeover?: unknown } | undefined)?.manualTakeover === true &&
+      rawResult.evidence?.inputSent === false && !signal.aborted && !executionTimedOut && !taskRecord.workflowParentTaskId;
+    if (takeoverWithoutInput) {
+      taskRecord.interrupted = undefined;
+      return this.#pauseForOwner(taskRecord, 'input_detected', taskRecord.operationIndex ?? 0,
+        'You moved the mouse or switched windows, so JARVIS stopped before acting and handed control to you.');
+    }
+
     const stepStatus: WorkflowStepStatus = verification.honestOutcome === VerificationOutcome.VERIFIED_SUCCESS
       ? 'completed'
       : verification.honestOutcome === VerificationOutcome.VERIFIED_FAILURE ? 'failed' : 'uncertain';
@@ -1389,6 +1422,12 @@ export class JarvisCoreService {
 
     const hasNextStep = taskRecord.operations !== undefined && taskRecord.operationIndex !== undefined &&
       taskRecord.operationIndex + 1 < taskRecord.operations.length;
+
+    if (verification.honestOutcome === VerificationOutcome.VERIFIED_SUCCESS && hasNextStep && taskRecord.pauseRequested) {
+      return this.#pauseForOwner(taskRecord, 'owner_takeover', (taskRecord.operationIndex as number) + 1,
+        'Paused after a verified step. You have control; hand back to continue.');
+    }
+    taskRecord.pauseRequested = undefined;
 
     if (verification.honestOutcome === VerificationOutcome.VERIFIED_SUCCESS && hasNextStep) {
       const nextIndex = (taskRecord.operationIndex as number) + 1;
@@ -1968,6 +2007,163 @@ export class JarvisCoreService {
   }
 
   /**
+   * Manual takeover (Skydive-style): the owner asks JARVIS to stop and hand over control.
+   * A running step is never cut off mid-action (use cancel for that); it finishes and is
+   * verified, then the task pauses instead of starting the next step. A task waiting for
+   * approval pauses at once and its pending approval is invalidated. Nothing resumes
+   * without an explicit handback (resumeTask).
+   */
+  public pauseTask(taskId: TaskId, sessionId: SessionId): { success: boolean; message: string; state?: TaskState } {
+    const { task, requester } = this.#requireTaskController(taskId, sessionId, 'TASK_PAUSE_DENIED');
+    if (!task) return { success: false, message: 'Task not found' };
+    if (task.workflowRun || task.workflowParentTaskId || task.operation === 'workflow:run') {
+      return { success: false, message: 'Parallel workflow runs cannot be paused; use stop and resume the workflow after review.', state: task.state };
+    }
+    const index = task.operationIndex ?? 0;
+    const total = task.operations?.length ?? 1;
+    if (task.state === TaskState.CREATED && task.operations && (task.steps?.length ?? 0) > 0) {
+      // Between two steps: the next step has not been evaluated yet.
+      task.pauseRequested = true;
+      if (!this.#persistTask(task)) return { success: false, message: task.error || 'Pause request could not be checkpointed.', state: task.state };
+      this.audit.record('TASK_PAUSE_REQUESTED', { stepIndex: index, totalSteps: total }, requester.id, taskId);
+      return { success: true, message: 'JARVIS will stop before the next step and hand control to you.', state: task.state };
+    }
+    if (task.state === TaskState.EXECUTING) {
+      if (index + 1 >= total) return { success: false, message: 'This is the last step; there is nothing to pause before. Use stop to interrupt it.', state: task.state };
+      task.pauseRequested = true;
+      if (!this.#persistTask(task)) return { success: false, message: task.error || 'Pause request could not be checkpointed.', state: task.state };
+      this.audit.record('TASK_PAUSE_REQUESTED', { stepIndex: index, totalSteps: total }, requester.id, taskId);
+      return { success: true, message: 'JARVIS will finish the current step, then stop and hand control to you.', state: task.state };
+    }
+    if (task.state === TaskState.AWAITING_APPROVAL) {
+      this.policy.invalidateApprovals({ taskId }, 'TASK_PAUSED');
+      task.approvalId = undefined;
+      const result = this.#pauseForOwner(task, 'owner_takeover', index, 'Paused before this step ran. You have control; hand back to continue.');
+      return { success: result.state === TaskState.PAUSED, message: result.message, state: result.state };
+    }
+    if (task.state === TaskState.PAUSED) return { success: true, message: 'Already paused; you have control.', state: task.state };
+    return { success: false, message: `Task is ${task.state} and cannot be paused.`, state: task.state };
+  }
+
+  /**
+   * Handback after a takeover. JARVIS continues from the paused step, optionally redirected:
+   * `operations` (explicit steps) or `text` (planned like a new request) replace every step
+   * that has not run yet. Replacement steps must be registered tools with valid parameters,
+   * and every step, old or new, still goes through policy, approval and verification.
+   * The computer-use engine re-observes the screen before any input, so a stale view is
+   * never acted on.
+   */
+  public async resumeTask(
+    taskId: TaskId,
+    sessionId: SessionId,
+    redirect: { operations?: Array<{ operation: string; parameters?: Record<string, unknown> }>; text?: string } = {},
+  ): Promise<TaskResult & { success: boolean }> {
+    const { task, requester } = this.#requireTaskController(taskId, sessionId, 'TASK_RESUME_DENIED');
+    if (!task) throw new Error('Task not found');
+    if (task.state !== TaskState.PAUSED || !task.pause || !task.operations) {
+      return { success: false, taskId, state: task.state, message: `Task is ${task.state}, not paused; nothing was resumed.` };
+    }
+    if (redirect.operations !== undefined && redirect.text !== undefined) throw new Error('Give either operations or text, not both');
+    let replacement: OperationRequest[] | undefined;
+    if (redirect.operations !== undefined) {
+      replacement = this.#validateRedirect(redirect.operations);
+    } else if (redirect.text !== undefined) {
+      if (typeof redirect.text !== 'string' || !redirect.text.trim() || redirect.text.length > 4000) throw new Error('Redirect text must be 1-4000 characters');
+      const plan = await this.planner.generatePlan(redirect.text.trim(), { requesterName: requester.name, timestamp: Date.now() });
+      const validation = this.planner.validatePlanSchema(plan);
+      if (!validation.valid) throw new Error('The redirect could not be planned: ' + (validation.errors || []).join('; '));
+      if (!plan.operations.length) throw new Error(plan.explanation || 'The redirect did not map to any operation');
+      replacement = this.#validateRedirect(plan.operations);
+    }
+    const resumeIndex = task.pause.resumeIndex;
+    if (replacement) {
+      task.operations = [...task.operations.slice(0, resumeIndex), ...replacement];
+    }
+    if (resumeIndex >= task.operations.length) {
+      return { success: false, taskId, state: task.state, message: 'No steps are left to run.' };
+    }
+    const next = task.operations[resumeIndex];
+    const reason = task.pause.reason;
+    task.pause = undefined;
+    task.pauseRequested = undefined;
+    task.operationIndex = resumeIndex;
+    task.operation = next.operation;
+    task.parameters = next.parameters;
+    task.error = undefined;
+    task.state = TaskState.CREATED;
+    if (!this.#persistTask(task)) {
+      return { success: false, taskId, state: task.state, message: task.error || 'Handback could not be checkpointed; nothing was resumed.' };
+    }
+    this.audit.record('TASK_RESUMED', {
+      pauseReason: reason,
+      resumeIndex,
+      redirected: Boolean(replacement),
+      ...(replacement ? { operations: replacement.map((op) => op.operation) } : {}),
+    }, requester.id, taskId);
+    const result = await this.#evaluateAndProceed(taskId, next, task.deviceId);
+    return { ...result, success: true };
+  }
+
+  #requireTaskController(taskId: TaskId, sessionId: SessionId, deniedEvent: string): { task?: TaskLifecycleRecord; requester: DeviceRecord } {
+    const auth = this.identity.validateDeviceSession(sessionId);
+    const requester = auth.device;
+    if (!auth.valid || !requester) {
+      this.audit.record(deniedEvent, { reason: 'INVALID_SESSION' });
+      throw new Error('Session is not authenticated');
+    }
+    const task = this.tasks.get(taskId);
+    if (task && task.deviceId !== requester.id && !requester.permissions.includes(Permission.DEVICE_MANAGE)) {
+      this.audit.record(deniedEvent, { reason: 'NOT_TASK_OWNER' }, requester.id, taskId);
+      throw new Error('Only the requesting device or an owner device can control this task');
+    }
+    return { task, requester };
+  }
+
+  #validateRedirect(operations: unknown): OperationRequest[] {
+    if (!Array.isArray(operations) || operations.length === 0 || operations.length > MAX_REDIRECT_STEPS) {
+      throw new Error(`Redirect needs 1-${MAX_REDIRECT_STEPS} steps`);
+    }
+    return operations.map((entry, index) => {
+      const op = entry as { operation?: unknown; parameters?: unknown };
+      const parameters = op.parameters === undefined ? {} : op.parameters;
+      if (typeof op.operation !== 'string' || !parameters || typeof parameters !== 'object' || Array.isArray(parameters)) {
+        throw new Error(`Redirect step ${index + 1} is malformed`);
+      }
+      // Same boundary as workflow expansion: no nested workflows or plugins from a redirect.
+      if (op.operation.startsWith('workflow:') || op.operation.startsWith('plugin:') ||
+          !isRegisteredTool(op.operation) || validateToolParameters(op.operation, parameters as Record<string, unknown>) !== undefined) {
+        throw new Error(`Redirect step ${index + 1} is not a registered operation with valid parameters`);
+      }
+      return { operation: op.operation, parameters: structuredClone(parameters as Record<string, unknown>) };
+    });
+  }
+
+  #pauseForOwner(task: TaskLifecycleRecord, reason: 'owner_takeover' | 'input_detected', resumeIndex: number, message: string): TaskResult {
+    task.state = TaskState.PAUSED;
+    task.pauseRequested = undefined;
+    task.pause = { reason, pausedAt: Date.now(), resumeIndex };
+    task.error = undefined;
+    this.#recordStep(task, 'paused', undefined, message);
+    this.overlay.clearProgress();
+    if (!this.#persistTask(task)) {
+      return { taskId: task.id, state: task.state, message: task.error || 'Pause could not be checkpointed; reconcile before retrying.', outcome: VerificationOutcome.UNCERTAIN, verified: false };
+    }
+    try {
+      this.audit.record('TASK_PAUSED', { reason, resumeIndex, totalSteps: task.operations?.length ?? 1 }, task.deviceId, task.id);
+    } catch { /* The checkpoint is the source of truth; a paused task runs nothing. */ }
+    this.notifications.push('info', 'task_paused', message, { taskId: task.id, deviceId: task.deviceId });
+    const total = task.operations?.length ?? 1;
+    return {
+      taskId: task.id,
+      state: task.state,
+      message: `${message} Step ${Math.min(resumeIndex + 1, total)} of ${total} is next.`,
+      data: { paused: true, reason, resumeIndex, totalSteps: total },
+      outcome: reason === 'input_detected' ? VerificationOutcome.UNCERTAIN : VerificationOutcome.VERIFIED_SUCCESS,
+      verified: reason === 'owner_takeover',
+    };
+  }
+
+  /**
    * Cancel a task. A task still waiting for approval is cancelled and its approval
    * is invalidated immediately; a running task is interrupted and will be reported
    * as needing reconciliation (its side effects are not assumed undone).
@@ -1989,8 +2185,10 @@ export class JarvisCoreService {
       const interrupted = this.interruptTask(taskId);
       return { success: interrupted, message: interrupted ? 'Interrupt requested. The outcome will be reported as needing reconciliation.' : 'The task was not interruptible.', state: task.state };
     }
-    if (task.state === TaskState.AWAITING_APPROVAL || task.state === TaskState.CREATED || task.state === TaskState.APPROVED) {
+    if (task.state === TaskState.AWAITING_APPROVAL || task.state === TaskState.CREATED || task.state === TaskState.APPROVED || task.state === TaskState.PAUSED) {
       this.activePlanningTokens.get(taskId)?.abort();
+      task.pause = undefined;
+      task.pauseRequested = undefined;
       this.policy.invalidateApprovals({ taskId }, 'TASK_CANCELLED');
       task.state = TaskState.CANCELLED;
       task.updatedAt = Date.now();
@@ -2034,8 +2232,10 @@ export class JarvisCoreService {
           this.#persistTask(task);
           interrupted += 1;
         }
-      } else if (task.state === TaskState.AWAITING_APPROVAL || task.state === TaskState.CREATED || task.state === TaskState.APPROVED) {
+      } else if (task.state === TaskState.AWAITING_APPROVAL || task.state === TaskState.CREATED || task.state === TaskState.APPROVED || task.state === TaskState.PAUSED) {
         this.activePlanningTokens.get(task.id)?.abort();
+        task.pause = undefined;
+        task.pauseRequested = undefined;
         this.policy.invalidateApprovals({ taskId: task.id }, 'STOP_ALL');
         task.state = TaskState.CANCELLED;
         this.#recordStep(task, 'cancelled', undefined, 'Stopped by user');

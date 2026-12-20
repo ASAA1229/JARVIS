@@ -25,7 +25,7 @@ export const DEFAULT_LAN_PORT = 3443;
 export const LAN_ALLOWED_PATHS: ReadonlySet<string> = new Set([
   '/api/health',
   '/api/enrollment/exchange', '/api/enrollment/status', '/api/enrollment/details',
-  '/api/session', '/api/request', '/api/stop', '/api/tasks', '/api/task/cancel',
+  '/api/session', '/api/request', '/api/stop', '/api/tasks', '/api/task/cancel', '/api/task/pause', '/api/task/resume',
   '/api/approval/approve', '/api/approval/reject',
   '/api/devices', '/api/events', '/api/notifications',
   '/api/memory', '/api/memory/manager', '/api/memory/candidates/decide',
