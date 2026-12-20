@@ -69,6 +69,35 @@ test('trusted proxies accept IPs, CIDRs and docker service names but never "ever
   assert.equal(normalizeAddress('::FFFF:10.0.0.1'), '10.0.0.1');
 });
 
+test('an unknown address re-resolves proxy names on demand, rate limited', async () => {
+  let answer: string[] = [];
+  let lookups = 0;
+  let clock = 1_000;
+  const proxies = new TrustedProxies([], ['caddy'], async () => { lookups += 1; return answer; });
+  await proxies.start(60_000);
+  try {
+    assert.equal(lookups, 1);
+    answer = ['172.20.0.7']; // the proxy container started after JARVIS
+    assert.equal(proxies.has('172.20.0.7'), false, 'not known until the names are resolved again');
+    assert.equal(await proxies.hasOrRefresh('172.20.0.7', 2_000, () => clock), true);
+    assert.equal(lookups, 2);
+    assert.equal(await proxies.hasOrRefresh('172.20.0.7', 2_000, () => clock), true, 'known address: no lookup');
+    assert.equal(lookups, 2);
+    assert.equal(await proxies.hasOrRefresh('172.20.0.99', 2_000, () => clock), false, 'a stranger stays refused');
+    assert.equal(await proxies.hasOrRefresh('172.20.0.98', 2_000, () => clock), false);
+    assert.equal(lookups, 2, 'within the interval of the last lookup, strangers trigger none');
+    clock += 2_000;
+    assert.equal(await proxies.hasOrRefresh('172.20.0.98', 2_000, () => clock), false);
+    assert.equal(lookups, 3, 'one lookup once the interval has passed');
+    assert.equal(await proxies.hasOrRefresh('not-an-ip', 2_000, () => clock + 10_000), false);
+    assert.equal(lookups, 3, 'non-IP socket addresses never trigger a lookup');
+  } finally {
+    proxies.stop();
+  }
+  const fixedOnly = new TrustedProxies(['10.0.0.1'], [], async () => { throw new Error('must not resolve'); });
+  assert.equal(await fixedOnly.hasOrRefresh('10.0.0.2'), false);
+});
+
 function fakeReq(remoteAddress: string, headers: Record<string, string>, url: string, method = 'GET'): IncomingMessage {
   return { socket: { remoteAddress }, headers, url, method } as unknown as IncomingMessage;
 }

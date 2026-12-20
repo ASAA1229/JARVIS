@@ -7,6 +7,7 @@ set -euo pipefail
 cd "$(dirname "$0")"
 IMAGE="${1:-jarvis-core:local}"
 PROJECT="jarvis-smoke"
+SMOKE_TAG="smoke-$$"
 PUBLIC_HOST="jarvis.127-0-0-1.sslip.io"
 CURL_IMAGE="curlimages/curl:8.24.0"
 
@@ -19,12 +20,15 @@ export JARVIS_ENV_FILE="$WORK/.env"
 compose() { docker compose -p "$PROJECT" --env-file "$JARVIS_ENV_FILE" -f compose.yaml "$@"; }
 cleanup() {
   docker rm -f caddy jarvis-smoke-stranger >/dev/null 2>&1 || true
+  docker image rm "jarvis-core:$SMOKE_TAG" >/dev/null 2>&1 || true
   compose down -v >/dev/null 2>&1 || true
   docker network rm asaa-edge >/dev/null 2>&1 || true
   rm -rf "$WORK"
 }
 trap cleanup EXIT
 docker network create asaa-edge >/dev/null
+# compose.yaml runs jarvis-core:${JARVIS_IMAGE_TAG}: give the image under test a throwaway tag.
+docker tag "$IMAGE" "jarvis-core:$SMOKE_TAG"
 
 # Throwaway settings: a random owner token that never leaves this run.
 {
@@ -32,7 +36,7 @@ docker network create asaa-edge >/dev/null
   echo "JARVIS_TRUSTED_PROXIES=caddy"
   echo "JARVIS_OWNER_CONTROL_TOKEN=$(head -c 48 /dev/urandom | base64 | tr '+/' '-_' | tr -d '=\n')"
   echo "JARVIS_AI_PROVIDER=none"
-  echo "JARVIS_IMAGE=$IMAGE"
+  echo "JARVIS_IMAGE_TAG=$SMOKE_TAG"
 } > "$JARVIS_ENV_FILE"
 
 compose up -d --no-build jarvis

@@ -5,10 +5,11 @@
 #   docker buildx build --platform linux/arm64 -f deploy/oracle/Dockerfile -t jarvis-core:arm64 .
 # The context filter is deploy/oracle/Dockerfile.dockerignore (secrets, data and the apps never enter the image).
 
-ARG NODE_IMAGE=node:24.24-bookworm-slim
+# Base image pinned by its multi-arch index digest (linux/amd64 + linux/arm64), as the organization image policy
+# requires (Configuration IIP-3/IIP-4). To upgrade, change all three FROM lines together and record the approval.
 
 # 1) Compile TypeScript once on the build machine's own architecture (the output is plain JavaScript).
-FROM --platform=$BUILDPLATFORM ${NODE_IMAGE} AS compile
+FROM --platform=$BUILDPLATFORM node:24.24-bookworm-slim@sha256:57701ab7c5e907b8a28c043c4ae5dad66156fc2016bc05602f07d688cf2c0202 AS compile
 WORKDIR /src
 COPY package.json tsconfig.json ./
 RUN npm install --no-audit --no-fund --ignore-scripts
@@ -18,14 +19,14 @@ RUN npx tsc -p tsconfig.json \
  && cd src && find . \( -name '*.js' -o -name '*.mjs' \) -not -path './companion/*' -exec cp --parents {} ../dist/ \;
 
 # 2) Production dependencies for the target architecture (no install scripts run).
-FROM ${NODE_IMAGE} AS deps
+FROM node:24.24-bookworm-slim@sha256:57701ab7c5e907b8a28c043c4ae5dad66156fc2016bc05602f07d688cf2c0202 AS deps
 WORKDIR /app
 COPY package.json ./
 RUN npm install --omit=dev --no-audit --no-fund --ignore-scripts && npm cache clean --force
 
 # 3) Runtime: non-root, no build tools, state on volumes.
 # LOCALAPPDATA points the encrypted integration secret stores (Telegram, social accounts) into the state volume.
-FROM ${NODE_IMAGE} AS runtime
+FROM node:24.24-bookworm-slim@sha256:57701ab7c5e907b8a28c043c4ae5dad66156fc2016bc05602f07d688cf2c0202 AS runtime
 ENV NODE_ENV=production \
     PORT=3001 \
     JARVIS_STANDALONE_STUDIO=false \

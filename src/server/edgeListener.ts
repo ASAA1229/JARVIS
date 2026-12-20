@@ -60,6 +60,8 @@ export class TrustedProxies {
   private readonly fixed = new BlockList();
   private resolved = new Set<string>();
   private timer?: ReturnType<typeof setInterval>;
+  private inFlight?: Promise<void>;
+  private lastOnDemand = Number.NEGATIVE_INFINITY;
 
   constructor(readonly entries: readonly string[], readonly hostnames: readonly string[],
     private readonly resolver: (name: string) => Promise<string[]> = defaultResolver) {
@@ -97,6 +99,21 @@ export class TrustedProxies {
     }
     // A DNS hiccup must not drop every trusted proxy (the edge would go dark), nor keep stale ones forever.
     if (anyResolved) this.resolved = next;
+  }
+
+  /**
+   * Like has(), but when the address is unknown and service names are configured, re-resolves them
+   * first (at most once per minIntervalMs). A proxy container that started or restarted after JARVIS
+   * gets a new IP; without this it would be refused until the next periodic refresh.
+   */
+  async hasOrRefresh(address: string | undefined, minIntervalMs = 2_000, now: () => number = Date.now): Promise<boolean> {
+    if (this.has(address) || !this.hostnames.length || !isIP(normalizeAddress(address ?? ''))) return this.has(address);
+    if (!this.inFlight && now() - this.lastOnDemand >= minIntervalMs) {
+      this.lastOnDemand = now();
+      this.inFlight = this.refresh().finally(() => { this.inFlight = undefined; });
+    }
+    if (this.inFlight) await this.inFlight;
+    return this.has(address);
   }
 
   has(address: string | undefined): boolean {
