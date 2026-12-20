@@ -177,7 +177,7 @@ bash deploy/oracle/smoke-test.sh jarvis-core:local
 ```
 
 The script starts the `jarvis` service without a model and waits for `healthy`. It then checks, from a
-throwaway `caddy` container, that the status and HUD pages work through the proxy headers. It also checks
+stand-in `caddy` container started after JARVIS (so a proxy that restarts later is covered), that the status and HUD pages work through the proxy headers. It also checks
 that the following are refused: owner login, requests without `X-Forwarded-Proto`, direct connections from
 other containers, and the loopback port. CI runs it in the `server-image` job, which also builds the
 `linux/arm64` image.

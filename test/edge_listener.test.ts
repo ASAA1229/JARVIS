@@ -63,6 +63,10 @@ test('trusted proxies accept IPs, CIDRs and docker service names but never "ever
     await proxies.refresh();
     assert.equal(proxies.has('172.20.0.5'), false, 'a restarted proxy container replaces the old address');
     assert.equal(proxies.has('172.20.0.9'), true);
+    answer = Object.assign(new Error('getaddrinfo ENOTFOUND caddy'), { code: 'ENOTFOUND' });
+    await proxies.refresh();
+    assert.equal(proxies.has('172.20.0.9'), false, 'a removed proxy container is forgotten (docker reuses its IP)');
+    assert.equal(proxies.has('10.1.200.3'), true, 'fixed entries stay');
   } finally {
     proxies.stop();
   }

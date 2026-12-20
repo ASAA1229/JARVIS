@@ -95,7 +95,11 @@ export class TrustedProxies {
       try {
         for (const address of await this.resolver(name)) next.add(normalizeAddress(address));
         anyResolved = true;
-      } catch { /* keep the last known addresses for a name that does not resolve right now */ }
+      } catch (error) {
+        // The name no longer exists (the proxy container is gone): forget its addresses, because docker hands a
+        // freed IP to the next container that starts. Any other failure (timeout, EAI_AGAIN) keeps the last known ones.
+        if ((error as NodeJS.ErrnoException)?.code === 'ENOTFOUND') anyResolved = true;
+      }
     }
     // A DNS hiccup must not drop every trusted proxy (the edge would go dark), nor keep stale ones forever.
     if (anyResolved) this.resolved = next;

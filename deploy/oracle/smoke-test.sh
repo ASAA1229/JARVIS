@@ -51,11 +51,19 @@ done
 echo "health: $state"
 if [ "$state" != healthy ]; then docker logs "$cid" 2>&1 | grep -v '^{' | tail -40; exit 1; fi
 
-# probe <description> <expected HTTP status> <container name> <curl args...>
+# The stand-in proxy is a long-running "caddy" container, as on the VM. It starts after JARVIS is healthy, so the
+# first proxied request also checks that JARVIS re-resolves a proxy that (re)started after it.
+docker run -d --name caddy --network asaa-edge --entrypoint sleep "$CURL_IMAGE" 600 >/dev/null
+
+# probe <description> <expected HTTP status> <caddy | stranger container name> <curl args...>
 probe() {
   local what="$1" expected="$2" name="$3"; shift 3
   local status
-  status="$(docker run --rm --network asaa-edge --name "$name" "$CURL_IMAGE" -s -o /dev/null -w '%{http_code}' --max-time 10 "$@" || true)"
+  if [ "$name" = caddy ]; then
+    status="$(docker exec caddy curl -s -o /dev/null -w '%{http_code}' --max-time 10 "$@" || true)"
+  else
+    status="$(docker run --rm --network asaa-edge --name "$name" "$CURL_IMAGE" -s -o /dev/null -w '%{http_code}' --max-time 10 "$@" || true)"
+  fi
   status="${status: -3}"
   if [ "$status" = "$expected" ]; then echo "ok   $what ($status)"; else echo "FAIL $what: got $status, expected $expected"; exit 1; fi
 }
