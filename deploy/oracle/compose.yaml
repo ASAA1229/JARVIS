@@ -16,6 +16,9 @@ services:
     build:
       context: ../..
       dockerfile: deploy/oracle/Dockerfile
+      args:
+        # Recorded as the image label org.opencontainers.image.revision (README.md "Upgrade").
+        JARVIS_GIT_COMMIT: ${JARVIS_GIT_COMMIT:-unknown}
     restart: unless-stopped
     env_file:
       - path: ${JARVIS_ENV_FILE:-.env}

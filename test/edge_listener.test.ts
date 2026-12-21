@@ -7,8 +7,9 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { TOTP } from 'otpauth';
 import {
-  checkEdgeRequest, edgeClientAddress, normalizeAddress, parsePublicUrl, parseTrustedProxies, readEdgeListenerConfig, TrustedProxies,
+  checkEdgeRequest, EDGE_EXTRA_PATHS, edgeClientAddress, normalizeAddress, parsePublicUrl, parseTrustedProxies, readEdgeListenerConfig, runningInContainer, TrustedProxies,
 } from '../src/server/edgeListener.js';
+import { LAN_ALLOWED_PATHS } from '../src/server/lanListener.js';
 import { JarvisServer } from '../src/server/server.js';
 import { CryptoUtil } from '../src/crypto/crypto.js';
 import { PHONE_SERVER_URL } from '../src/core/deviceSecurity.js';
@@ -20,8 +21,8 @@ const PUBLIC_HOST = 'jarvis.203-0-113-5.sslip.io';
 test('edge config is off by default and refuses unsafe settings', () => {
   assert.equal(readEdgeListenerConfig({}, 3001), undefined);
   const base = { JARVIS_EDGE_PORT: '3000', JARVIS_PUBLIC_URL: PUBLIC, JARVIS_TRUSTED_PROXIES: 'caddy' };
-  const ok = readEdgeListenerConfig(base, 3001);
-  assert.equal(ok?.host, '0.0.0.0');
+  const ok = readEdgeListenerConfig(base, 3001, [], undefined, false);
+  assert.equal(ok?.host, '127.0.0.1', 'loopback unless JARVIS_EDGE_HOST is set');
   assert.equal(ok?.port, 3000);
   assert.equal(ok?.publicUrl, PUBLIC);
   assert.equal(ok?.publicHost, PUBLIC_HOST);
@@ -31,6 +32,22 @@ test('edge config is off by default and refuses unsafe settings', () => {
   assert.throws(() => readEdgeListenerConfig({ ...base, JARVIS_PUBLIC_URL: '' }, 3001), /JARVIS_PUBLIC_URL must be set/);
   assert.throws(() => readEdgeListenerConfig({ ...base, JARVIS_TRUSTED_PROXIES: '' }, 3001), /JARVIS_TRUSTED_PROXIES/);
   assert.throws(() => readEdgeListenerConfig({ ...base, JARVIS_EDGE_HOST: 'example.com' }, 3001), /JARVIS_EDGE_HOST/);
+});
+
+test('edge listener binds a non-loopback address only inside a container', () => {
+  const base = { JARVIS_EDGE_PORT: '3000', JARVIS_PUBLIC_URL: PUBLIC, JARVIS_TRUSTED_PROXIES: 'caddy' };
+  // Laptop / bare host: wildcard and LAN binds are refused, loopback is fine.
+  for (const host of ['0.0.0.0', '::', '192.168.1.20', '10.0.0.5']) {
+    assert.throws(() => readEdgeListenerConfig({ ...base, JARVIS_EDGE_HOST: host }, 3001, [], undefined, false), /only inside a container/, host);
+  }
+  for (const host of ['127.0.0.1', '127.0.0.2', '::1']) {
+    assert.equal(readEdgeListenerConfig({ ...base, JARVIS_EDGE_HOST: host }, 3001, [], undefined, false)?.host, host);
+  }
+  // Container (deploy/oracle compose): the wildcard bind is reachable only on the private docker networks.
+  assert.equal(readEdgeListenerConfig({ ...base, JARVIS_EDGE_HOST: '0.0.0.0' }, 3001, [], undefined, true)?.host, '0.0.0.0');
+  assert.equal(runningInContainer((path) => path === '/.dockerenv'), true);
+  assert.equal(runningInContainer((path) => path === '/run/.containerenv'), true);
+  assert.equal(runningInContainer(() => false), false);
 });
 
 test('public URL must be an https origin', () => {
@@ -185,6 +202,43 @@ function viaProxy(port: number, method: string, path: string, body?: unknown, he
     req.on('error', reject); if (payload) req.write(payload); req.end();
   });
 }
+
+test('every API route reachable through the proxy refuses a caller without an enrolled device', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'jarvis-edge-noauth-'));
+  const saved = { ...process.env };
+  try {
+    const [mainPort, edgePort] = [await freePort(), await freePort()];
+    Object.assign(process.env, {
+      JARVIS_EDGE_PORT: String(edgePort), JARVIS_EDGE_HOST: '127.0.0.1', JARVIS_PUBLIC_URL: PUBLIC,
+      JARVIS_TRUSTED_PROXIES: '127.0.0.1', JARVIS_OWNER_CONTROL_TOKEN: 'test-owner-token-edge-noauth-0123456789abcdef',
+    });
+    const server = new JarvisServer(mainPort, join(dir, 'audit.log'), join(dir, 'devices.json'));
+    await server.start();
+    try {
+      // Public by design: the read-only status the HUD and health checks use.
+      assert.equal((await viaProxy(edgePort, 'GET', '/api/status')).status, 200);
+      const apiPaths = [...LAN_ALLOWED_PATHS, ...[...EDGE_EXTRA_PATHS].filter((path) => path.startsWith('/api/')),
+        '/api/enrollment/transactions', '/api/enrollment/approve', '/api/security/totp/setup', '/api/device/revoke', '/api/audit',
+        '/api/owner/login', '/api/owner/recovery', '/api/enrollment/challenge', '/api/standalone-studio/login'];
+      const forged = { 'x-session-id': 'not-a-real-session', 'x-request-signature': 'forged' };
+      for (const path of apiPaths) {
+        if (path === '/api/sso/status') continue; // says only whether SSO is configured
+        for (const method of ['GET', 'POST']) {
+          for (const headers of [{}, forged]) {
+            const { status, json } = await viaProxy(edgePort, method, path, method === 'POST' ? {} : undefined, headers);
+            assert.ok(status >= 400,`${method} ${path} ${Object.keys(headers).length ? 'forged session' : 'no session'}: ${status} ${JSON.stringify(json)}`);
+          }
+        }
+      }
+    } finally {
+      await server.stop();
+    }
+  } finally {
+    for (const k of ['JARVIS_EDGE_PORT', 'JARVIS_EDGE_HOST', 'JARVIS_PUBLIC_URL', 'JARVIS_TRUSTED_PROXIES', 'JARVIS_OWNER_CONTROL_TOKEN']) delete process.env[k];
+    Object.assign(process.env, saved);
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
 
 test('cloud VM flow through the proxy: bootstrap owner browser, add a phone with owner approval, owner routes stay host-only', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'jarvis-edge-'));
