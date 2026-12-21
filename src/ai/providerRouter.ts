@@ -57,14 +57,15 @@ export interface ProviderStatus {
 
 type Env = Record<string, string | undefined>;
 
-const LOOPBACK = new Set(['127.0.0.1', 'localhost', '[::1]']);
+import { isLocalModelHost, ollamaEnabled } from './modelHosts.js';
+
 const MODEL_PATTERN = /^[a-zA-Z0-9][a-zA-Z0-9._:/-]{0,127}$/;
 const UNAVAILABLE_COOLDOWN_MS = 60_000;
 /** A slow local model is not a dead one: only this many timeouts in a row start the cooldown. */
 export const TIMEOUTS_BEFORE_COOLDOWN = 2;
 const TASK_TYPES: TaskType[] = ['conversation', 'agent', 'site', 'developer', 'summarize'];
 
-function validBaseUrl(raw: string | undefined, requireHttps: boolean): { url: string; local: boolean } | null {
+function validBaseUrl(raw: string | undefined, requireHttps: boolean, env: Env = {}): { url: string; local: boolean } | null {
   if (!raw) return null;
   let url: URL;
   try {
@@ -73,7 +74,7 @@ function validBaseUrl(raw: string | undefined, requireHttps: boolean): { url: st
     return null;
   }
   if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password || url.search || url.hash) return null;
-  const local = LOOPBACK.has(url.hostname);
+  const local = isLocalModelHost(url.hostname, env);
   if (!local && (requireHttps || url.protocol !== 'https:')) {
     if (url.protocol !== 'https:') return null;
   }
@@ -87,7 +88,8 @@ export function loadProviders(env: Env = process.env): ProviderConfig[] {
   // Native Ollama is the primary local provider. Legacy JARVIS_AI_* settings remain
   // supported during migration; a legacy /v1 suffix is removed for native /api routes.
   const legacyUrl = (env['JARVIS_AI_BASE_URL'] || '').replace(/\/v1\/?$/i, '');
-  const localUrl = validBaseUrl(env['OLLAMA_URL'] || legacyUrl || 'http://localhost:11434', false);
+  // JARVIS_AI_PROVIDER=none: no built-in model (degraded mode); JARVIS_AI_LOCAL_HOSTS: private sidecar names count as local.
+  const localUrl = ollamaEnabled(env) ? validBaseUrl(env['OLLAMA_URL'] || legacyUrl || 'http://localhost:11434', false, env) : null;
   const localModel = env['OLLAMA_MODEL'] || env['JARVIS_AI_MODEL'] || 'llama3.2:latest';
   const timeoutRaw = env['OLLAMA_TIMEOUT'];
   const timeoutSeconds = timeoutRaw === undefined ? 180 : Number(timeoutRaw);

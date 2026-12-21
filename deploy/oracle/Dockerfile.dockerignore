@@ -1,0 +1,12 @@
+# Build context filter for deploy/oracle/Dockerfile (BuildKit reads <Dockerfile>.dockerignore).
+# Allow-list: only what the image needs.
+*
+!package.json
+!tsconfig.json
+!src/**
+!scripts/owner-bootstrap-link.mjs
+!scripts/owner-recovery.mjs
+src/companion/local-wakeword/*
+**/.env
+**/.env.*
+**/node_modules

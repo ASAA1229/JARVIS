@@ -76,18 +76,23 @@ async function initSso() {
     if (info.enabled && button) button.classList.remove('hidden');
   } catch { /* SSO stays hidden when status cannot be read */ }
   const params = new URLSearchParams(window.location.hash.replace(/^#/, ''));
-  const challengeToken = params.get('sso_challenge');
+  // sso_challenge comes from the SSO callback; challenge from the server-side owner bootstrap link
+  // (npm run owner-bootstrap-link on the JARVIS server). Both are single-use and expire in minutes.
+  const bootstrap = !params.get('sso_challenge') && Boolean(params.get('challenge'));
+  const challengeToken = params.get('sso_challenge') || params.get('challenge');
   const error = params.get('sso_error');
   if (challengeToken || error) history.replaceState(null, '', window.location.pathname + window.location.search);
   if (error && status) status.textContent = SSO_ERRORS[error] || SSO_ERRORS.unavailable;
   if (!challengeToken) return;
-  const expiresAt = Number(params.get('sso_expires'));
+  const expiresAt = Number(params.get(bootstrap ? 'expires' : 'sso_expires'));
   activeChallenge = { challengeToken, expiresAt: Number.isFinite(expiresAt) ? expiresAt : Date.now() + 120000 };
   const box = document.getElementById('challenge-box');
   const token = document.getElementById('challenge-token');
   if (token) token.textContent = challengeToken;
   if (box) box.classList.remove('hidden');
-  if (status) status.textContent = 'Signed in with ASAA SSO. Choose "Enroll This Browser" within two minutes to bind this browser to your identity.';
+  if (status) status.textContent = bootstrap
+    ? 'Owner bootstrap link accepted. Choose "Enroll This Browser" before it expires to make this browser your first owner device.'
+    : 'Signed in with ASAA SSO. Choose "Enroll This Browser" within two minutes to bind this browser to your identity.';
 }
 
 async function handleCreateChallenge() {

@@ -13,6 +13,9 @@ import { renameWithRetry } from './atomicRename.js';
 /** How long the owner has to approve a phone's request once it has arrived (the scan window itself stays 2 minutes). */
 const OWNER_APPROVAL_WINDOW_MS = 10 * 60_000;
 
+/** https origin only: an IPv4 LAN listener with its port, or a DNS host name with an optional port. */
+export const PHONE_SERVER_URL = /^https:\/\/(?:[0-9.]+:\d{1,5}|[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+(?::\d{1,5})?)$/;
+
 export type EnrollmentState ='WAITING_FOR_SCAN' | 'AWAITING_OWNER_AUTHORIZATION' | 'ENROLLED' | 'REJECTED' | 'CANCELLED' | 'EXPIRED';
 interface EnrollmentTransaction {
   id: string; tokenHash: string; expiresAt: number; createdAt: number; createdBy: string;
@@ -181,8 +184,9 @@ export class DeviceSecurityService {
     const transaction: EnrollmentTransaction = { id: transactionId, tokenHash: CryptoUtil.sha256(code), expiresAt, createdAt: Date.now(), createdBy: device.id, permissions: safePermissions, state: 'WAITING_FOR_SCAN' };
     this.audit.record('ENROLLMENT_TRANSACTION_CREATED', { transactionId, expiresAt, permissions: safePermissions }, device.id);
     this.transactions.set(transactionId, transaction);
-    // The phone address is only ever the server's own configured HTTPS LAN listener, never a client-supplied value.
-    const phoneUrl = serverUrl && /^https:\/\/[0-9.]+:\d+$/.test(serverUrl) ? serverUrl : undefined;
+    // The phone address is only ever the server's own configured HTTPS address (LAN listener or the public
+    // edge URL behind the TLS proxy), never a client-supplied value.
+    const phoneUrl = serverUrl && PHONE_SERVER_URL.test(serverUrl) ? serverUrl : undefined;
     const uri = `jarvis://enroll?transaction=${encodeURIComponent(transactionId)}&code=${encodeURIComponent(code)}${phoneUrl ? `&server=${encodeURIComponent(phoneUrl)}` : ''}`;
     return { transactionId, code, expiresAt, link: uri, ...(phoneUrl ? { serverUrl: phoneUrl } : {}), qrSvg: await QRCode.toString(uri, { type: 'svg', errorCorrectionLevel: 'M', margin: 2, width: 240 }) };
   }

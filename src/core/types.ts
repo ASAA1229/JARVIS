@@ -62,6 +62,8 @@ export enum TaskState {
   FAILED = 'FAILED',
   INTERRUPTED = 'INTERRUPTED',
   AWAITING_RECOVERY = 'AWAITING_RECOVERY',
+  /** The owner took over between steps; nothing is in flight. Resumes only on an explicit handback. */
+  PAUSED = 'PAUSED',
 }
 
 export enum VerificationOutcome {

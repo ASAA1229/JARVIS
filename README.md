@@ -69,6 +69,9 @@ Settings come from environment variables (usually `.env`). The most common ones:
 | `JARVIS_EMBED_MODEL` | `nomic-embed-text` | Embedding model for retrieval |
 | `JARVIS_CLOUD_OPENAI_*`, `JARVIS_CLOUD_ANTHROPIC_*`, `JARVIS_CLOUD_GEMINI_*`, `JARVIS_CLOUD_AZURE_OPENAI_*` | unset | Optional cloud providers; used only when configured |
 | `JARVIS_LAN_HOST`, `JARVIS_LAN_PORT`, `JARVIS_LAN_TLS_CERT`, `JARVIS_LAN_TLS_KEY` | port `3443` | Optional HTTPS LAN listener for the phone app (device API and HUD files only, private-network clients only; requires a certificate and key) |
+| `JARVIS_EDGE_PORT`, `JARVIS_EDGE_HOST`, `JARVIS_PUBLIC_URL`, `JARVIS_TRUSTED_PROXIES` | unset, `0.0.0.0` | Optional plain-HTTP listener behind a TLS-terminating proxy (cloud VM). It accepts only the listed proxies, `X-Forwarded-Proto: https` and the public host, and serves the phone/companion surface only. See `deploy/oracle/README.md` |
+| `JARVIS_AI_PROVIDER`, `JARVIS_AI_LOCAL_HOSTS` | `ollama`, unset | `none` runs without a model (degraded mode). Single-label docker service names (for example `ollama`) are treated as local model hosts |
+| `JARVIS_STANDALONE_STUDIO` | on | `false` skips the separate loopback password Studio service (headless servers) |
 | `JARVIS_SITE_GATEWAY_PORT`, `JARVIS_SITE_GATEWAY_HOST` | unset, `127.0.0.1` | Optional site AI gateway |
 | `JARVIS_POSTGRES_URL`, `JARVIS_MONGODB_DB`, `JARVIS_MYSQL_URL` | unset | Optional database persistence |
 | `JARVIS_RAG_STORE` and `JARVIS_RAG_*` | `local` (SQLite) | Document RAG store and connectors |
@@ -88,13 +91,29 @@ The code reads more variables than this (search `src/` for `JARVIS_`).
 
 The Android app enrolls by scanning a QR code shown by the PC. The QR code carries the LAN listener address. The phone holds an Ed25519 key and signs its requests, and it can open the HUD and Studio. `src/companion` can also be deployed to Vercel as a static site (`vercel.json`); the phone app still talks to the PC's device API over the LAN. Physical-device acceptance is still open (see the status docs).
 
-## In review, not merged
+The first screen (companion 0.2.0) uses the HUD's dark theme. A status chip shows Not connected, Waiting for approval or Connected, plus the server host. A guided card walks through the five connection steps (server address, enrollment link, request, owner approval, check and connect), and the next step's button is highlighted. The server must be an HTTPS origin (`https://host` or `https://host:port`, no path). An enrollment QR may carry either the LAN listener address or a public HTTPS host name. To prefill the server field at build time, run `gradle -p android-app :app:assembleDebug -PjarvisDefaultServer=https://jarvis.example.com`. The default is empty, and an address saved on the phone takes precedence. `gradle -p android-app :app:testDebugUnitTest` runs the JVM unit tests for address validation and the guided flow.
 
-- Computer use (screen observation, OCR and pointer control on Windows): PR #153, open against `new`.
+## Cloud VM deployment
+
+`deploy/oracle/` holds a multi-arch Docker image (non-root, with a healthcheck) and a compose file. Together they run the core behind the shared Caddy edge (`asaa-edge` network), with an optional Ollama sidecar and named volumes. The README there covers deploy, first owner device, upgrade, backup, restore and rollback. With the edge listener on, enrollment QR codes carry the public HTTPS URL instead of the LAN address. The VM itself does not exist yet.
+
+## Cloud VM deployment
+
+`deploy/oracle/` holds a multi-arch Docker image (non-root, with a healthcheck) and a compose file. Together they run the core behind the shared Caddy edge (`asaa-edge` network), with an optional Ollama sidecar and named volumes. The README there covers deploy, first owner device, upgrade, backup, restore and rollback. With the edge listener on, enrollment QR codes carry the public HTTPS URL instead of the LAN address. The VM itself does not exist yet.
+
+
+## Computer use
+
+Computer use (PR #153, merged) observes the foreground window through UI Automation and local OCR, acts with the pointer, and verifies the result. The click-through overlay (PR #156) highlights targets and shows teaching steps. If the owner moves the mouse or switches windows between attempts, the engine stops and hands control back.
+
+In review, not merged (pull requests into `new`):
+
+- Manual takeover and handback of a running multi-step task (`/api/task/pause`, `/api/task/resume`, HUD TAKE OVER / HAND BACK), with optional redirection of the remaining steps: PR #161.
+- Planner routing eval (`npm run eval`) and plain-language routes for screen observe, read text, list monitors and scroll: PR #162.
 
 ## CI
 
-- `.github/workflows/ci.yml` (JARVIS CI): runs on pushes to `new`, `test`, `fix` and `fix-*`, and on pull requests into `new`/`dev`. It runs SBOM and lockfile verification, a dependency audit, type check and build, the core tests, the browser smoke test, the Python release-tooling tests and SHA-256 provenance on Windows. Separate jobs run the VS Code extension unit tests and the Android build. The extension-host job is currently skipped.
+- `.github/workflows/ci.yml` (JARVIS CI): runs on pushes to `new`, `test`, `fix` and `fix-*`, and on pull requests into `new`/`dev`. It runs SBOM and lockfile verification, a dependency audit, type check and build, the core tests, the browser smoke test, the Python release-tooling tests and SHA-256 provenance on Windows. Separate jobs run the VS Code extension unit tests, the Android build and the server image (`server-image`: amd64 build and compose smoke test, then an arm64 build). The extension-host job is currently skipped.
 - `.github/workflows/android-apk.yml`: builds the debug APK when `android-app/**` changes on `new`.
 - `.github/workflows/organization-gates.yml`: organization change-control and cross-repository policy checks on pull requests.
 
@@ -103,6 +122,7 @@ The Android app enrolls by scanning a QR code shown by the PC. The QR code carri
 - [Project status](docs/PROJECT_STATUS.md): progress score, component states, CI evidence
 - [Epic register](docs/EPIC_REGISTER.md) and [epic status](docs/EPIC_STATUS.md)
 - [Pending work register](docs/PENDING_WORK_REGISTER.md)
+- [Capability register](docs/CAPABILITY-REGISTER.md): parity assessment against ChatGPT / OpenAI platform and Skydive-style computer use, one row per capability with evidence and status
 - [Release readiness](docs/RELEASE_READINESS.md)
 
 Branches: work goes on `fix-<topic>` branches with pull requests into `new`. Promotion `new` → `dev` → `main` is controlled by the owner.

@@ -10,6 +10,7 @@
  */
 import { resolveLocalEmbeddingEndpoint } from '../memory/semanticIndex.js';
 import { sha256 } from './text.js';
+import { isLocalModelHost } from '../ai/modelHosts.js';
 
 export interface EmbeddingStatus {
   available: boolean;
@@ -28,7 +29,6 @@ export interface EmbeddingProvider {
 
 export type EmbedKind = 'document' | 'query';
 
-const LOOPBACK = new Set(['127.0.0.1', 'localhost', '[::1]', '::1']);
 const MAX_RESPONSE_BYTES = 16 * 1024 * 1024;
 const BATCH_SIZE = 16;
 const MAX_INPUT_CHARS = 8000;
@@ -74,8 +74,8 @@ export class OllamaEmbeddingService implements EmbeddingProvider {
 
   private static checkLoopback(base: string): string {
     const url = new URL(base);
-    if (!['http:', 'https:'].includes(url.protocol) || !LOOPBACK.has(url.hostname) || url.username || url.password) {
-      throw new Error('Embeddings must use a loopback Ollama endpoint; remote or cloud embedding hosts are not allowed.');
+    if (!['http:', 'https:'].includes(url.protocol) || !isLocalModelHost(url.hostname) || url.username || url.password) {
+      throw new Error('Embeddings must use a loopback (or JARVIS_AI_LOCAL_HOSTS) Ollama endpoint; remote or cloud embedding hosts are not allowed.');
     }
     return `${url.protocol}//${url.host}`;
   }
