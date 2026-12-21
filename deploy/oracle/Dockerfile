@@ -51,3 +51,8 @@ EXPOSE 3000
 HEALTHCHECK --interval=30s --timeout=5s --start-period=40s --retries=3 \
   CMD ["node", "-e", "fetch('http://127.0.0.1:'+(process.env.PORT||3001)+'/api/status').then(r=>r.json()).then(b=>process.exit(b.status==='ONLINE'?0:1),()=>process.exit(1))"]
 CMD ["node", "dist/index.js"]
+# Last, so a new commit does not invalidate the cached layers above. The VM upgrade passes the checked-out commit
+# (see README.md); `docker inspect` then shows which commit is running. Not served over HTTP.
+ARG JARVIS_GIT_COMMIT=unknown
+LABEL org.opencontainers.image.source="https://github.com/ASAA1229/JARVIS" \
+      org.opencontainers.image.revision="${JARVIS_GIT_COMMIT}"

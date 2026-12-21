@@ -69,7 +69,7 @@ Settings come from environment variables (usually `.env`). The most common ones:
 | `JARVIS_EMBED_MODEL` | `nomic-embed-text` | Embedding model for retrieval |
 | `JARVIS_CLOUD_OPENAI_*`, `JARVIS_CLOUD_ANTHROPIC_*`, `JARVIS_CLOUD_GEMINI_*`, `JARVIS_CLOUD_AZURE_OPENAI_*` | unset | Optional cloud providers; used only when configured |
 | `JARVIS_LAN_HOST`, `JARVIS_LAN_PORT`, `JARVIS_LAN_TLS_CERT`, `JARVIS_LAN_TLS_KEY` | port `3443` | Optional HTTPS LAN listener for the phone app (device API and HUD files only, private-network clients only; requires a certificate and key) |
-| `JARVIS_EDGE_PORT`, `JARVIS_EDGE_HOST`, `JARVIS_PUBLIC_URL`, `JARVIS_TRUSTED_PROXIES` | unset, `0.0.0.0` | Optional plain-HTTP listener behind a TLS-terminating proxy (cloud VM). It accepts only the listed proxies, `X-Forwarded-Proto: https` and the public host, and serves the phone/companion surface only. See `deploy/oracle/README.md` |
+| `JARVIS_EDGE_PORT`, `JARVIS_EDGE_HOST`, `JARVIS_PUBLIC_URL`, `JARVIS_TRUSTED_PROXIES` | unset, `127.0.0.1` | Optional plain-HTTP listener behind a TLS-terminating proxy (cloud VM). A non-loopback `JARVIS_EDGE_HOST` (such as `0.0.0.0`) is accepted only inside a container. It accepts only the listed proxies, `X-Forwarded-Proto: https` and the public host, and serves the phone/companion surface only. See `deploy/oracle/README.md` |
 | `JARVIS_AI_PROVIDER`, `JARVIS_AI_LOCAL_HOSTS` | `ollama`, unset | `none` runs without a model (degraded mode). Single-label docker service names (for example `ollama`) are treated as local model hosts |
 | `JARVIS_STANDALONE_STUDIO` | on | `false` skips the separate loopback password Studio service (headless servers) |
 | `JARVIS_SITE_GATEWAY_PORT`, `JARVIS_SITE_GATEWAY_HOST` | unset, `127.0.0.1` | Optional site AI gateway |
@@ -95,11 +95,7 @@ The first screen (companion 0.2.0) uses the HUD's dark theme. A status chip show
 
 ## Cloud VM deployment
 
-`deploy/oracle/` holds a multi-arch Docker image (non-root, with a healthcheck) and a compose file. Together they run the core behind the shared Caddy edge (`asaa-edge` network), with an optional Ollama sidecar and named volumes. The README there covers deploy, first owner device, upgrade, backup, restore and rollback. With the edge listener on, enrollment QR codes carry the public HTTPS URL instead of the LAN address. The VM itself does not exist yet.
-
-## Cloud VM deployment
-
-`deploy/oracle/` holds a multi-arch Docker image (non-root, with a healthcheck) and a compose file. Together they run the core behind the shared Caddy edge (`asaa-edge` network), with an optional Ollama sidecar and named volumes. The README there covers deploy, first owner device, upgrade, backup, restore and rollback. With the edge listener on, enrollment QR codes carry the public HTTPS URL instead of the LAN address. The VM itself does not exist yet.
+`deploy/oracle/` holds a multi-arch Docker image (non-root, with a healthcheck) and a compose file. Together they run the core behind the shared Caddy edge (`asaa-edge` network), with an optional Ollama sidecar and named volumes. The README there covers deploy, first owner device, upgrade, backup, restore and rollback. With the edge listener on, enrollment QR codes carry the public HTTPS URL instead of the LAN address. It runs as a separate companion core on an Oracle Cloud Always Free VM at https://jarvis.129-203-101-218.sslip.io; the laptop core is unchanged and stays loopback-only. [docs/DEPLOYMENT-ARCHITECTURE.md](docs/DEPLOYMENT-ARCHITECTURE.md) describes the trust boundaries, and `node scripts/verify-deploy.mjs` checks the public address from outside (the *Deployment verification* workflow runs it too).
 
 
 ## Computer use

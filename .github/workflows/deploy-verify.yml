@@ -1,0 +1,48 @@
+name: Deployment verification
+
+# Checks the hosted companion core (Oracle VM, deploy/oracle) from the outside with no credentials:
+# public status ONLINE over HTTPS, 401 on device routes without a session, owner routes absent, HTTP->HTTPS
+# redirect, and core ports 3000/3001 closed. Deploys are manual (see docs/DEPLOYMENT-ARCHITECTURE.md), so this
+# runs after main changes, daily, and on demand (with an optional expected/deployed commit pair).
+on:
+  push:
+    branches: [main]
+  schedule:
+    - cron: '41 6 * * *'
+  workflow_dispatch:
+    inputs:
+      url:
+        description: Public HTTPS address of the hosted core
+        required: false
+        default: https://jarvis.129-203-101-218.sslip.io
+      expect_sha:
+        description: Expected commit (optional; give deployed_sha too)
+        required: false
+      deployed_sha:
+        description: Commit read on the VM from the image label (optional)
+        required: false
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v5
+      - name: Set up Node.js 24
+        uses: actions/setup-node@v5
+        with:
+          node-version: 24
+      - name: Verify the public deployment
+        env:
+          JARVIS_DEPLOY_URL: ${{ inputs.url || 'https://jarvis.129-203-101-218.sslip.io' }}
+          EXPECT_SHA: ${{ inputs.expect_sha }}
+          DEPLOYED_SHA: ${{ inputs.deployed_sha }}
+        shell: bash
+        run: |
+          args=()
+          if [ -n "$EXPECT_SHA" ] || [ -n "$DEPLOYED_SHA" ]; then args+=(--expect-sha "${EXPECT_SHA:-none}" --deployed-sha "${DEPLOYED_SHA:-none}"); fi
+          node scripts/verify-deploy.mjs --url "$JARVIS_DEPLOY_URL" "${args[@]}"

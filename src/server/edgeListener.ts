@@ -1,4 +1,5 @@
 import { lookup } from 'node:dns/promises';
+import { existsSync } from 'node:fs';
 import { BlockList, isIP } from 'node:net';
 import type { IncomingMessage } from 'node:http';
 import { SSO_CALLBACK_PATH, SSO_LOGIN_PATH } from '../identity/ssoOidc.js';
@@ -20,7 +21,7 @@ import { isPhoneHudGet, isSignedApiRequest, LAN_ALLOWED_PATHS } from './lanListe
  * Off unless JARVIS_EDGE_PORT is set. Requires JARVIS_PUBLIC_URL and JARVIS_TRUSTED_PROXIES.
  */
 export interface EdgeListenerConfig {
-  /** Bind address inside the container/VM network (default 0.0.0.0). Never published to the internet directly. */
+  /** Bind address (default 127.0.0.1; non-loopback only inside a container). Never published to the internet directly. */
   host: string;
   port: number;
   /** Public HTTPS origin served by the proxy, e.g. https://jarvis.203-0-113-5.sslip.io (no trailing slash). */
@@ -189,15 +190,34 @@ function readPort(raw: string): number {
   return port;
 }
 
+/**
+ * True inside a Docker/Podman container. There, a non-loopback bind is reachable only on the container's
+ * own networks (compose publishes no port); on a laptop or bare VM it would face every network the host is on.
+ */
+export function runningInContainer(exists: (path: string) => boolean = existsSync): boolean {
+  return exists('/.dockerenv') || exists('/run/.containerenv');
+}
+
+function isLoopbackAddress(host: string): boolean {
+  const normalized = normalizeAddress(host);
+  return normalized === '::1' || (isIP(normalized) === 4 && normalized.startsWith('127.'));
+}
+
 /** Reads the edge listener settings; undefined when JARVIS_EDGE_PORT is not set. Throws on unsafe settings. */
 export function readEdgeListenerConfig(env: NodeJS.ProcessEnv, mainPort: number, otherPorts: number[] = [],
-  resolver?: (name: string) => Promise<string[]>): EdgeListenerConfig | undefined {
+  resolver?: (name: string) => Promise<string[]>, inContainer: boolean = runningInContainer()): EdgeListenerConfig | undefined {
   const rawPort = env.JARVIS_EDGE_PORT?.trim();
   if (!rawPort) return undefined;
   const port = readPort(rawPort);
   if (port === mainPort || otherPorts.includes(port)) throw new Error('JARVIS_EDGE_PORT must differ from PORT and JARVIS_LAN_PORT.');
-  const host = env.JARVIS_EDGE_HOST?.trim() || '0.0.0.0';
-  if (!isIP(host)) throw new Error('JARVIS_EDGE_HOST must be an IP address to bind (default 0.0.0.0).');
+  // Loopback unless set: a proxy on the same host (laptop Caddy) needs nothing more. The cloud compose file sets
+  // 0.0.0.0 explicitly so Caddy can reach the container over the private docker network.
+  const host = env.JARVIS_EDGE_HOST?.trim() || '127.0.0.1';
+  if (!isIP(host)) throw new Error('JARVIS_EDGE_HOST must be an IP address to bind (default 127.0.0.1).');
+  if (!isLoopbackAddress(host) && !inContainer) {
+    throw new Error('JARVIS_EDGE_HOST may be a non-loopback address only inside a container (deploy/oracle). '
+      + 'On this machine, keep the default 127.0.0.1 and run the TLS proxy on the same host.');
+  }
   const { origin, host: publicHost } = parsePublicUrl(env.JARVIS_PUBLIC_URL);
   const { entries, hostnames } = parseTrustedProxies(env.JARVIS_TRUSTED_PROXIES);
   return { host, port, publicUrl: origin, publicHost, trustedProxies: new TrustedProxies(entries, hostnames, resolver) };
