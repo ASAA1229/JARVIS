@@ -256,24 +256,35 @@ class OwnerPanels(
     ).apply { bottomMargin = 10 }
 
     private fun header(root: LinearLayout, label: String) {
-        root.addView(TextView(activity).apply { text = label; textSize = 18f }, params())
+        root.addView(HudStyle.sectionTitle(activity, label), HudStyle.matchWidth(activity, 8).apply { topMargin = HudStyle.dp(activity, 14) })
     }
 
-    private fun text(value: String) = TextView(activity).apply { text = value; textSize = 14f }
+    private fun text(value: String) = HudStyle.body(activity, value)
 
     private fun list(root: LinearLayout) = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL }.also { root.addView(it, params()) }
 
     private fun newActionRow(parent: LinearLayout) = LinearLayout(activity).apply { orientation = LinearLayout.HORIZONTAL }.also { parent.addView(it, params()) }
 
     private fun rowButton(row: LinearLayout, label: String, onClick: () -> Unit) {
-        row.addView(Button(activity).apply { text = label; setOnClickListener { onClick() } },
-            LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        row.addView(Button(activity).apply {
+            text = label; isAllCaps = false; stateListAnimator = null; setOnClickListener { onClick() }
+            HudStyle.setPrimary(this, false)
+        }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = HudStyle.dp(activity, 6) })
     }
 
     private fun button(root: LinearLayout, label: String, onClick: (android.view.View) -> Unit) {
-        root.addView(Button(activity).apply { text = label; setOnClickListener(onClick) }, params())
+        root.addView(Button(activity).apply {
+            text = label; isAllCaps = false; stateListAnimator = null; setOnClickListener(onClick)
+            HudStyle.setPrimary(this, false)
+        }, params())
     }
 
     private fun field(root: LinearLayout, hintText: String, value: String): EditText =
-        EditText(activity).apply { hint = hintText; setText(value); textSize = 15f }.also { root.addView(it, params()) }
+        EditText(activity).apply {
+            hint = hintText; setText(value); textSize = 15f
+            setTextColor(HudStyle.TEXT); setHintTextColor(HudStyle.TEXT_FAINT)
+            background = HudStyle.rounded(activity, HudStyle.FIELD, HudStyle.CYAN_FAINT, radiusDp = 10)
+            val pad = HudStyle.dp(activity, 10)
+            setPadding(pad, pad, pad, pad)
+        }.also { root.addView(it, params()) }
 }

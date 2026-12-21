@@ -4,6 +4,7 @@
  * It never executes tools; action-like requests are delegated to the policy-controlled planner.
  */
 import { providerRouter } from '../ai/providerRouter.js';
+import { ollamaEnabled } from '../ai/modelHosts.js';
 import { chatCompletion, ProviderCallError } from '../ai/providerClient.js';
 import {
   buildConversationPrompt,
@@ -188,6 +189,9 @@ export function conversationFailureMessage(reason: ConversationFailureReason, de
       return 'The AI provider is rate limiting requests, sir. Please wait a moment and ask again.';
     case 'not_configured':
     default:
+      if (!ollamaEnabled()) {
+        return 'JARVIS is running without a language model (degraded mode), sir. Device control, approvals, memory and reminders still work; to enable chat, set JARVIS_AI_PROVIDER=ollama with OLLAMA_URL / OLLAMA_MODEL (or configure an authorized cloud provider) and restart.';
+      }
       return 'No AI provider is available for this request, sir. Configure OLLAMA_URL / OLLAMA_MODEL for the local model. Cloud providers are used only when configured and authorized by you, and never for requests that include personal memory.';
   }
 }

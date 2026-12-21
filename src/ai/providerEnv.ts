@@ -6,6 +6,8 @@
  *   Local (zero cost)
  *     OLLAMA_URL (or legacy JARVIS_AI_BASE_URL), OLLAMA_MODEL (or JARVIS_AI_MODEL), OLLAMA_TIMEOUT,
  *     JARVIS_AI_ALLOW_REMOTE=true   a non-loopback Ollama counts as "remote": never gets private data
+ *     JARVIS_AI_LOCAL_HOSTS=ollama  private docker service names that count as local (cloud VM sidecar)
+ *     JARVIS_AI_PROVIDER=none       no built-in Ollama provider (degraded mode unless a cloud provider is set)
  *     JARVIS_LOCAL_OPENAI_BASE_URL  loopback OpenAI-compatible server, e.g. http://127.0.0.1:1234/v1
  *     JARVIS_LOCAL_OPENAI_MODEL, JARVIS_LOCAL_OPENAI_API_KEY (optional)
  *   Cloud (paid; owner authorization and budget required at routing time)
@@ -21,9 +23,9 @@
  */
 import { AnthropicBackend, GeminiBackend, OllamaBackend, OpenAiBackend } from './llmBackends.js';
 import type { LlmBackend } from './llmTypes.js';
+import { isLocalModelHost, ollamaEnabled } from './modelHosts.js';
 
 type Env = Record<string, string | undefined>;
-const LOOPBACK = new Set(['127.0.0.1', 'localhost', '[::1]']);
 const MODEL_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._:/-]{0,127}$/;
 
 export interface ParsedUrl {
@@ -31,7 +33,7 @@ export interface ParsedUrl {
   loopback: boolean;
 }
 
-export function parseBaseUrl(raw: string | undefined): ParsedUrl | null {
+export function parseBaseUrl(raw: string | undefined, env: Env = process.env): ParsedUrl | null {
   if (!raw) return null;
   let url: URL;
   try {
@@ -40,11 +42,11 @@ export function parseBaseUrl(raw: string | undefined): ParsedUrl | null {
     return null;
   }
   if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password || url.search || url.hash) return null;
-  return { url: url.toString().replace(/\/+$/, ''), loopback: LOOPBACK.has(url.hostname) };
+  return { url: url.toString().replace(/\/+$/, ''), loopback: isLocalModelHost(url.hostname, env) };
 }
 
 function cloudUrl(raw: string | undefined): string | null {
-  const parsed = parseBaseUrl(raw);
+  const parsed = parseBaseUrl(raw, {});
   return parsed && !parsed.loopback && parsed.url.startsWith('https://') ? parsed.url : null;
 }
 
@@ -61,13 +63,13 @@ export function loadBackends(env: Env = process.env, fetchImpl: typeof fetch = f
   const backends: LlmBackend[] = [];
 
   const legacyUrl = (env['JARVIS_AI_BASE_URL'] || '').replace(/\/v1\/?$/i, '');
-  const ollama = parseBaseUrl(env['OLLAMA_URL'] || legacyUrl || 'http://localhost:11434');
+  const ollama = ollamaEnabled(env) ? parseBaseUrl(env['OLLAMA_URL'] || legacyUrl || 'http://localhost:11434', env) : null;
   const ollamaModel = env['OLLAMA_MODEL'] || env['JARVIS_AI_MODEL'] || 'llama3.2:latest';
   if (ollama && MODEL_PATTERN.test(ollamaModel) && new URL(ollama.url).pathname === '/' && (ollama.loopback || env['JARVIS_AI_ALLOW_REMOTE'] === 'true')) {
     backends.push(new OllamaBackend({ baseUrl: ollama.url, defaultModel: ollamaModel, local: ollama.loopback, fetchImpl }));
   }
 
-  const localOpenAi = parseBaseUrl(env['JARVIS_LOCAL_OPENAI_BASE_URL']);
+  const localOpenAi = parseBaseUrl(env['JARVIS_LOCAL_OPENAI_BASE_URL'], env);
   const localOpenAiModel = env['JARVIS_LOCAL_OPENAI_MODEL'] || 'local-model';
   if (localOpenAi?.loopback && MODEL_PATTERN.test(localOpenAiModel)) {
     backends.push(new OpenAiBackend({

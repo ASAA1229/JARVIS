@@ -25,7 +25,7 @@ export const DEFAULT_LAN_PORT = 3443;
 export const LAN_ALLOWED_PATHS: ReadonlySet<string> = new Set([
   '/api/health',
   '/api/enrollment/exchange', '/api/enrollment/status', '/api/enrollment/details',
-  '/api/session', '/api/request', '/api/stop', '/api/tasks', '/api/task/cancel',
+  '/api/session', '/api/request', '/api/stop', '/api/tasks', '/api/task/cancel', '/api/task/pause', '/api/task/resume',
   '/api/approval/approve', '/api/approval/reject',
   '/api/devices', '/api/events', '/api/notifications',
   '/api/memory', '/api/memory/manager', '/api/memory/candidates/decide',
@@ -59,7 +59,14 @@ function isLanNeverPath(pathname: string): boolean {
     || (pathname.startsWith('/api/security/') && pathname !== '/api/security/totp/status');
 }
 
-function isSignedApiRequest(req: IncomingMessage, sessionIsLive: (sessionId: string) => boolean): boolean {
+/** GET of the phone HUD's static files or its unsigned read-only status (shared with the public edge listener). */
+export function isPhoneHudGet(method: string, pathname: string): boolean {
+  if (method !== 'GET') return false;
+  return LAN_HUD_STATIC_EXACT.has(pathname) || LAN_HUD_STATIC_PREFIXES.some((prefix) => pathname.startsWith(prefix))
+    || LAN_UNSIGNED_STATUS.has(pathname);
+}
+
+export function isSignedApiRequest(req: IncomingMessage, sessionIsLive: (sessionId: string) => boolean): boolean {
   const session = req.headers['x-session-id'];
   const signature = req.headers['x-request-signature'];
   return typeof session === 'string' && session.length > 0 && typeof signature === 'string' && signature.length > 0
@@ -117,8 +124,7 @@ export function checkLanRequest(req: IncomingMessage, config: LanListenerConfig,
   }
   if (LAN_ALLOWED_PATHS.has(pathname)) return null;
   const method = (req.method || 'GET').toUpperCase();
-  if (method === 'GET' && (LAN_HUD_STATIC_EXACT.has(pathname) || LAN_HUD_STATIC_PREFIXES.some((prefix) => pathname.startsWith(prefix)))) return null;
-  if (method === 'GET' && LAN_UNSIGNED_STATUS.has(pathname)) return null;
+  if (isPhoneHudGet(method, pathname)) return null;
   // Any other device API call must carry a device signature; the shared handler verifies it.
   if (pathname.startsWith('/api/') && !isLanNeverPath(pathname) && isSignedApiRequest(req, sessionIsLive)) return null;
   return { status: 404, error: 'Not available on the LAN listener' };

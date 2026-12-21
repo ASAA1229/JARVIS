@@ -6,6 +6,7 @@
 import { chatCompletion, ProviderCallError } from '../ai/providerClient.js';
 import { providerRouter, routingMode, type ProviderId, type RoutingMode } from '../ai/providerRouter.js';
 import { AgentModelAdapter, AgentModelProviderError } from './agentOrchestrator.js';
+import { isLocalModelHost, ollamaEnabled } from '../ai/modelHosts.js';
 
 const MAX_MODEL_CONTENT_LENGTH = 32 * 1024;
 const MAX_RATE_LIMIT_RETRIES = 1;
@@ -13,9 +14,10 @@ const DEFAULT_RETRY_DELAY_MS = 250;
 
 export type AgentModelConfigStatus =
   | { status: 'ready'; mode: 'local' | 'remote'; model: string; apiKeyConfigured: boolean; provider: ProviderId; routingMode: RoutingMode }
-  | { status: 'disabled'; reason: 'no_eligible_provider' | 'invalid_url' | 'remote_not_opted_in' | 'insecure_remote_url' | 'invalid_model' };
+  | { status: 'disabled'; reason: 'not_configured' | 'no_eligible_provider' | 'invalid_url' | 'remote_not_opted_in' | 'insecure_remote_url' | 'invalid_model' };
 
 function readConfiguration() {
+  if (!ollamaEnabled()) return { status: { status: 'disabled', reason: 'not_configured' } as AgentModelConfigStatus };
   const rawUrl = process.env.OLLAMA_URL ||
     (process.env.JARVIS_AI_BASE_URL || 'http://localhost:11434').replace(/\/v1\/?$/i, '');
   const model = process.env.OLLAMA_MODEL || process.env.JARVIS_AI_MODEL || 'llama3.2:latest';
@@ -27,7 +29,7 @@ function readConfiguration() {
     return { status: { status: 'disabled', reason: 'invalid_url' } as AgentModelConfigStatus };
   }
 
-  const local = endpoint.hostname === '127.0.0.1' || endpoint.hostname === 'localhost' || endpoint.hostname === '[::1]';
+  const local = isLocalModelHost(endpoint.hostname);
   if (!['http:', 'https:'].includes(endpoint.protocol) || endpoint.username || endpoint.password ||
       endpoint.search || endpoint.hash || endpoint.pathname !== '/') {
     return { status: { status: 'disabled', reason: 'invalid_url' } as AgentModelConfigStatus };
