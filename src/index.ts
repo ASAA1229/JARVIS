@@ -9,6 +9,37 @@ async function describeModelStatus(): Promise<string> {
   return `unavailable (${status.reason}); chat replies explain the cause`;
 }
 
+/** Message the desktop Companion's supervisor (scripts/core-supervisor.mjs) sends over IPC to stop the core. */
+const SHUTDOWN_MESSAGE = 'jarvis:shutdown';
+
+/**
+ * Clean stop on Ctrl+C, SIGTERM, or a shutdown request from the process that started this one (the Companion).
+ * When that parent goes away without asking (it crashed), the core stops too instead of staying behind as an orphan.
+ * Each step is awaited in order; a hard timeout guarantees the process ends.
+ */
+function installShutdownHandlers(steps: Array<() => Promise<unknown> | unknown>): void {
+  let stopping = false;
+  const shutdown = (reason: string) => {
+    if (stopping) return;
+    stopping = true;
+    console.log(`[JARVIS] Shutting down (${reason})`);
+    setTimeout(() => process.exit(0), 10_000).unref();
+    void (async () => {
+      for (const step of steps) {
+        try { await step(); } catch (error) { console.error('[JARVIS] Shutdown step failed:', error instanceof Error ? error.message : 'unknown error'); }
+      }
+    })().finally(() => process.exit(0));
+  };
+  process.once('SIGINT', () => shutdown('SIGINT'));
+  process.once('SIGTERM', () => shutdown('SIGTERM'));
+  if (typeof process.send === 'function') {
+    process.on('message', (message: unknown) => {
+      if (message && typeof message === 'object' && (message as { type?: unknown }).type === SHUTDOWN_MESSAGE) shutdown('requested by the Companion');
+    });
+    process.once('disconnect', () => shutdown('the Companion that started JARVIS has exited'));
+  }
+}
+
 async function main() {
   loadLocalEnvironmentFile();
   const config = readRuntimeConfig();
@@ -41,12 +72,15 @@ async function main() {
 
   await server.start();
   console.log(`✅ JARVIS Core service is listening on http://127.0.0.1:${config.port}`);
+  const stopSteps: Array<() => Promise<unknown> | unknown> = [() => server.stop()];
+  installShutdownHandlers(stopSteps);
 
   // The password Studio is a separate loopback service for the laptop; a headless server (container) turns it off.
   if (process.env.JARVIS_STANDALONE_STUDIO !== 'false') {
     const { StandaloneStudioServer } = await import('./studio/standaloneServer.js');
     const studio = new StandaloneStudioServer();
     await studio.start();
+    stopSteps.push(() => studio.stop());
   }
 
   if ((persistenceConfig.postgresUrl || persistenceConfig.mysqlUrl || persistenceConfig.mongoUri) && config.ownerControlToken) {
@@ -58,14 +92,8 @@ async function main() {
     await mirror.start();
     const status = mirror.getStatus();
     persistenceLog(`PostgreSQL ${status.postgres}, MySQL ${status.mysql}, MongoDB ${status.mongo} (local files remain the fallback)`);
-    let stopping = false;
-    const shutdown = () => {
-      if (stopping) return;
-      stopping = true;
-      void mirror.stop().finally(() => process.exit(0));
-    };
-    process.once('SIGINT', shutdown);
-    process.once('SIGTERM', shutdown);
+    // The mirror flushes first, while the server is still up.
+    stopSteps.unshift(() => mirror.stop());
   } else if (persistenceConfig.postgresUrl || persistenceConfig.mysqlUrl || persistenceConfig.mongoUri) {
     persistenceLog('Database persistence needs JARVIS_OWNER_CONTROL_TOKEN; it is disabled');
   }
@@ -114,6 +142,7 @@ async function main() {
       },
     });
     await gateway.start(port);
+    stopSteps.splice(1, 0, () => gateway.stop());
     server.setAiGatewayRunning(true);
     console.log(`✅ JARVIS site AI gateway is listening on http://${requestedHost}:${port}/v1 (site keys: npm run site-key -- list)`);
   }
