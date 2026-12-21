@@ -21,7 +21,9 @@ service `jarvis` on port 3000. Nothing in this compose file publishes a port on 
 - **Loopback listener `127.0.0.1:3001`** (inside the container only). This is where the host-only owner routes
   live: owner-token bootstrap, owner recovery and owner login. The healthcheck also uses it. Nothing outside
   the container can reach it.
-- **Edge listener `0.0.0.0:3000`** (plain HTTP, reachable only on the docker networks). It accepts a
+- **Edge listener `0.0.0.0:3000`** (plain HTTP, reachable only on the docker networks; compose sets
+  `JARVIS_EDGE_HOST=0.0.0.0`, which the server accepts only inside a container, and outside one the edge
+  listener defaults to and requires loopback). It accepts a
   connection only from the proxies listed in `JARVIS_TRUSTED_PROXIES`, and everyone else gets 403. A request
   must also carry `X-Forwarded-Proto: https` and the public `Host`. Because the proxy is checked first,
   `X-Forwarded-For` and `X-Forwarded-Proto` are believed only when they come from the proxy itself.
@@ -103,12 +105,28 @@ Do these steps on the VM, as a user in the `docker` group.
 ## Upgrade
 
 ```sh
-cd JARVIS && git pull
-cd deploy/oracle && docker compose up -d --build
-docker compose ps && curl -s https://jarvis.203-0-113-5.sslip.io/api/status
+cd JARVIS && git fetch origin && git checkout --detach origin/main
+cd deploy/oracle
+docker tag jarvis-core:0.1.0 jarvis-core:prev 2>/dev/null || true     # rollback point
+# The build can take longer than an SSH session survives on a small VM: run it detached and follow the log.
+JARVIS_GIT_COMMIT=$(git rev-parse HEAD) nohup docker compose build jarvis > ~/jarvis-build.log 2>&1 &
+tail -f ~/jarvis-build.log                                           # Ctrl+C once it has finished
+docker compose up -d jarvis       # only jarvis on a 1 GB VM (JARVIS_AI_PROVIDER=none); add ollama on bigger VMs
+docker compose ps
+docker inspect -f '{{index .Config.Labels "org.opencontainers.image.revision"}}' jarvis-jarvis-1   # deployed commit
 ```
 
-The state volumes are kept. Take a backup first (next section) when the release notes mention state changes.
+The state volumes and `.env` are kept. Take a backup first (next section) when the release notes mention state
+changes. Then check the public address from any machine with Node.js 24:
+
+```sh
+node scripts/verify-deploy.mjs --url https://jarvis.203-0-113-5.sslip.io \
+  --expect-sha "$(git rev-parse origin/main)" --deployed-sha <commit printed by docker inspect above>
+```
+
+It checks that `/api/status` is ONLINE over HTTPS with HSTS, that device routes answer 401 without a session (also
+with a forged one), that owner routes are absent, that plain HTTP redirects to HTTPS and that ports 3000/3001 are
+closed. The commit is deliberately not served over HTTP.
 
 ## Backup
 

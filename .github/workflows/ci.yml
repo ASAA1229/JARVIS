@@ -2,11 +2,12 @@ name: JARVIS CI
 
 on:
   # Test branch runs the comprehensive suite on every test-coverage increment.
+  # main, dev and new run on every push, so the latest commit of each promotion stage is always verified.
   push:
-    branches: [test, new, fix, 'fix/**', 'fix-*', enhancement/ollama-native, new-workflow-dag-integration]
+    branches: [main, dev, test, new, fix, 'fix/**', 'fix-*', enhancement/ollama-native, new-workflow-dag-integration]
   workflow_dispatch:
   pull_request:
-    branches: [new, dev, new-workflow-dag-integration]
+    branches: [main, dev, new, new-workflow-dag-integration]
 
 permissions:
   contents: read
@@ -191,8 +192,10 @@ jobs:
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v4
       - name: Build server image (linux/amd64) and load it
-        run: docker buildx build --platform linux/amd64 -f deploy/oracle/Dockerfile -t jarvis-core:local --load .
-      - name: Compose smoke test (healthcheck, proxy gate, host-only routes, degraded model mode)
+        run: docker buildx build --platform linux/amd64 -f deploy/oracle/Dockerfile --build-arg JARVIS_GIT_COMMIT=${{ github.sha }} -t jarvis-core:local --load .
+      - name: Compose smoke test (healthcheck, proxy gate, 401 without a session, host-only routes, degraded model mode)
+        env:
+          EXPECT_REVISION: ${{ github.sha }}
         run: bash deploy/oracle/smoke-test.sh jarvis-core:local
       - name: Build server image for linux/arm64
         run: docker buildx build --platform linux/arm64 -f deploy/oracle/Dockerfile .
