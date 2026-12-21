@@ -34,6 +34,22 @@ npm start            # tsx src/index.ts
 
 Open http://127.0.0.1:3000/ for the HUD. The main server binds to loopback only. Keep `.env`, keys, tokens and `data/` out of Git.
 
+### Supervised start (used by the desktop Companion)
+
+`scripts/core-supervisor.mjs` starts the core the way the Windows desktop Companion (`JARVIS.exe`) does, and the Companion imports it from this folder:
+
+- It probes `GET /api/status` on `http://127.0.0.1:<PORT>/` (`PORT` from `.env`, default 3000). A JARVIS that already answers is reused, and a second copy is never started.
+- If another program holds the port, it reports that program's name and PID and does not start.
+- Otherwise it runs `node --import tsx src/index.ts` directly (no npm/cmd wrapper, so the PID it holds is the server) and waits up to 90 s for `/api/status`.
+- A failed start is retried up to 3 times. A core that crashes after it was ready is restarted up to 2 times. After that, Retry starts a fresh budget.
+- On stop it sends the core a graceful `jarvis:shutdown` IPC message, then ends the process tree after 12 s (the core itself gives its database mirror up to 10 s to flush). It only ever stops a core it started. The core also shuts down when its parent's IPC channel closes, so a crashed Companion does not leave it running.
+- The core's console output goes to the log file, with codes, tokens and credentials masked.
+
+```powershell
+npm run start:supervised   # start (or reuse) JARVIS; Ctrl+C stops what it started. Log: data/logs/core-supervisor.log
+npm run status             # does JARVIS answer, and who owns the port? (exit code 0 = up)
+```
+
 Other entry points:
 
 - `npm run studio`: standalone JARVIS Studio (defaults: UI port 54403, API port 54404, core port 3000).
