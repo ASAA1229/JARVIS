@@ -70,9 +70,15 @@ probe() {
 via_proxy=(-H "Host: $PUBLIC_HOST" -H 'X-Forwarded-Proto: https' -H 'X-Forwarded-For: 198.51.100.7')
 probe "status through the proxy" 200 caddy "${via_proxy[@]}" http://jarvis:3000/api/status
 probe "HUD page through the proxy" 200 caddy "${via_proxy[@]}" http://jarvis:3000/
+probe "device API without a session is refused" 401 caddy "${via_proxy[@]}" http://jarvis:3000/api/tasks
+probe "health without a session is refused" 401 caddy "${via_proxy[@]}" http://jarvis:3000/api/health
 probe "owner login stays host-only" 404 caddy "${via_proxy[@]}" -X POST http://jarvis:3000/api/owner/login
 probe "proxy without X-Forwarded-Proto" 403 caddy -H "Host: $PUBLIC_HOST" http://jarvis:3000/api/status
 probe "direct connection from another container" 403 jarvis-smoke-stranger "${via_proxy[@]}" http://jarvis:3000/api/status
 probe "loopback listener is not reachable" 000 jarvis-smoke-stranger http://jarvis:3001/api/status
+if [ -n "${EXPECT_REVISION:-}" ]; then
+  revision="$(docker image inspect -f '{{index .Config.Labels "org.opencontainers.image.revision"}}' "$IMAGE")"
+  if [ "$revision" = "$EXPECT_REVISION" ]; then echo "ok   image revision label ($revision)"; else echo "FAIL image revision label: got $revision, expected $EXPECT_REVISION"; exit 1; fi
+fi
 docker logs "$cid" 2>&1 | grep -E '^- (Host|Public URL|Model)|Public edge listener|listening on' || true
 echo "SMOKE PASS"
