@@ -362,9 +362,11 @@ export class JarvisServer {
     const config = this.edgeConfig;
     if (!config) return;
     await config.trustedProxies.start();
-    const server = createServer((req, res) => {
+    const server = createServer(async (req, res) => {
       // The proxy terminates TLS for the public host; tell browsers to keep using HTTPS.
       res.setHeader('Strict-Transport-Security', 'max-age=31536000');
+      // A proxy that (re)started after JARVIS has a new address: re-resolve before refusing it.
+      await config.trustedProxies.hasOrRefresh(req.socket.remoteAddress);
       const rejection = checkEdgeRequest(req, config, (sessionId) => this.jarvis.identity.validateDeviceSession(sessionId).valid);
       if (rejection) {
         if (rejection.status === 403) {

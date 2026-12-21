@@ -11,7 +11,8 @@ name: jarvis
 
 services:
   jarvis:
-    image: ${JARVIS_IMAGE:-jarvis-core:local}
+    # Locally built image. JARVIS_IMAGE_TAG selects an earlier build for a rollback (see README.md).
+    image: jarvis-core:${JARVIS_IMAGE_TAG:-0.1.0}
     build:
       context: ../..
       dockerfile: deploy/oracle/Dockerfile
@@ -54,7 +55,7 @@ services:
       options: { max-size: "10m", max-file: "5" }
 
   ollama:
-    image: ollama/ollama:0.40.24
+    image: ollama/ollama:0.40.24@sha256:f9a92abdf334d4b28a0f4549ba42b155382ed8cfb154e9a88411daa61fad8c60
     restart: unless-stopped
     environment:
       OLLAMA_KEEP_ALIVE: 30m

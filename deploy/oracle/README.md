@@ -10,7 +10,7 @@ service `jarvis` on port 3000. Nothing in this compose file publishes a port on 
 
 | File | Purpose |
 | --- | --- |
-| `Dockerfile` | Core server image: compiled TypeScript on `node:24.24-bookworm-slim`, runs as the non-root `node` user, with a healthcheck. |
+| `Dockerfile` | Core server image: compiled TypeScript on `node:24.24-bookworm-slim` (pinned by digest), runs as the non-root `node` user, with a healthcheck. |
 | `Dockerfile.dockerignore` | Allow-list build context: `.env`, `data/` and the apps never enter the image. |
 | `compose.yaml` | The `jarvis` service (joins the external `asaa-edge` network) plus the `ollama` model sidecar on a private network. |
 | `.env.example` | Every setting the deployment reads, without values. |
@@ -155,8 +155,8 @@ cd deploy/oracle && docker compose up -d --build
 
 If the bad release already changed the state files, restore the backup taken before the upgrade, then return
 to `main` with `git checkout main` once the fix is released. To pin a tested image instead of building, set
-`JARVIS_IMAGE` in `.env` to a tag you built earlier (for example
-`docker tag jarvis-core:local jarvis-core:good-YYYYMMDD` before upgrading), then run
+`JARVIS_IMAGE_TAG` in `.env` to a tag you built earlier (for example
+`docker tag jarvis-core:0.1.0 jarvis-core:good-YYYYMMDD` before upgrading, then `JARVIS_IMAGE_TAG=good-YYYYMMDD`), then run
 `docker compose up -d --no-build`.
 
 ## Recovery and owner commands
@@ -177,7 +177,7 @@ bash deploy/oracle/smoke-test.sh jarvis-core:local
 ```
 
 The script starts the `jarvis` service without a model and waits for `healthy`. It then checks, from a
-throwaway `caddy` container, that the status and HUD pages work through the proxy headers. It also checks
+stand-in `caddy` container started after JARVIS (so a proxy that restarts later is covered), that the status and HUD pages work through the proxy headers. It also checks
 that the following are refused: owner login, requests without `X-Forwarded-Proto`, direct connections from
 other containers, and the loopback port. CI runs it in the `server-image` job, which also builds the
 `linux/arm64` image.
