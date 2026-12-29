@@ -252,6 +252,22 @@ try {
     return /Memory list verified|Showing \d+ saved memory/.test(status);
   }, undefined, { timeout: 10000 });
 
+  // A conversational reply is an answer, not a denied request.
+  await page.locator('#input-request').fill('hello');
+  await page.locator('#btn-send-request').click();
+  await page.waitForFunction(() => /^JARVIS\b[\s\S]*Hello/.test(document.querySelector('#tasks-feed .task-item')?.innerText || ''), undefined, { timeout: 10000 });
+
+  // A multi-line memory keeps its words apart, and its pending approval survives a page reload.
+  await page.locator('#memory-content').fill('smoke alpha\nsmoke beta');
+  await page.locator('#memory-form button[type=submit]').click();
+  const memoryApproval = page.locator('#approvals-container .approval-card', { hasText: 'smoke alpha smoke beta' });
+  await memoryApproval.waitFor({ state: 'visible', timeout: 10000 });
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  await memoryApproval.waitFor({ state: 'visible', timeout: 15000 });
+  if (await page.locator('#approvals-container .approval-card').count() !== 1) throw new Error('A reload must restore each pending approval exactly once');
+  await memoryApproval.getByRole('button', { name: 'Deny / Reject' }).click();
+  await memoryApproval.waitFor({ state: 'detached', timeout: 10000 });
+
   // Verify untrusted markup stays text-only inside a real approval card. App names are
   // restricted to a safe character set, so the markup is carried in the text to type.
   await page.locator('#input-request').fill('open Notepad and write <img src=x onerror=window.__xss=1>');

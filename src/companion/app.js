@@ -6,6 +6,8 @@ let pendingApprovals = new Map();
 let isRequestSubmitting = false;
 // Keep one conversational thread active for this companion page session.
 let activeConversationId = null;
+// A local model may take up to 180 seconds to answer (OLLAMA_TIMEOUT default); give up only after the server has.
+const REQUEST_TIMEOUT_MS = 200000;
 
 document.addEventListener('DOMContentLoaded', () => {
   setupEventListeners();
@@ -249,6 +251,7 @@ function updateUIWithDevice() {
   document.getElementById('owner-security').classList.toggle('hidden', !canManage);
   if (canManage) { refreshSecurityPanels(); startPendingEnrollmentPolling(); }
   void fetchNotifications();
+  void fetchRecoveryTasks(); // also restores pending approval cards
   // Schedule listing is user-triggered to avoid competing with a newly submitted request.
 }
 
@@ -478,7 +481,7 @@ async function handleSendRequest() {
   const originalButtonText = sendButton.textContent;
   sendButton.textContent = 'Sending…';
   const controller = new AbortController();
-  const timeoutId = setTimeout(() => controller.abort(), 30000);
+  const timeoutId = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
   addFeedItem('user', text);
   setPipeline({ sent: 'active' }, 'Request sent; waiting for the policy gateway.');
 
@@ -507,7 +510,10 @@ async function handleSendRequest() {
     }
     input.value = '';
 
-    if (data.approvalId && data.state === 'AWAITING_APPROVAL') {
+    if (data.state === 'ANSWERED') {
+      addFeedItem('jarvis', data.message || 'I have a response for you.');
+      setPipeline({ sent: 'done', policy: 'done', approval: 'skip', verify: 'skip' }, 'Conversational answer returned; no action was requested.');
+    } else if (data.approvalId && data.state === 'AWAITING_APPROVAL') {
       addApprovalCard(data.approvalId, data.taskId, text, data.message);
       addFeedItem('system-pending', `Requires approval: ${data.message}`, data);
       setPipeline({ sent: 'done', policy: 'done', approval: 'warn' }, 'Waiting for your explicit approval. It is single-use and bound to this exact action.');
@@ -539,6 +545,9 @@ async function handleSendRequest() {
   }
 }
 
+// The request box is a one-line input: it deletes line breaks, which would join the words around them.
+function singleLine(text) { return text.trim().replace(/\s+/g, ' '); }
+
 async function handleSaveMemory(event) {
   event.preventDefault();
   const content = document.getElementById('memory-content').value.trim();
@@ -548,7 +557,7 @@ async function handleSaveMemory(event) {
     status.textContent = 'Enter the memory text first.';
     return;
   }
-  document.getElementById('input-request').value = 'remember ' + category + ': ' + content;
+  document.getElementById('input-request').value = 'remember ' + category + ': ' + singleLine(content);
   status.textContent = 'Submitting memory save through JARVIS policy and approval checks.';
   await handleSendRequest();
 }
@@ -614,7 +623,7 @@ function renderMemories(records) {
           status.textContent = 'Memory text cannot be empty.';
           return;
         }
-        document.getElementById('input-request').value = 'update memory ' + memory.id + ' to ' + editor.value.trim();
+        document.getElementById('input-request').value = 'update memory ' + memory.id + ' to ' + singleLine(editor.value);
         status.textContent = 'Submitting correction through JARVIS policy and approval checks.';
         await handleSendRequest();
       });
@@ -750,7 +759,9 @@ async function readApiResponse(response) {
   if (!response.ok) {
     const explanation = typeof payload.error === 'string' ? payload.error :
       typeof payload.message === 'string' ? payload.message : 'Request failed';
-    throw new Error(`HTTP ${response.status}: ${explanation}`);
+    // The core forgets sessions when it restarts; the enrolled device key opens a new one on page load.
+    const recovery = response.status === 401 ? '. Reload this page to sign this device in again.' : '';
+    throw new Error(`HTTP ${response.status}: ${explanation}${recovery}`);
   }
   if (!payload || typeof payload !== 'object' || Array.isArray(payload)) {
     throw new Error('The server returned an invalid response format');
@@ -761,7 +772,7 @@ async function readApiResponse(response) {
 function addFeedItem(type, message, details) {
   const feed = document.getElementById('tasks-feed');
   const item = document.createElement('div');
-  item.className = 'task-item ' + (type === 'system-success' ? 'success' : type === 'system-failed' ? 'failed' : 'pending');
+  item.className = 'task-item ' + (type === 'system-success' || type === 'jarvis' ? 'success' : type === 'system-failed' ? 'failed' : 'pending');
 
   const header = document.createElement('div');
   header.className = 'task-header';
@@ -784,7 +795,20 @@ function addFeedItem(type, message, details) {
   feed.insertBefore(item, feed.firstChild);
 }
 
+// Cards live only in this page, so rebuild them from the server's pending tasks: after a reload, for requests made on
+// another page, and to drop cards whose approval expired or was decided elsewhere.
+function syncApprovalCards(tasks, cardsBeforeFetch) {
+  const pending = tasks.filter((task) => task?.state === 'AWAITING_APPROVAL' && task.approvalId && task.requestText);
+  const activeIds = new Set(pending.map((task) => 'card-appr-' + task.approvalId));
+  for (const card of cardsBeforeFetch) if (!activeIds.has(card.id)) card.remove();
+  for (const task of pending) {
+    addApprovalCard(task.approvalId, task.id, task.requestText, 'This task is still awaiting your explicit approval.');
+  }
+  updateApprovalCount();
+}
+
 function addApprovalCard(approvalId, taskId, requestText, message) {
+  if (document.getElementById('card-appr-' + approvalId)) return;
   const container = document.getElementById('approvals-container');
   document.getElementById('no-approvals-msg').classList.add('hidden');
 
@@ -955,7 +979,9 @@ async function fetchRecoveryTasks() {
     return;
   }
   try {
+    const cardsBeforeFetch = [...document.querySelectorAll('.approval-card')];
     const result = await signedJson('/api/tasks');
+    syncApprovalCards(Array.isArray(result.tasks) ? result.tasks : [], cardsBeforeFetch);
     const tasks = (Array.isArray(result.tasks) ? result.tasks : [])
       .filter((task) => task && ['AWAITING_RECOVERY', 'INTERRUPTED'].includes(task.state))
       .slice(-30)
@@ -1091,7 +1117,7 @@ async function fetchAuditLogs() {
     const data = await res.json();
     stream.replaceChildren();
 
-    (data.records || []).slice(-15).reverse().forEach((r) => {
+    (data.activity || data.records || []).slice(-15).reverse().forEach((r) => {
       const entry = document.createElement('div');
       entry.className = 'audit-entry';
       const timeStr = new Date(r.timestamp).toLocaleTimeString();

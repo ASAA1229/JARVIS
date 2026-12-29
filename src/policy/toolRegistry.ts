@@ -282,7 +282,7 @@ export function isRegisteredTool(operation: unknown): operation is string {
   return typeof operation === 'string' && TOOL_REGISTRY.has(operation);
 }
 
-type ParameterType = 'string' | 'array';
+type ParameterType = 'string' | 'array' | 'objects';
 
 /**
  * Declared types for parameters whose shape is unambiguous across every operation that accepts
@@ -295,6 +295,11 @@ const PARAMETER_TYPES: Readonly<Record<string, ParameterType>> = {
   repo: 'string', root: 'string', to: 'string', diff: 'string', baseHash: 'string', branch: 'string', script: 'string', suggestionId: 'string', direction: 'string',
   controlType: 'string', button: 'string', note: 'string', steps: 'array',
   args: 'array', keys: 'array',
+};
+
+/** Operations whose shape for a shared parameter name differs. Composer steps are objects; the workflow engine validates each one. */
+const OPERATION_PARAMETER_TYPES: Readonly<Record<string, Readonly<Record<string, ParameterType>>>> = {
+  'workflow:compose': { steps: 'objects' },
 };
 
 /**
@@ -310,9 +315,10 @@ export function validateToolParameters(operation: string, parameters: unknown): 
   for (const [key, value] of Object.entries(parameters as Record<string, unknown>)) {
     if (allowed && !allowed.includes(key)) return `Disallowed parameter '${key}' for operation '${operation}'`;
     if (value === undefined || value === null) continue;
-    const declared = PARAMETER_TYPES[key];
+    const declared = OPERATION_PARAMETER_TYPES[operation]?.[key] ?? PARAMETER_TYPES[key];
     if (declared === 'string' && typeof value !== 'string') return `Parameter '${key}' must be a string`;
     if (declared === 'array' && (!Array.isArray(value) || value.some((item) => typeof item !== 'string'))) return `Parameter '${key}' must be an array of strings`;
+    if (declared === 'objects' && (!Array.isArray(value) || value.some((item) => !item || typeof item !== 'object' || Array.isArray(item)))) return `Parameter '${key}' must be an array of objects`;
   }
   return undefined;
 }

@@ -1303,6 +1303,9 @@ function nextUtteranceId() {
   return 'utt-' + Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
 }
 
+// A local model may take up to 180 seconds to answer (OLLAMA_TIMEOUT default); give up only after the server has.
+const REQUEST_TIMEOUT_MS = 200000;
+
 async function submitDirective(text) {
   if (!currentSession) {
     const message = 'Secure device enrollment is required before I can submit or execute directives. No action was sent.';
@@ -1324,7 +1327,7 @@ async function submitDirective(text) {
     transcriptInput.value.trim() === text;
   const originalButtonText = sendButton.textContent;
   const controller = new AbortController();
-  const timeoutId = setTimeout(() => controller.abort(), 30000);
+  const timeoutId = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
   sendButton.disabled = true;
   transcriptSubmit.disabled = true;
   sendButton.textContent = 'TRANSMITTING…';
@@ -2207,7 +2210,7 @@ async function pollAudit() {
     if (!res.ok) return;
     const data = await res.json();
     stream.replaceChildren();
-    (data.records || []).slice(-6).reverse().forEach((r) => {
+    (data.activity || data.records || []).slice(-6).reverse().forEach((r) => {
       const line = document.createElement('div');
       line.className = 'audit-line';
       line.innerText = `[${r.eventType}] ${JSON.stringify(r.details).substring(0, 48)}...`;

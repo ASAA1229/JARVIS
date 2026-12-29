@@ -226,6 +226,7 @@ input::placeholder { color: #7e9bb0; }
 .approval-card { padding: 12px; margin-bottom: 8px; background: rgba(255, 166, 58, 0.08); border: 1px solid rgba(255, 166, 58, 0.4); border-left: 3px solid var(--amber); overflow-wrap: anywhere; }
 .approval-risk { margin-top: 8px; padding: 8px 10px; font-size: 12px; color: #ffe3bd; background: rgba(0, 0, 0, 0.35); border-left: 2px solid var(--amber); }
 .task-item { padding: 10px; margin-bottom: 8px; background: rgba(0, 10, 18, 0.55); border-left: 3px solid var(--cyan-soft); overflow-wrap: anywhere; }
+#tasks-feed .task-item > div { white-space: pre-line; }
 .task-item.success { border-left-color: var(--green); }
 .task-item.failed { border-left-color: var(--red); }
 .task-item.pending { border-left-color: var(--amber); }

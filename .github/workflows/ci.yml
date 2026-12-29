@@ -161,9 +161,8 @@ jobs:
         working-directory: vscode-extension
 
   vscode-extension-host:
-    # Real VS Code extension host via @vscode/test-electron. Manual only until the owner approves the dependency
-    # (Configuration approval request) and a runner policy for downloading VS Code is agreed.
-    if: github.event_name == 'workflow_dispatch'
+    # Real VS Code extension host via @vscode/test-electron (Configuration APPROVAL-2026-12-12-004). Downloads VS Code
+    # stable from Microsoft into the runner workspace; the test uses a temporary profile and needs no secrets.
     runs-on: windows-latest
     timeout-minutes: 20
     steps:
