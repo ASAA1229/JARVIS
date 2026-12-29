@@ -373,7 +373,7 @@
     var field = { tag: t, type: type, name: clip(name, 80), id: clip(id, 80), label: clip(squash(label), LIMITS.label),
       placeholder: clip(attr(el, 'placeholder'), LIMITS.label), required: el.hasAttribute ? el.hasAttribute('required') : attr(el, 'required') !== '',
       autocomplete: clip(autocomplete, 40) };
-    field.sensitive = type === 'password' || /^cc-|one-time-code|new-password|current-password/.test(autocomplete) ||
+    field.sensitive = type === 'password' || /(?:^|\s)cc-|one-time-code|new-password|current-password/.test(autocomplete) ||
       SENSITIVE_NAME.test(name + ' ' + id + ' ' + field.label);
     if (t === 'select') {
       field.options = kids(el).reduce(function (acc, o) {
@@ -394,7 +394,7 @@
     var types = fields.map(function (f) { return f.type; });
     var words = (text + ' ' + fields.map(function (f) { return (f.name || '') + ' ' + (f.label || '') + ' ' + (f.placeholder || ''); }).join(' ') + ' ' + buttons.join(' ')).toLowerCase();
     var passwords = types.filter(function (x) { return x === 'password'; }).length;
-    if (fields.some(function (f) { return /^cc-/.test(f.autocomplete || '') || /card.?(number|num)|cvv|cvc/.test(((f.name || '') + ' ' + (f.label || '')).toLowerCase()); })) return 'payment';
+    if (fields.some(function (f) { return /(?:^|\s)cc-/.test(f.autocomplete || '') || /card.?(number|num)|cvv|cvc/.test(((f.name || '') + ' ' + (f.label || '')).toLowerCase()); })) return 'payment';
     if (passwords >= 2 || (passwords === 1 && /sign.?up|register|create.*account|join/.test(words))) return 'signup';
     if (passwords === 1) return 'login';
     if (types.indexOf('search') !== -1 || /\b(search|query)\b/.test(words) && fields.length <= 2) return 'search';
