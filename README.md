@@ -118,7 +118,7 @@ The first screen (companion 0.2.0) uses the HUD's dark theme. A status chip show
 
 Computer use (PR #153, merged) observes the foreground window through UI Automation and local OCR, acts with the pointer, and verifies the result. The click-through overlay (PR #156) highlights targets and shows teaching steps. If the owner moves the mouse or switches windows between attempts, the engine stops and hands control back.
 
-In review, not merged (pull requests into `new`):
+Merged on 2026-12-20:
 
 - Manual takeover and handback of a running multi-step task (`/api/task/pause`, `/api/task/resume`, HUD TAKE OVER / HAND BACK), with optional redirection of the remaining steps: PR #161.
 - Planner routing eval (`npm run eval`) and plain-language routes for screen observe, read text, list monitors and scroll: PR #162.

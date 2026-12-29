@@ -15,7 +15,7 @@
 | JARVIS-PW-05 | High | Safety | Verify approval/denial, exact email approval word, audit trail and social account actions using test accounts. | PARTIALLY COMPLETE | PR #144 merged; manual end-to-end acceptance not evidenced. |
 | JARVIS-PW-06 | Medium | Security | Retain current new-head dependency audit evidence and separately verify GitHub alert dashboard. | PARTIALLY COMPLETE | Every code-scanning alert was reviewed on 2026-12-29 and none is open. Dependabot alerts are off; the owner must enable them. |
 | JARVIS-PW-07 | Medium | DevOps | Verify Jenkins build/credential and release pipeline execution. | NOT VERIFIED | No connected Jenkins execution evidence available. |
-| JARVIS-PW-08 | High | Release | Complete exact-candidate regression, extension-host, physical device acceptance and owner release approval. | PARTIALLY COMPLETE | Server release `c4daa5dd` is live on the Oracle server with owner approval, and rollback images are kept. Extension-host tests and physical-device acceptance remain open. |
+| JARVIS-PW-08 | High | Release | Complete exact-candidate regression, extension-host, physical device acceptance and owner release approval. | PARTIALLY COMPLETE | Server release `b2094f12` is live on the Oracle server with owner approval, and rollback images are kept. Extension-host tests run and pass in CI (52580088254). Physical-device acceptance remains open. |
 | JARVIS-PW-09 | High | Vercel access intent | Confirm companion production access is intended to be public and app-level controls are sufficient. | NOT VERIFIED | The Vercel copy has no server behind it and shows "Laptop unreachable". The owner must decide whether to retire or connect it. |
 
 ## Approval and dependency history
