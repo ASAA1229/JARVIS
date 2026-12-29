@@ -416,7 +416,7 @@ body.reduced-motion *, body.reduced-motion *::before, body.reduced-motion *::aft
   .hud-header { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
   .hud-plate { grid-column: 1 / -1; order: -1; }
   .hud-telemetry { justify-self: stretch; width: 100%; grid-column: 1 / -1; grid-template-columns: repeat(4, 1fr); }
-  .hud-controlbar { grid-template-columns: 1fr; }
+  .hud-controlbar { grid-template-columns: minmax(0, 1fr); }
   .hud-controls, .hud-controls-right { justify-content: center; }
 }
 @media (max-width: 760px) {
