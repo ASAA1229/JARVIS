@@ -4,6 +4,10 @@
 **Evidence head:** new / ad9756cb2729258c40f89c2da4ade939da48da88  
 **Overall assessment:** **NO-GO — browser smoke and device/extension acceptance remain open.**
 
+## Update — 2026-12-29
+
+**Not a full GO:** device, voice and signed-in acceptance are open. Version `c4daa5dd` was promoted to `main` with owner approval. It is live. Automated tests: 1,299 passed, 0 failed, 3 skipped. What is finalised, tested and still pending is listed in [PROJECT_STATUS.md](PROJECT_STATUS.md#testing-status--2026-12-29). Where the gate table below differs, this update is newer.
+
 | Gate | State | Evidence |
 |---|---|---|
 | Scope and requirements | PARTIALLY COMPLETE | Six epics tracked; platform and device acceptance remain open. |
