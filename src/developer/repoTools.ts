@@ -7,7 +7,7 @@
  */
 import { execFile, spawn } from 'node:child_process';
 import { existsSync } from 'node:fs';
-import { readdir, readFile, stat } from 'node:fs/promises';
+import { open, readdir, readFile, stat } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { DEFAULT_PR_BASE, PROMOTION_ONLY_BASES, isDeniedRepoPath, resolveInsideRepo, type RepoConnection } from './repoRegistry.js';
 import { redactSecrets } from './secrets.js';
@@ -90,16 +90,30 @@ export async function listTree(repo: RepoConnection, subPath = '.'): Promise<{ e
 
 export async function readRepoFile(repo: RepoConnection, filePath: string): Promise<{ path: string; content: string; truncated: boolean; bytes: number }> {
   const target = resolveInsideRepo(repo, filePath);
-  const info = await stat(target.absolute);
-  if (!info.isFile()) throw new Error('That path is not a file.');
-  const buffer = await readFile(target.absolute);
+  // Check and read through one handle, and never load more of the file than is returned.
+  const handle = await open(target.absolute, 'r');
+  let buffer: Buffer;
+  let bytes: number;
+  try {
+    const info = await handle.stat();
+    if (!info.isFile()) throw new Error('That path is not a file.');
+    bytes = info.size;
+    const chunk = Buffer.alloc(Math.min(bytes, MAX_READ_BYTES));
+    let filled = 0;
+    while (filled < chunk.length) {
+      const { bytesRead } = await handle.read(chunk, filled, chunk.length - filled, filled);
+      if (!bytesRead) break;
+      filled += bytesRead;
+    }
+    buffer = chunk.subarray(0, filled);
+  } finally { await handle.close(); }
   if (buffer.subarray(0, 8000).includes(0)) throw new Error('That file looks binary; only text files can be read.');
-  const truncated = buffer.length > MAX_READ_BYTES;
+  const truncated = bytes > MAX_READ_BYTES;
   return {
     path: target.relative,
-    content: redactSecrets(buffer.subarray(0, MAX_READ_BYTES).toString('utf8')),
+    content: redactSecrets(buffer.toString('utf8')),
     truncated,
-    bytes: buffer.length,
+    bytes,
   };
 }
 

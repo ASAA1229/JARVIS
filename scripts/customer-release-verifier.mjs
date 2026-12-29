@@ -3,7 +3,7 @@ import { createHash, createPublicKey, verify as verifySignature } from "node:cry
 import { createReadStream } from "node:fs";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
-import { lstat, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
+import { lstat, mkdtemp, open, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 
 const execFileAsync = promisify(execFile);
@@ -13,6 +13,7 @@ const hash = async (file) => {
   for await (const chunk of createReadStream(file)) h.update(chunk);
   return h.digest("hex");
 };
+const hashBytes = (bytes) => createHash("sha256").update(bytes).digest("hex");
 let activeStage = "INPUT_VALIDATION";
 const fail = (message, code) => {
   const error = new Error(message);
@@ -248,9 +249,18 @@ async function verify(
     fail("Trusted manifest-ignore SHA-256 is required unless a signature is supplied.");
   if (signedMode && trusted !== "-" && !/^[a-f0-9]{64}$/.test(trusted))
     fail("Trusted digest must be 64 hex characters or - when signature verification is enabled.");
-  const pst = await lstat(policyPath);
-  if (!pst.isFile() || pst.isSymbolicLink()) fail("Manifest-ignore must be a regular file.");
-  const actualPolicyHash = await hash(policyPath);
+  // Open first, then check and read that one open file: the bytes that are authenticated are the bytes that are parsed,
+  // even if the path is replaced meanwhile.
+  const policyFile = await open(policyPath, "r");
+  let policyBytes;
+  try {
+    if (!(await policyFile.stat()).isFile() || (await lstat(policyPath)).isSymbolicLink())
+      fail("Manifest-ignore must be a regular file.");
+    policyBytes = await policyFile.readFile();
+  } finally {
+    await policyFile.close();
+  }
+  const actualPolicyHash = hashBytes(policyBytes);
   const sum = (await readFile(policySumPath, "utf8")).trim().match(/^([a-f0-9]{64})\s+\*?(.+)$/);
   if (
     !sum ||
@@ -275,11 +285,11 @@ async function verify(
     const signature = Buffer.from((await readFile(signaturePath, "utf8")).trim(), "base64");
     if (
       signature.length !== 64 ||
-      !verifySignature(null, await readFile(policyPath), key, signature)
+      !verifySignature(null, policyBytes, key, signature)
     )
       fail("Manifest-ignore Ed25519 signature verification failed.");
   }
-  const policy = JSON.parse(await readFile(policyPath, "utf8"));
+  const policy = JSON.parse(policyBytes.toString("utf8"));
   if (
     policy.schemaVersion !== 1 ||
     policy.algorithm !== "SHA256" ||
@@ -310,13 +320,14 @@ async function verify(
 
   // 2. Check manifest bytes against the verified policy before trusting its inventory.
   activeStage = "MANIFEST_VALIDATION";
+  const manifestBytes = await readFile(manifestPath);
   if (
     path.basename(manifestPath) !== policy.manifest.name ||
-    (await hash(manifestPath)) !== policy.manifest.sha256
+    hashBytes(manifestBytes) !== policy.manifest.sha256
   ) {
     fail("Manifest checksum/name mismatch.");
   }
-  const manifest = JSON.parse(await readFile(manifestPath, "utf8"));
+  const manifest = JSON.parse(manifestBytes.toString("utf8"));
   const expected = validateReleaseManifest(manifest);
   if (
     manifest.project !== policy.project ||
