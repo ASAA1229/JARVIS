@@ -26,7 +26,7 @@ export function planWorkflowRequest(requestText: string): PlanProposal | null {
   let m: RegExpMatchArray | null;
 
   // ---- plugins ----
-  if ((m = text.match(/^install\s+(?:a\s+)?plugin\s+from\s+(.+\.json)$/i))) {
+  if ((m = text.match(/^install\s+(?:a\s+)?plugin\s+from\s+(.+\.json["']?)$/i))) {
     return plan('Install a plugin', 'plugin:install', { path: m[1]!.trim().replace(/^["']|["']$/g, '') },
       'Will validate the manifest and install the plugin disabled with no permissions, after your approval.');
   }
