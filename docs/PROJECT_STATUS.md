@@ -5,6 +5,52 @@
 **Working branch:** new  
 **Code evidence head before this documentation update:** ad9756cb2729258c40f89c2da4ade939da48da88
 
+## Testing status — 2026-12-29
+
+This is the current status. Older sections below are kept as history. Results come from the organization-wide test audit of 2026-12-29 and the CI runs named here. Feature counts come from [CAPABILITY-REGISTER.md](CAPABILITY-REGISTER.md); they were not recounted on 2026-12-29.
+
+| Measure | Result |
+|---|---|
+| Version on `main` | `c4daa5dd` |
+| Live on | Oracle server; static companion copy on Vercel |
+| Automated tests | 1,299 passed, 0 failed, 3 skipped |
+| Coverage | Lines 89%, branches 81% (measured before the newest tests) |
+| CI | JARVIS CI 52554630260 (`vscode-extension-host` skipped), CodeQL 52554630248, Deployment verification 52554630160: all passed |
+| Features | 26 implemented with passing tests, 14 partly built, 7 built but awaiting device or live verification, 6 not built (53 rows) |
+
+### Finalised
+
+On `main`, covered by checks, and confirmed working where it runs.
+
+- Server release `c4daa5dd` on the Oracle server: 17 of 17 deployment checks passed.
+- Main page on phones: no sideways scroll at eight live widths.
+- Companion page on the server connects and shows the laptop online.
+- Code-scanning alerts: 3 fixed, 73 closed with a written reason, none open.
+
+### Implemented and tested
+
+On `main` with passing automated tests. Not yet confirmed by use on the live system.
+
+- Sensitive card fields are recognised by the browser extension. Installed copies must be updated to get the fix.
+- Plugin install commands with quoted paths are recognised.
+- The release verifier uses exactly the bytes it checked.
+- Reading a repository file loads at most 64 KB.
+- Android app and server image build in CI; VS Code extension unit tests pass.
+
+### Implemented, testing pending
+
+- Phone enrollment by QR code and authenticator approval on a physical phone.
+- Wake phrase, microphone, interruption and offline model behaviour on real devices.
+- VS Code extension-host tests: the CI job is skipped.
+- Desktop and browser acceptance runs.
+- Approval flow with real social and email test accounts.
+- Owner token and enrollment on the live server.
+
+### Not implemented or not complete
+
+- Single sign-on is not configured on the live server; its login route answers 404 by design.
+- 6 benchmark capabilities, and the unfinished parts of 14 more.
+
 ## Progress
 
 **Current evidence-based progress: 54.2%** across six registered epics.

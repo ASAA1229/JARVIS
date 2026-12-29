@@ -4,17 +4,19 @@
 **Reporting window:** 2026-12-13 Asia/Kolkata  
 **Evidence head:** new / ad9756cb2729258c40f89c2da4ade939da48da88
 
+**Rows updated 2026-12-29:** JARVIS-PW-03, JARVIS-PW-06, JARVIS-PW-08, JARVIS-PW-09. Other rows keep their 2026-12-14 to 2026-12-20 evidence.
+
 | ID | Priority | Area | Pending work | State | Evidence / acceptance required |
 |---|---|---|---|---|---|
 | JARVIS-PW-01 | Critical | Browser validation | Verify Playwright Chromium provisioning and retain browser-smoke evidence for Chromium and Edge fallback. | PARTIALLY COMPLETE | CI #1516 / run 50281791382 passed `test/browser-smoke.mjs` with Edge 159 fallback; Playwright Chromium headless-shell was missing. |
 | JARVIS-PW-02 | High | Device enrollment | Complete QR enrollment and signed LAN request tests on both physical Android phones. | PARTIALLY COMPLETE | PR #145 HTTPS listener and PR #147 LAN QR enrollment merged. Physical device acceptance NOT TESTED. |
-| JARVIS-PW-03 | High | Extension | Run VS Code extension-host integration tests. | NOT TESTED | Extension unit tests pass; extension-host job skipped in 49139928770, 49163328617 and 50388680500. |
+| JARVIS-PW-03 | High | Extension | Run VS Code extension-host integration tests. | NOT TESTED | Extension unit tests pass. The `vscode-extension-host` job is still skipped (run 52554630260, 2026-12-29). |
 | JARVIS-PW-04 | High | Voice / AI | Verify wake phrase, push-to-talk, interruption, local Ollama offline behavior and categorized memory privacy. | PARTIALLY COMPLETE | Current CI does not prove physical voice or offline runtime acceptance. |
 | JARVIS-PW-05 | High | Safety | Verify approval/denial, exact email approval word, audit trail and social account actions using test accounts. | PARTIALLY COMPLETE | PR #144 merged; manual end-to-end acceptance not evidenced. |
-| JARVIS-PW-06 | Medium | Security | Retain current new-head dependency audit evidence and separately verify GitHub alert dashboard. | NOT VERIFIED | Run 49139928770 dependency audit passed; Dependabot/code-scanning alert access unavailable. |
+| JARVIS-PW-06 | Medium | Security | Retain current new-head dependency audit evidence and separately verify GitHub alert dashboard. | PARTIALLY COMPLETE | Every code-scanning alert was reviewed on 2026-12-29 and none is open. Dependabot alerts are off; the owner must enable them. |
 | JARVIS-PW-07 | Medium | DevOps | Verify Jenkins build/credential and release pipeline execution. | NOT VERIFIED | No connected Jenkins execution evidence available. |
-| JARVIS-PW-08 | High | Release | Complete exact-candidate regression, extension-host, physical device acceptance and owner release approval. | NOT STARTED | Vercel companion static deployment `dpl_GBJYE2ePEy3S9qPyLXawGKA7tVXE` is READY, but no Android/Desktop/iOS release, physical-device acceptance, GitHub release tag or rollback is evidenced. |
-| JARVIS-PW-09 | High | Vercel access intent | Confirm companion production access is intended to be public and app-level controls are sufficient. | NOT VERIFIED | Production SSO protection is `all_except_custom_domains`; password protection and trusted-IP restrictions are disabled; live access verification unavailable. |
+| JARVIS-PW-08 | High | Release | Complete exact-candidate regression, extension-host, physical device acceptance and owner release approval. | PARTIALLY COMPLETE | Server release `c4daa5dd` is live on the Oracle server with owner approval, and rollback images are kept. Extension-host tests and physical-device acceptance remain open. |
+| JARVIS-PW-09 | High | Vercel access intent | Confirm companion production access is intended to be public and app-level controls are sufficient. | NOT VERIFIED | The Vercel copy has no server behind it and shows "Laptop unreachable". The owner must decide whether to retire or connect it. |
 
 ## Approval and dependency history
 
