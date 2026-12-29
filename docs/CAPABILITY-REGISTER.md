@@ -24,7 +24,7 @@ Baseline evidence for this assessment (2026-12-20, local Windows 11, Node 26):
 | `JARVIS Android APK` on `new` @ `d2579f2` (run 50503719567) | success |
 | `Organization gates` on `new` @ `768ab11` (run 50471617917) | failure by design: promotion PR #158 (new→dev) lacks the owner-only `owner-authorized-promotion` label |
 
-Rows marked "PR #N" depend on that open pull request into `new`. They are counted as Implemented because their code and tests exist and pass, but they are not merged.
+Rows marked "PR #N" came from pull requests that were open at the time of the assessment. PR #161 and PR #162 were merged into `new` on 2026-12-20, so every row counted as Implemented is now on `new` and `main`.
 
 ## Register
 
@@ -97,7 +97,7 @@ Rows marked "PR #N" depend on that open pull request into `new`. They are counte
 | **Total** | **53** |
 
 **Verified completion: 26 / 53 = 49.1 %** (Implemented rows only; Partial and Needs Verification count as zero).
-Without the two open PRs (JAR-OBS-02, JAR-CU-06 and JAR-CU-07 counted as Missing), the figure on `new` is 23 / 53 = 43.4 %.
+Both pull requests that were open during the assessment (#161 and #162) are merged, so this figure applies to `new` and `main`.
 
 This percentage is a count of register rows, not a weighted product score, and it is separate from the progress score in [PROJECT_STATUS.md](PROJECT_STATUS.md).
 
@@ -106,7 +106,7 @@ This percentage is a count of register rows, not a weighted product score, and i
 1. JAR-VOI-05 / JAR-VOI-04: streaming speech and voice-activity barge-in (P1).
 2. JAR-CU-08: natural-language routing to pointer actions (P1).
 3. JAR-CU-12, JAR-VOI-01..03, JAR-DEV-01: physical and real-desktop acceptance (P1, owner hardware).
-4. JAR-CODE-03: VS Code extension-host tests are skipped in CI (P1).
+4. JAR-CODE-03: closed. The VS Code extension-host tests run on every push since 2026-12-29 (JARVIS CI 52580088254). The row and the counts above were not reassessed.
 5. JAR-LLM-04: model-native tool calling with tool results fed back (P2).
 6. JAR-CODE-01: sandboxed code execution (P2).
 7. JAR-MCP-02: owner-added MCP servers behind the policy gateway (P2).
