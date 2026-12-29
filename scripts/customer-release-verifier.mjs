@@ -3,7 +3,7 @@ import { createHash, createPublicKey, verify as verifySignature } from "node:cry
 import { createReadStream } from "node:fs";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
-import { lstat, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
+import { lstat, mkdtemp, open, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 
 const execFileAsync = promisify(execFile);
@@ -249,10 +249,17 @@ async function verify(
     fail("Trusted manifest-ignore SHA-256 is required unless a signature is supplied.");
   if (signedMode && trusted !== "-" && !/^[a-f0-9]{64}$/.test(trusted))
     fail("Trusted digest must be 64 hex characters or - when signature verification is enabled.");
-  const pst = await lstat(policyPath);
-  if (!pst.isFile() || pst.isSymbolicLink()) fail("Manifest-ignore must be a regular file.");
-  // Read once: the bytes that are authenticated must be the bytes that are parsed, even if the file changes meanwhile.
-  const policyBytes = await readFile(policyPath);
+  // Open first, then check and read that one open file: the bytes that are authenticated are the bytes that are parsed,
+  // even if the path is replaced meanwhile.
+  const policyFile = await open(policyPath, "r");
+  let policyBytes;
+  try {
+    if (!(await policyFile.stat()).isFile() || (await lstat(policyPath)).isSymbolicLink())
+      fail("Manifest-ignore must be a regular file.");
+    policyBytes = await policyFile.readFile();
+  } finally {
+    await policyFile.close();
+  }
   const actualPolicyHash = hashBytes(policyBytes);
   const sum = (await readFile(policySumPath, "utf8")).trim().match(/^([a-f0-9]{64})\s+\*?(.+)$/);
   if (
