@@ -210,7 +210,7 @@
           history.hidden = false;
         } catch (error) { status.replaceChildren(note(error.message, 'bad')); }
       });
-      const scheduleInput = el('input', { type: 'text', class: 'op-input op-input-short', 'aria-label': 'Schedule for ' + workflow.name, placeholder: 'e.g. every day at 9am' });
+      const scheduleInput = el('input', { type: 'text', class: 'op-input op-input-short', 'aria-label': 'Schedule for ' + workflow.name, placeholder: 'e.g. every 2 hours' });
       list.appendChild(el('li', { class: 'op-item' }, [
         el('strong', { text: workflow.name }),
         el('span', { class: 'op-meta', text: ' v' + workflow.version + ' · ' + workflow.status + ' · ' + workflow.origin + ' · ' + workflow.steps + ' steps' }),
@@ -225,10 +225,10 @@
           scheduleInput,
           button('Schedule', async () => {
             const when = scheduleInput.value.trim();
-            if (!when) { status.replaceChildren(note('Describe when to run it first.', 'bad')); return; }
+            if (!/^every \d{1,4} (?:minutes?|hours?)$/i.test(when)) { status.replaceChildren(note('Enter a repeat interval such as "every 30 minutes" or "every 24 hours".', 'bad')); return; }
             // Scheduling goes through the normal request path (scheduler + policy).
             try {
-              const response = await window.JarvisDeviceCrypto.signedFetch('/api/request', { method: 'POST', body: { text: 'run workflow ' + workflow.name + ' ' + when } });
+              const response = await window.JarvisDeviceCrypto.signedFetch('/api/request', { method: 'POST', body: { text: 'schedule workflow ' + workflow.name + ' ' + when } });
               const result = await response.json().catch(() => ({}));
               if (!response.ok) throw new Error(result.error || 'Scheduling failed (HTTP ' + response.status + ')');
               P.reportTask(result, status, 'Schedule workflow ' + workflow.name);
@@ -804,7 +804,7 @@
     body.replaceChildren(
       note('Accounts link through each platform\'s own sign-in page; JARVIS never sees your password. Publishing and deleting always ask for approval.'),
       el('div', { class: 'op-row' }, [refresh]),
-      totpEnabled ? code.row : null,
+      ...(totpEnabled ? [code.row] : []), // replaceChildren(null) would print "null"
       list,
       panelStatus,
     );
