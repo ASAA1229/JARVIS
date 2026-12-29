@@ -14,5 +14,5 @@ jobs:
     uses: ASAA1229/organization/.github/workflows/change-control.yml@new
   policy:
     name: Organization policy
-    if: contains(fromJSON('["opened", "synchronize", "reopened"]'), github.event.action)
+    # Runs on every event above: this check is required, and a run that skips it leaves the pull request blocked.
     uses: ASAA1229/Configuration/.github/workflows/organization-policy-ci.yml@new
