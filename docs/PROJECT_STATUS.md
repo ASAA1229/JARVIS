@@ -5,24 +5,24 @@
 **Working branch:** new  
 **Code evidence head before this documentation update:** ad9756cb2729258c40f89c2da4ade939da48da88
 
-## Testing status — 2026-12-29
+## Testing status — 2026-12-30
 
-This is the current status. Older sections below are kept as history. Results come from the organization-wide test audit of 2026-12-29 and the CI runs named here. Feature counts come from [CAPABILITY-REGISTER.md](CAPABILITY-REGISTER.md); they were not recounted on 2026-12-29.
+This is the current status. Older sections below are kept as history. Results come from the organization-wide test audit of 2026-12-29, the release of the same evening and the CI runs named here. Feature counts come from [CAPABILITY-REGISTER.md](CAPABILITY-REGISTER.md); they were not recounted on 2026-12-29.
 
 | Measure | Result |
 |---|---|
-| Version on `main` | `c4daa5dd` |
+| Release on `main` | `b2094f12` (2026-12-29 17:56 UTC); later commits change documentation only |
 | Live on | Oracle server; static companion copy on Vercel |
-| Automated tests | 1,299 passed, 0 failed, 3 skipped |
+| Automated tests | 1,309 passed, 0 failed, 2 skipped in JARVIS CI on the release: core and scripts 1,221, Python release tools 33, VS Code extension 55. The extension-host tests run in their own job, which passed |
 | Coverage | Lines 89%, branches 81% (measured before the newest tests) |
-| CI | JARVIS CI 52554630260 (`vscode-extension-host` skipped), CodeQL 52554630248, Deployment verification 52554630160: all passed |
+| CI | JARVIS CI 52580088254 (no job skipped), CodeQL 52580088093, Deployment verification 52580088220: all passed |
 | Features | 26 implemented with passing tests, 14 partly built, 7 built but awaiting device or live verification, 6 not built (53 rows) |
 
 ### Finalised
 
 On `main`, covered by checks, and confirmed working where it runs.
 
-- Server release `c4daa5dd` on the Oracle server: 17 of 17 deployment checks passed.
+- Server release `b2094f12` on the Oracle server: 17 of 17 deployment checks passed. The image of `c4daa5dd` is kept for rollback.
 - Main page on phones: no sideways scroll at eight live widths.
 - Companion page on the server connects and shows the laptop online.
 - Code-scanning alerts: 3 fixed, 73 closed with a written reason, none open.
