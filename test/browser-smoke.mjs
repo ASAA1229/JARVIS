@@ -822,6 +822,12 @@ try {
   if (!(await insecurePage.locator('#hud-text-input').isVisible())) {
     throw new Error('Text fallback was hidden in an insecure context');
   }
+  // Phones: a long voice-provider option must not stretch the control bar past the screen.
+  for (const width of [320, 375, 414]) {
+    await insecurePage.setViewportSize({ width, height: 800 });
+    const overflow = await insecurePage.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+    if (overflow > 0) throw new Error(`The HUD scrolls sideways by ${overflow}px on a ${width}px wide screen`);
+  }
   await insecurePage.close();
 
   console.log('BROWSER_E2E_PASS: primary HUD routing, owner challenge, Ed25519 enrollment, signed requests, duplicate submission guard, expired-session error rendering, XSS regression, approval rejection, uncertain-outcome UI, HUD session restore, text fallback, insecure-context voice restriction, voice cancel/discard/late-result/timeout/permission-error/keyboard UI lifecycle, reduced motion, least-privilege audit polling, default-off camera, fake-device video-only stream, local model/WASM load, camera stop/release, simulated camera loss, simulated permission denial, no external gesture asset requests.');
