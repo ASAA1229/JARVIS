@@ -155,6 +155,15 @@ test('forms are described by field, label and type only, and never carry values'
   assert.equal(JSON.stringify(page.forms).includes('"value"'), false);
 });
 
+test('a card field is sensitive wherever cc- appears among its autocomplete tokens', () => {
+  const form = (autocomplete: string) => plain(Extract.extractPage(parseHtml(`<form><input type="text" name="n1" autocomplete="${autocomplete}"></form>`), { url: URL_, include: { forms: true } })).forms[0];
+  for (const value of ['cc-exp', 'billing cc-exp', 'section-a shipping cc-exp-month']) {
+    assert.equal(form(value).fields[0].sensitive, true, value);
+    assert.equal(form(value).purposeGuess, 'payment', value);
+  }
+  assert.equal(form('given-name').fields[0].sensitive, false);
+});
+
 test('structured data and forms are only produced when requested', () => {
   const light = plain(Extract.extractPage(doc(), { url: URL_ }));
   for (const key of ['jsonld', 'microdata', 'tables', 'lists', 'keyValue', 'forms']) assert.equal(key in light, false, key);
