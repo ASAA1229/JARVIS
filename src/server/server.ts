@@ -1152,7 +1152,7 @@ export class JarvisServer {
         if (operation === 'security:totp:setup') return this.jsonResponse(res, 201, await security.startTotpSetup(auth.device));
         if (typeof body.code !== 'string') return this.jsonResponse(res, 400, { error: 'Authenticator code is required' });
         const success = operation === 'security:totp:disable' ? security.disableTotp(auth.device, body.code) : security.verifyTotpSetup(auth.device, body.code);
-        return this.jsonResponse(res, success ? 200 : 401, { success, status: security.getTotpStatus() });
+        return this.jsonResponse(res, success ? 200 : 401, { success, status: security.getTotpStatus(), ...(success ? {} : { error: 'The authenticator code is incorrect, expired or already used.' }) });
       }
 
       // Establish session
@@ -1942,14 +1942,14 @@ export class JarvisServer {
                 const message = 'summary' in response
                   ? response.summary
                   : 'goal' in response
-                    ? response.goal + (response.steps.length ? '\\n' + response.steps.map((step, index) => (index + 1) + '. ' + step.title + ': ' + step.description).join('\\n') : '')
+                    ? response.goal + (response.steps.length ? '\n' + response.steps.map((step, index) => (index + 1) + '. ' + step.title + ': ' + step.description).join('\n') : '')
                     : 'candidates' in response
                       ? response.candidates.map((candidate) => {
                         const capability = capabilityDetails.find((item) => item.toolId === candidate.toolId);
                         if (!capability) return candidate.toolId + ': capability metadata unavailable; do not use.';
                         const approval = capability.requiresApproval ? 'owner approval required' : 'no separate approval flag';
                         return capability.name + ' (' + capability.status + ', ' + capability.risk + ' risk, ' + approval + ', platforms: ' + capability.platforms.join(', ') + '): ' + candidate.rationale;
-                      }).join('\\n') || 'No supported tool was identified.'
+                      }).join('\n') || 'No supported tool was identified.'
                       : 'The agent completed the request.';
                 this.conversationSessions.appendTurn(conversation.id, authDevice.id, text.trim(), message);
                 this.jarvis.audit.record('ADVISORY_AGENT_COMPLETED', { profile: agentResult.profile, requestLength: text.trim().length }, authDevice.id);
@@ -2422,7 +2422,10 @@ export class JarvisServer {
           return this.jsonResponse(res, 503, { error: 'Audit records are unavailable because integrity could not be verified' });
         }
         const records = this.jarvis.audit.getPublicRecords();
-        return this.jsonResponse(res, 200, { records: records.slice(-50) });
+        // Open pages poll with signed reads every few seconds; those entries alone would push approvals and actions
+        // out of the last 50. "activity" is the same trail without them, for display.
+        const activity = records.filter((record) => record.eventType !== 'SIGNED_REQUEST_AUTHENTICATED').slice(-50);
+        return this.jsonResponse(res, 200, { records: records.slice(-50), activity });
       }
 
       return this.jsonResponse(res, 404, { error: 'Not found' });

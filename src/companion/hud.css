@@ -312,6 +312,7 @@ body[data-state="attention"] .hud-state-label, body[data-state="listening"] .hud
 .task-entry.failed { border-left-color: var(--red); }
 .task-entry.pending { border-left-color: var(--amber); }
 .task-entry .task-time { margin-right: 4px; font-family: var(--font-mono); color: var(--text-faint); }
+.hud-tasks-feed .task-entry strong, .hud-state-sub { white-space: pre-line; }
 .hud-task-details { margin-top: 4px; font: 10px var(--font-mono); color: var(--text-dim); white-space: pre-wrap; user-select: text; }
 
 /* ───── Command deck ───── */

@@ -36,13 +36,14 @@ On `main` with passing automated tests. Not yet confirmed by use on the live sys
 - The release verifier uses exactly the bytes it checked.
 - Reading a repository file loads at most 64 KB.
 - Android app and server image build in CI; VS Code extension unit tests pass.
+- VS Code extension-host tests: 8 of 8 passed in an isolated VS Code on 2026-12-29. The CI job now runs on every push instead of only by hand.
+- Browser run on a throw-away local core (Edge, 1280 and 375 px, local Ollama): owner token, enrollment and revocation of a simulated second device, authenticator, chat, memory, schedules, workflows, plugins, gateway keys, approve and deny with audit entries, core offline and model offline. It found and fixed: composed workflows could never be saved; scheduling a workflow from the panel was read as an app launch; the companion showed chat answers as "denied or failed"; both pages gave up after 30 seconds while the local model was still answering; the disk space button asked the language model; pending approvals vanished from the companion after a reload; polling pushed approvals out of the audit view.
 
 ### Implemented, testing pending
 
 - Phone enrollment by QR code and authenticator approval on a physical phone.
 - Wake phrase, microphone, interruption and offline model behaviour on real devices.
-- VS Code extension-host tests: the CI job is skipped.
-- Desktop and browser acceptance runs.
+- Desktop acceptance runs.
 - Approval flow with real social and email test accounts.
 - Owner token and enrollment on the live server.
 
