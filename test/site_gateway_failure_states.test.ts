@@ -1,5 +1,5 @@
 // JRV-I05 (JARVIS side): site AI gateway failure states not covered by site_ai_gateway.test.ts.
-// Uses a MOCK upstream model; this is not live evidence against Portfolio/Templates.
+// Uses a MOCK upstream model; this is not live evidence against a real website.
 import { afterEach, beforeEach, describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtempSync, rmSync } from 'node:fs';
@@ -18,7 +18,7 @@ describe('site AI gateway: auth and failure states (mock upstream)', () => {
   beforeEach(async () => {
     dir = mkdtempSync(join(tmpdir(), 'jarvis-gw-fail-'));
     store = new SiteClientStore(join(dir, 'site-clients.json'));
-    key = store.create('portfolio', { requestsPerMinute: 100, maxOutputTokens: 300 }).apiKey;
+    key = store.create('example-site', { requestsPerMinute: 100, maxOutputTokens: 300 }).apiKey;
     upstreamCalls = 0;
     upstream = () => Response.json({ choices: [{ message: { role: 'assistant', content: 'ok' }, finish_reason: 'stop' }] });
     const fakeFetch = (async () => { upstreamCalls++; return upstream(); }) as typeof fetch;
@@ -34,7 +34,7 @@ describe('site AI gateway: auth and failure states (mock upstream)', () => {
   test('a key revoked while in use is refused on the next request and the model is not called', async () => {
     assert.equal((await call(hello)).status, 200);
     const before = upstreamCalls;
-    store.revoke('portfolio');
+    store.revoke('example-site');
     assert.equal((await call(hello)).status, 401);
     assert.equal(upstreamCalls, before);
   });

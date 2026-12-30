@@ -70,7 +70,7 @@ test('ranked retrieval reports semantic or lexical honestly', async () => {
     const { dir, store, manager } = setup(embedder);
     try {
       store.save('preference', 'Prefers dark mode in every editor');
-      store.save('project', 'Portfolio deploys on Cloudflare');
+      store.save('project', 'Website deploys on Cloudflare');
       const items = await manager.retrieveContextRanked({ deviceId: 'd', query: 'which editor theme do I like dark', includeLongTerm: true });
       assert.ok(items.some((item) => item.content.includes('dark mode')));
       assert.equal(manager.status().retrieval.method, embedder ? 'semantic' : 'lexical');

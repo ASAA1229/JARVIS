@@ -16,17 +16,17 @@ const context = { requesterName: 'Owner', timestamp: Date.now() };
 test('planner maps explicit developer phrases to dev:* operations', async () => {
   const planner = new LocalHeuristicPlanner();
   const cases: Array<[string, string, Record<string, unknown>]> = [
-    ['connect repo portfolio at C:\\Users\\me\\portfolio with scopes read, suggest, git-write', 'dev:repo_connect', { name: 'portfolio', path: 'C:\\Users\\me\\portfolio', scopes: 'read, suggest, git-write' }],
-    ['show git status of portfolio', 'dev:git_status', { repo: 'portfolio' }],
+    ['connect repo webshop at C:\\Users\\me\\webshop with scopes read, suggest, git-write', 'dev:repo_connect', { name: 'webshop', path: 'C:\\Users\\me\\webshop', scopes: 'read, suggest, git-write' }],
+    ['show git status of webshop', 'dev:git_status', { repo: 'webshop' }],
     ['git log of repo jarvis', 'dev:git_log', { repo: 'jarvis' }],
-    ['show file src/server.ts in portfolio', 'dev:read', { repo: 'portfolio', path: 'src/server.ts' }],
-    ['explain src/server.ts in portfolio', 'dev:explain', { repo: 'portfolio', path: 'src/server.ts', request: '' }],
-    ['suggest a fix for src/lib/seo.ts in portfolio: escape the title', 'dev:suggest_change', { repo: 'portfolio', path: 'src/lib/seo.ts', request: 'escape the title' }],
-    ['apply suggestion a1b2c3d4 in portfolio', 'dev:apply_suggestion', { suggestionId: 'a1b2c3d4', repo: 'portfolio' }],
-    ['create branch feature/seo-fix in portfolio', 'dev:branch_create', { repo: 'portfolio', branch: 'feature/seo-fix' }],
-    ['commit to portfolio: fix SEO title escaping', 'dev:commit', { repo: 'portfolio', message: 'fix SEO title escaping' }],
-    ['push portfolio', 'dev:push', { repo: 'portfolio' }],
-    ['draft a pr for portfolio', 'dev:pr_draft', { repo: 'portfolio' }],
+    ['show file src/server.ts in webshop', 'dev:read', { repo: 'webshop', path: 'src/server.ts' }],
+    ['explain src/server.ts in webshop', 'dev:explain', { repo: 'webshop', path: 'src/server.ts', request: '' }],
+    ['suggest a fix for src/lib/seo.ts in webshop: escape the title', 'dev:suggest_change', { repo: 'webshop', path: 'src/lib/seo.ts', request: 'escape the title' }],
+    ['apply suggestion a1b2c3d4 in webshop', 'dev:apply_suggestion', { suggestionId: 'a1b2c3d4', repo: 'webshop' }],
+    ['create branch feature/seo-fix in webshop', 'dev:branch_create', { repo: 'webshop', branch: 'feature/seo-fix' }],
+    ['commit to webshop: fix SEO title escaping', 'dev:commit', { repo: 'webshop', message: 'fix SEO title escaping' }],
+    ['push webshop', 'dev:push', { repo: 'webshop' }],
+    ['draft a pr for webshop', 'dev:pr_draft', { repo: 'webshop' }],
   ];
   for (const [request, operation, parameters] of cases) {
     const plan = await planner.generatePlan(request, context);

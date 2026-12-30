@@ -1,7 +1,7 @@
 /**
  * Site API clients for the JARVIS personal AI gateway.
  *
- * Each website (portfolio today, other sites later) receives its own key. Only a
+ * Each website receives its own key. Only a
  * SHA-256 hash of the key is stored; the plaintext key is shown once at creation.
  * Keys grant text generation only — never device, memory, planner or tool access.
  */

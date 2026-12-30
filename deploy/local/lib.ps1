@@ -2,7 +2,7 @@
 $ErrorActionPreference = 'Stop'
 $script:JarvisHome = if ($env:JARVIS_HOME) { $env:JARVIS_HOME } else { Join-Path $env:LOCALAPPDATA 'JARVIS' }
 $script:TaskName = if ($env:JARVIS_TASK_NAME) { $env:JARVIS_TASK_NAME } else { 'JARVIS-Local' }
-$script:DefaultPort = 3917   # fixed; not in use by Jenkins 8443, 8100-8101, 8200-8201, 8300, 8080
+$script:DefaultPort = 3917   # fixed; not in use by Jenkins 8443, 8100-8101, 8300, 8080
 
 function Get-JarvisPaths {
   [pscustomobject]@{
