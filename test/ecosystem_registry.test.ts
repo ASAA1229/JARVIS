@@ -8,7 +8,7 @@ import { validateSchema } from './helpers/jsonSchemaSubset.js';
 // Configuration and cloud, and every project checks its copy against the shared registry schema.
 const read = (name: string) => JSON.parse(readFileSync(new URL(`../contracts/asaa-ecosystem/v1/${name}`, import.meta.url), 'utf8')) as Record<string, any>;
 const registry = read('ecosystem-registry.json');
-const ALL_PROJECTS = ['ASAA', 'CLOUD', 'CONFIGURATION', 'JARVIS', 'PORTFOLIO', 'TEMPLATES'];
+const ALL_PROJECTS = ['ASAA', 'CLOUD', 'CONFIGURATION', 'JARVIS', 'TEMPLATES'];
 
 test('vendored ecosystem registry is valid against the registry schema', () => {
   assert.deepEqual(validateSchema(read('ecosystem-registry.schema.json'), registry), []);
