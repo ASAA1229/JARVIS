@@ -46,6 +46,7 @@ On `main` with passing automated tests. Not yet confirmed by use on the live sys
 - Desktop acceptance runs.
 - Approval flow with real social and email test accounts.
 - Owner token and enrollment on the live server.
+- Interface update, not released (on branch `fix-ui-polish`): larger text and stronger contrast on the main, companion and Studio pages, answers in plain sentences with the raw evidence under "Technical details", the Studio Tools page and Code page repaired, the approved knowledge source list reachable again, chat starters, and unanswered Studio messages kept. Checked on a throw-away local core only.
 
 ### Not implemented or not complete
 

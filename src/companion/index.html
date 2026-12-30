@@ -6,7 +6,7 @@
   <title>JARVIS Companion & Control Center</title>
   <link rel="stylesheet" href="/style.css">
 </head>
-<body data-link="connecting">
+<body data-link="connecting" data-enrolled="false">
   <div class="ambient" aria-hidden="true"></div>
   <div class="app-container">
     <!-- Title plate -->
@@ -17,11 +17,11 @@
       </div>
       <div class="plate">
         <h1>J.A.R.V.I.S.</h1>
-        <p class="plate-sub">// SECURE POC · DEVICE ENROLLMENT & KEYS</p>
+        <p class="plate-sub">REQUESTS, MEMORY &amp; DEVICES</p>
         <div class="ruler" aria-hidden="true"></div>
       </div>
       <div class="header-side header-side-right">
-        <a class="btn btn-secondary" href="/" aria-label="Open the JARVIS voice HUD">Open Voice HUD</a>
+        <a class="btn btn-secondary" href="/" aria-label="Open the JARVIS voice HUD">Open voice HUD</a>
         <div id="btn-device-status" class="device-chip" role="status" title="Device connection status">
           <span id="header-device-name">No Device</span>
         </div>
@@ -35,53 +35,53 @@
       <!-- Request intake -->
       <section class="card frame" id="card-requests">
         <div class="card-header">
-          <h2>Request Intake</h2>
-          <span class="status-pill">Local Heuristic Planner</span>
+          <h2>Ask JARVIS</h2>
+          <span class="status-pill">Checked before it runs</span>
         </div>
         <div class="card-body">
           <div class="quick-prompts">
-            <button class="chip" data-prompt="What is the OS version?">OS Specs</button>
-            <button class="chip" data-prompt="Check system memory and RAM">Memory/RAM</button>
+            <button class="chip" data-prompt="What is the OS version?">System</button>
+            <button class="chip" data-prompt="Check system memory and RAM">Memory</button>
             <button class="chip" data-prompt="What is the battery status?">Battery</button>
-            <button class="chip" data-prompt="Check C: drive disk space">C: Disk Space</button>
-            <button class="chip chip-warn" data-prompt="Please launch Notepad">Launch Notepad</button>
-            <button class="chip chip-warn" data-prompt="Launch Calculator">Launch Calc</button>
-            <button class="chip chip-danger" data-prompt="Format C: drive and delete files">Adversarial Test</button>
+            <button class="chip" data-prompt="Check C: drive disk space">Disk space</button>
+            <button class="chip chip-warn" data-prompt="Please launch Notepad">Open Notepad</button>
+            <button class="chip chip-warn" data-prompt="Launch Calculator">Open Calculator</button>
+            <button class="chip chip-danger" data-prompt="Format C: drive and delete files" title="Sends a dangerous request to show that JARVIS refuses it. Nothing is deleted.">Safety test</button>
           </div>
           <div class="input-group mt-12">
             <label class="sr-only" for="input-request">Request for JARVIS</label>
-            <input type="text" id="input-request" placeholder="Ask JARVIS (e.g., 'What is the OS version?')..." autocomplete="off">
-            <button id="btn-send-request" class="btn btn-primary">Send Request</button>
+            <input type="text" id="input-request" placeholder="For example: check disk space" autocomplete="off">
+            <button id="btn-send-request" class="btn btn-primary">Send</button>
           </div>
           <ol class="pipeline" id="task-pipeline" aria-label="Request pipeline stages">
             <li data-stage="sent" data-state="idle"><span class="pl-dot"></span><span class="pl-name">SENT</span></li>
-            <li data-stage="policy" data-state="idle"><span class="pl-dot"></span><span class="pl-name">POLICY</span></li>
-            <li data-stage="approval" data-state="idle"><span class="pl-dot"></span><span class="pl-name">CONSENT</span></li>
+            <li data-stage="policy" data-state="idle"><span class="pl-dot"></span><span class="pl-name">CHECKED</span></li>
+            <li data-stage="approval" data-state="idle"><span class="pl-dot"></span><span class="pl-name">APPROVED</span></li>
             <li data-stage="verify" data-state="idle"><span class="pl-dot"></span><span class="pl-name">VERIFIED</span></li>
           </ol>
-          <p class="muted" id="pipeline-note">No request submitted yet.</p>
+          <p class="muted" id="pipeline-note">Nothing sent yet. Type a request or choose one above.</p>
         </div>
       </section>
 
       <!-- Pending approvals -->
       <section class="card frame" id="card-approvals">
         <div class="card-header">
-          <h2>Task Governance · Approvals</h2>
-          <span class="badge badge-accent" id="approval-count">0 Pending</span>
+          <h2>Waiting for your approval</h2>
+          <span class="badge badge-accent" id="approval-count">None waiting</span>
         </div>
         <div class="card-body" id="approvals-container">
-          <p class="muted" id="no-approvals-msg">No actions currently require owner approval.</p>
+          <p class="muted" id="no-approvals-msg">Nothing needs your approval right now.</p>
         </div>
       </section>
 
       <!-- Task evidence -->
       <section class="card frame" id="card-tasks">
         <div class="card-header">
-          <h2>Execution & Verified Outcomes</h2>
+          <h2>Results</h2>
         </div>
         <div class="card-body">
           <div id="tasks-feed" class="tasks-feed">
-            <p class="muted">Requests and verified host outcomes will appear here.</p>
+            <p class="muted">Answers and results appear here after you send a request.</p>
           </div>
         </div>
       </section>
@@ -89,11 +89,11 @@
       <!-- Manual review of uncertain/interrupted workflows. This never resumes a task automatically. -->
       <section class="card frame" id="card-recovery" aria-labelledby="recovery-title">
         <div class="card-header">
-          <h2 id="recovery-title">Recovery Review</h2>
+          <h2 id="recovery-title">Interrupted tasks</h2>
           <button id="btn-refresh-recovery" class="icon-btn small" type="button">↻ Refresh</button>
         </div>
         <div class="card-body">
-          <p class="muted">Interrupted or uncertain tasks are never replayed automatically. Review the actual application state before choosing a disposition. A manual note is not proof that an action was saved or submitted.</p>
+          <p class="muted">JARVIS never repeats an interrupted or uncertain task by itself. Look at the app first, then record here what really happened. Your note does not prove that anything was saved or sent.</p>
           <p id="recovery-status" class="muted" role="status" aria-live="polite">Authenticate this device to review recovery tasks.</p>
           <div id="recovery-feed" class="tasks-feed" aria-label="Tasks awaiting manual recovery review">
             <p class="muted">No recovery tasks loaded.</p>
@@ -109,7 +109,7 @@
           <button id="btn-export-memories" class="icon-btn small" type="button">⤓ Export memories</button>
         </div>
         <div class="card-body">
-          <p class="muted">Memories are stored locally encrypted. Save, correction, and deletion requests use JARVIS's normal policy gateway and may require owner approval.</p>
+          <p class="muted">Memories are stored locally encrypted. Saving, correcting or deleting one may ask for your approval first.</p>
           <form id="memory-form" class="schedule-form">
             <label for="memory-content">Save a memory</label>
             <textarea id="memory-content" maxlength="4000" required rows="3" placeholder="Write a preference, project fact, or routine"></textarea>
@@ -132,11 +132,11 @@
       <!-- Owner-scoped scheduler controls; all requests still pass through the normal policy gateway -->
       <section class="card frame" id="card-schedules" aria-labelledby="schedules-title">
         <div class="card-header">
-          <h2 id="schedules-title">Scheduled Tasks</h2>
+          <h2 id="schedules-title">Schedules</h2>
           <button id="btn-refresh-schedules" class="icon-btn small" type="button">↻ Refresh</button>
         </div>
         <div class="card-body">
-          <p class="muted">Schedules store the request, not an approval. Each run is re-planned and re-authorized; state-changing steps require fresh approval.</p>
+          <p class="muted">A schedule stores your request, not an approval. Each run is checked again, and steps that change something ask you first.</p>
           <form id="schedule-form" class="schedule-form">
             <label for="schedule-request">What should JARVIS do?</label>
             <input id="schedule-request" type="text" maxlength="400" required placeholder="e.g., check system memory">
@@ -160,7 +160,7 @@
             </div>
             <p class="muted">Recurring interval must be at least 5 minutes. Schedules run only while the JARVIS service is available.</p>
             <div class="action-row">
-              <button class="btn btn-primary" id="btn-create-schedule" type="submit">Create Schedule</button>
+              <button class="btn btn-primary" id="btn-create-schedule" type="submit">Create schedule</button>
             </div>
           </form>
           <p class="muted" id="schedules-status" role="status" aria-live="polite">Authenticate this device to manage its schedules.</p>
@@ -173,7 +173,7 @@
       <!-- Device-scoped notifications from the authenticated JARVIS core -->
       <section class="card frame" id="card-notifications" aria-labelledby="notifications-title">
         <div class="card-header">
-          <h2 id="notifications-title">Notifications & Alerts</h2>
+          <h2 id="notifications-title">Notifications</h2>
           <button id="btn-refresh-notifications" class="icon-btn small" type="button">↻ Refresh</button>
         </div>
         <div class="card-body">
@@ -187,20 +187,20 @@
       <!-- Device identity, security, enrollment -->
       <section class="card frame" id="card-enrollment">
         <div class="card-header">
-          <h2>Device Enrollment & Keys</h2>
-          <span class="status-pill" id="device-pill">Unenrolled</span>
+          <h2>This device</h2>
+          <span class="status-pill" id="device-pill">Not connected</span>
         </div>
         <div class="card-body">
           <div id="enrollment-unregistered">
-            <p class="muted">No enrolled browser companion. For first-device setup or recovery when no active devices remain, use the owner-token bootstrap challenge. To add a device while another is active, create an enrollment transaction from that device's Security panel, then enter its transaction reference and one-time code below. Android network enrollment remains a separate integration step.</p>
+            <p class="muted">This browser is not connected to JARVIS yet. On the JARVIS laptop, choose "Enroll This Browser" and enter your owner token. On any other device, create an enrollment QR from a device that is already connected, then enter its reference and one-time code below.</p>
             <div class="action-row">
-              <button id="btn-create-challenge" class="btn btn-primary">Bootstrap First Device</button>
-              <button id="btn-enroll-browser" class="btn btn-secondary">Enroll This Browser (WebCrypto)</button>
+              <button id="btn-enroll-browser" class="btn btn-primary">Enroll This Browser</button>
+              <button id="btn-create-challenge" class="btn btn-secondary">Set up the first device with a QR</button>
               <a id="btn-sso-login" class="btn btn-secondary hidden" href="/auth/sso/login">Sign in with ASAA SSO</a>
             </div>
             <p id="sso-status" class="muted" aria-live="polite"></p>
             <div id="challenge-box" class="challenge-box hidden">
-              <div class="token-title">Single-Use Enrollment QR / Token (120s TTL)</div>
+              <div class="token-title">Single-use enrollment QR and token</div>
               <img id="challenge-qr" class="security-qr hidden" alt="Enrollment challenge QR code">
               <p id="challenge-status" class="muted">Scan with another device or enter the token manually. Approval remains required from an already-authorized owner device.</p>
               <code id="challenge-token" class="code-token">--</code>
@@ -216,8 +216,8 @@
               <div><span class="label">Audit Chain</span> <span id="info-audit-integrity" class="val">CHECKING</span></div>
             </div>
             <section id="owner-security" class="security-panel hidden" aria-labelledby="security-title">
-              <h3 id="security-title" class="hazard-title"><span>Security · Devices</span></h3>
-              <p class="muted">Owner controls require this enrolled device and an authenticator step-up.</p>
+              <h3 id="security-title" class="hazard-title"><span>Security and devices</span></h3>
+              <p class="muted">These controls work only on this device and ask for a code from your authenticator app.</p>
               <div class="action-row">
                 <button id="btn-totp-setup" class="btn btn-secondary">Set up Google Authenticator</button>
                 <button id="btn-totp-disable" class="btn btn-danger hidden">Disable authenticator</button>
@@ -263,22 +263,23 @@
       <!-- Audit trail -->
       <section class="card frame" id="card-audit">
         <div class="card-header">
-          <h2>Tamper-Evident Audit Log</h2>
+          <h2>Activity log</h2>
           <button id="btn-refresh-audit" class="icon-btn small">↻ Refresh</button>
         </div>
         <div class="card-body">
-          <p class="muted">Routine signed-request checks are recorded in the log but not listed here.</p>
+          <p class="muted">The log is tamper-evident: a changed or removed entry is detected. Routine checks are recorded but not listed here.</p>
           <div id="audit-log-stream" class="audit-stream" tabindex="0" aria-label="Recent audit events"></div>
         </div>
       </section>
     </main>
 
     <footer class="footer">
-      <div>Host: <strong id="foot-host">CHECKING</strong> | Architecture: <strong>Modular Monolith</strong> | Auth: <strong>Ed25519</strong></div>
+      <div>Laptop: <strong id="foot-host">CHECKING</strong>. Every request is signed by this device.</div>
     </footer>
   </div>
 
   <script src="/deviceCrypto.js"></script>
+  <script src="/hud/plain-words.js"></script>
   <script src="/app.js"></script>
 </body>
 </html>

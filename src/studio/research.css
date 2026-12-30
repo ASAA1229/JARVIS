@@ -6,7 +6,7 @@
 .rk-card h4 { margin: 12px 0 4px; font-size: 14px; }
 .rk-form { display: flex; flex-direction: column; gap: 10px; }
 .rk-field { display: flex; flex-direction: column; gap: 4px; font-size: 13px; color: var(--muted); }
-.rk-field textarea, .rk-field input, .rk-form textarea, .rk-form input[type="text"] { font: inherit; color: var(--ink); background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 8px 10px; width: 100%; box-sizing: border-box; }
+.rk-field textarea, .rk-field input, .rk-form textarea, .rk-form input[type="text"] { font: inherit; color: var(--ink); background: var(--panel); border: 1px solid var(--control-line); border-radius: 10px; padding: 8px 10px; width: 100%; box-sizing: border-box; }
 .rk-check { display: flex; gap: 8px; align-items: flex-start; font-size: 13px; }
 .rk-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 4px; }
 .rk-table-wrap { overflow-x: auto; }
@@ -16,7 +16,7 @@
 .rk-mini th, .rk-mini td { text-align: left; padding: 2px 6px; border-bottom: 1px solid var(--line); }
 .rk-score { font: inherit; background: var(--panel-2); border: 1px solid var(--line); color: var(--ink); border-radius: 8px; padding: 2px 8px; cursor: pointer; }
 .rk-breakdown { margin-top: 6px; max-width: 520px; }
-.rk-badge { display: inline-block; font-size: 11px; padding: 1px 7px; border-radius: 999px; border: 1px solid var(--line); background: var(--panel-2); margin-right: 4px; }
+.rk-badge { display: inline-block; font-size: 12px; padding: 1px 7px; border-radius: 999px; border: 1px solid var(--line); background: var(--panel-2); margin-right: 4px; }
 .rk-badge.ok { color: var(--ok); border-color: var(--ok); }
 .rk-badge.bad { color: var(--danger); border-color: var(--danger); }
 .rk-badge.warn { color: var(--accent); border-color: var(--accent); }
