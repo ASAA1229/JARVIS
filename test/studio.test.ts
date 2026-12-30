@@ -405,3 +405,23 @@ test('chat answers about past work use approved development episodes only, with 
   assert.equal(context.includes('pending widgetize note'), false, 'pending episodes are never used');
   assert.ok(context.includes('never invent code, commits, tests or history'), 'the no-invention rule is in the system prompt');
 });
+
+test('the approved knowledge source list reaches its own handler and still needs a signed owner request', async () => {
+  assert.equal((await call('POST', '/api/knowledge/sources/list', null, {})).status, 401);
+  const response = await call('POST', '/api/knowledge/sources/list', owner, {});
+  assert.notEqual(response.status, 404, 'the knowledge graph routes must not shadow it');
+});
+
+test('every Studio menu entry has a page and a title, and the shared style sheets are linked', () => {
+  const html = readFileSync(join(process.cwd(), 'src', 'studio', 'index.html'), 'utf8');
+  const source = readFileSync(join(process.cwd(), 'src', 'studio', 'studio.js'), 'utf8');
+  const titles = /const VIEW_TITLES = \{([^}]+)\}/.exec(source)![1]!;
+  const views = [...html.matchAll(/data-view="([a-z]+)"/g)].map((match) => match[1]!);
+  assert.ok(views.includes('tools') && views.includes('code'));
+  for (const view of views) {
+    assert.match(html, new RegExp(`id="${view}-view"`));
+    assert.match(titles, new RegExp(`\\b${view}: '`));
+  }
+  assert.match(html, /<link rel="stylesheet" href="[^"]*code\.css/);
+  assert.doesNotMatch(html, /\sstyle="/, 'the content policy blocks inline styles');
+});

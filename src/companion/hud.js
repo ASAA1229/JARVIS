@@ -1330,7 +1330,7 @@ async function submitDirective(text) {
   const timeoutId = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
   sendButton.disabled = true;
   transcriptSubmit.disabled = true;
-  sendButton.textContent = 'TRANSMITTING…';
+  sendButton.textContent = 'SENDING…';
   setAssistantState('PROCESSING DIRECTIVE...', 'Evaluating via Policy Gateway...');
   addFeedItem('directive', text);
   setPipeline({ sent: 'active' }, 'Directive sent; waiting for the policy gateway.');
@@ -1345,7 +1345,7 @@ async function submitDirective(text) {
     if (typeof data.data?.conversationId === 'string') {
       activeConversationId = data.data.conversationId;
     }
-    if (typeof data.message === 'string') data.message = normalizeUserFacingMessage(data.message);
+    if (typeof data.message === 'string') data.message = window.JarvisPlainWords.describeResult(normalizeUserFacingMessage(data.message), data.data);
     refreshTaskHistory(); // Keep the task timeline aligned with the server's authoritative state.
     if (sourceWasTranscript) void reportWakeSession('complete');
     if (data.state === 'ANSWERED') {
@@ -1364,7 +1364,7 @@ async function submitDirective(text) {
     } else if (data.state === 'COMPLETED' &&
         data.outcome === 'VERIFIED_SUCCESS' && data.verified === true) {
       setAssistantState('DIRECTIVE EXECUTED', data.message);
-      addFeedItem('success', `Verified Result: ${data.message}`, data.data);
+      addFeedItem('success', data.message, data.data);
       setPipeline({ sent: 'done', policy: 'done', approval: 'skip', verify: 'done' }, 'Policy allowed it without approval and the host outcome was verified.');
       speakResponse(data.message || 'The action completed successfully.');
     } else if (data.state === 'PARTIAL' || data.state === 'AWAITING_RECOVERY' ||
@@ -1577,7 +1577,7 @@ function renderApprovalCard(approvalId, taskId, requestText, message) {
   if (existing) {
     const directive = existing.querySelector('.hud-approval-directive');
     const description = existing.querySelector('.hud-approval-description');
-    if (directive) directive.textContent = 'DIRECTIVE: ' + String(requestText);
+    if (directive) directive.textContent = 'You asked: ' + String(requestText);
     if (description) description.textContent = String(message || '');
     existing.focus();
     return;
@@ -1593,7 +1593,7 @@ function renderApprovalCard(approvalId, taskId, requestText, message) {
 
   const directive = document.createElement('div');
   directive.className = 'hud-approval-directive';
-  directive.textContent = 'DIRECTIVE: ' + String(requestText);
+  directive.textContent = 'You asked: ' + String(requestText);
 
   const description = document.createElement('div');
   description.className = 'hud-approval-description';
@@ -1677,11 +1677,12 @@ async function resolveHudApproval(approvalId, approved) {
 
     if (result.state === 'COMPLETED' && result.success === true &&
         result.outcome === 'VERIFIED_SUCCESS' && result.verified === true) {
+      result.message = window.JarvisPlainWords.describeResult(result.message, result.data);
       card.remove();
       updateApprovalCountBadge();
       refreshTaskHistory();
       setAssistantState('TASK COMPLETED', result.message || 'The server reports the task completed; review evidence before relying on the result.');
-      addFeedItem('success', 'Task state: COMPLETED — ' + (result.message || 'No result details supplied'), result.data);
+      addFeedItem('success', result.message || 'The approved task completed.', result.data);
       setPipeline({ sent: 'done', policy: 'done', approval: 'done', verify: 'done' }, 'Approved, executed, and verified by the host.');
       speakResponse(result.message || 'The approved task completed and was verified.');
     } else if (['FAILED', 'REJECTED', 'EXPIRED', 'CANCELLED', 'PARTIAL', 'AWAITING_RECOVERY'].includes(result.state)) {
@@ -1718,7 +1719,7 @@ async function resolveHudApproval(approvalId, approved) {
 function updateApprovalCountBadge() {
   const count = document.querySelectorAll('.hud-approval-card').length;
   const badge = document.getElementById('hud-pending-badge');
-  badge.innerText = `${count} APPROVALS`;
+  badge.innerText = count ? `${count} WAITING FOR YOU` : 'NONE WAITING';
   if (count === 0) {
     document.getElementById('hud-no-approvals-hint').classList.remove('hidden');
   }
@@ -1846,27 +1847,25 @@ function renderTaskHistory(tasks) {
     const header = document.createElement('div');
     header.className = 'task-history-card-header';
     const operation = document.createElement('strong');
-    operation.textContent = String(task.operation || 'Task');
+    operation.textContent = window.JarvisPlainWords.describeOperation(task.operation);
     const rawState = String(task.state || 'UNKNOWN');
-    // One shared lifecycle (queued, running, completed, failed, cancelled, timed_out) alongside the detailed state.
-    const lifecycle = String(task.lifecycle || '');
     const state = document.createElement('span');
     state.className = 'task-history-state state-' + rawState.toLowerCase().replace(/[^a-z0-9_-]/g, '');
-    state.textContent = task.needsOwnerReview === true || RECOVERY_TASK_STATES.has(rawState)
-      ? 'NEEDS OWNER REVIEW · ' + rawState.replaceAll('_', ' ')
-      : (lifecycle ? lifecycle.replaceAll('_', ' ').toUpperCase() + ' · ' : '') + rawState.replaceAll('_', ' ');
+    state.textContent = task.needsOwnerReview === true && !RECOVERY_TASK_STATES.has(rawState)
+      ? 'Needs your review: ' + window.JarvisPlainWords.describeState(rawState).toLowerCase()
+      : window.JarvisPlainWords.describeState(rawState);
     header.append(operation, state);
 
     const meta = document.createElement('div');
     meta.className = 'task-history-meta';
-    meta.textContent = String(task.origin || 'unknown origin');
+    meta.textContent = Number(task.createdAt) > 0 ? new Date(Number(task.createdAt)).toLocaleString() : 'Time not recorded';
     card.append(header, meta);
 
     // A dedicated, expandable detail view deliberately allowlists display fields.
     const details = document.createElement('details');
     details.className = 'task-history-detail';
     const summary = document.createElement('summary');
-    summary.textContent = 'TASK DETAILS';
+    summary.textContent = 'Details';
     const detailGrid = document.createElement('dl');
     detailGrid.className = 'task-history-detail-grid';
     const addDetail = (label, value) => {
@@ -1883,6 +1882,8 @@ function renderTaskHistory(tasks) {
     addDetail('Task reference', String(task.id || 'Unavailable'));
     addDetail('Operation', String(task.operation || 'Unavailable'));
     addDetail('Current state', rawState.replaceAll('_', ' '));
+    // The shared lifecycle (queued, running, completed, failed, cancelled, timed_out) next to the detailed state.
+    if (task.lifecycle) addDetail('Lifecycle', String(task.lifecycle).replaceAll('_', ' '));
     addDetail('Origin', String(task.origin || 'Unknown'));
     addDetail('Created', formatTaskTime(task.createdAt));
     addDetail('Last updated', formatTaskTime(task.updatedAt));
@@ -1900,7 +1901,7 @@ function renderTaskHistory(tasks) {
       }
       const stepHeading = document.createElement('h4');
       stepHeading.className = 'task-history-step-heading';
-      stepHeading.textContent = 'STEP TIMELINE';
+      stepHeading.textContent = 'STEPS';
       details.append(stepHeading, steps);
     }
     card.appendChild(details);
@@ -2112,7 +2113,12 @@ function addFeedItem(type, message, details) {
     const pre = document.createElement('pre');
     pre.className = 'hud-task-details';
     pre.textContent = typeof details === 'string' ? details : JSON.stringify(details, null, 2);
-    item.appendChild(pre);
+    const raw = document.createElement('details');
+    raw.className = 'raw-details';
+    const label = document.createElement('summary');
+    label.textContent = 'Technical details';
+    raw.append(label, pre);
+    item.appendChild(raw);
   }
   feed.insertBefore(item, feed.firstChild);
 }
@@ -2202,7 +2208,7 @@ async function pollAudit() {
       stream.replaceChildren();
       const line = document.createElement('div');
       line.className = 'audit-line';
-      line.textContent = '[AUTH] DEVICE_MANAGE permission required';
+      line.textContent = 'Only an owner device can see the activity log.';
       stream.appendChild(line);
       return;
     }
@@ -2213,7 +2219,9 @@ async function pollAudit() {
     (data.activity || data.records || []).slice(-6).reverse().forEach((r) => {
       const line = document.createElement('div');
       line.className = 'audit-line';
-      line.innerText = `[${r.eventType}] ${JSON.stringify(r.details).substring(0, 48)}...`;
+      const at = Number(r.timestamp) > 0 ? new Date(Number(r.timestamp)).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) + '  ' : '';
+      line.textContent = at + window.JarvisPlainWords.describeEvent(r.eventType, r.details);
+      line.title = String(r.eventType || '');
       stream.appendChild(line);
     });
   } catch {
@@ -2359,9 +2367,9 @@ function renderResources(data) {
     : 'no battery reading';
   const local = (data.ai?.providers || []).find((provider) => provider.id === 'local');
   const cloud = (data.ai?.providers || []).filter((provider) => provider.id !== 'local' && provider.configured);
-  summary.textContent = `PROFILE ${String(data.profile || '').toUpperCase()} (${data.mode === 'auto' ? 'auto: ' + data.reason : 'pinned'}) · ` +
-    `CPU ${readings.cpuPercent ?? '?'}% · free RAM ${readings.freeMemPercent ?? '?'}% · ${battery} · ` +
-    `AI: local ${local?.available ? 'ready' : 'unavailable'}${cloud.length ? ', cloud configured: ' + cloud.map((p) => p.id).join(', ') : ', no cloud providers'}`;
+  summary.textContent = `Processor ${readings.cpuPercent ?? '?'}% busy · ${readings.freeMemPercent ?? '?'}% memory free · ${battery} · ` +
+    `power use: ${String(data.profile || 'unknown')} (${data.mode === 'auto' ? 'automatic, ' + data.reason : 'chosen by you'}) · ` +
+    `local AI ${local?.available ? 'ready' : 'not available'}${cloud.length ? ', cloud configured: ' + cloud.map((p) => p.id).join(', ') : ', no cloud providers'}`;
   const select = document.getElementById('hud-resource-mode');
   if (select && data.mode) select.value = data.mode;
   const list = document.getElementById('hud-heavy-work');
@@ -2441,7 +2449,9 @@ function renderSync(data) {
   const conflicts = data.conflicts || [];
   const commands = data.commands || [];
   document.getElementById('hud-sync-summary').textContent =
-    devices.length + ' synced device(s) · ' + conflicts.length + ' open conflict(s) · ' + commands.length + ' offline command(s) waiting';
+    devices.length || conflicts.length || commands.length
+      ? 'Synced devices: ' + devices.length + ' · conflicts to settle: ' + conflicts.length + ' · offline requests waiting: ' + commands.length
+      : 'No other device is synced. Add a phone on the Devices page to use sync.';
 
   const deviceList = document.getElementById('hud-sync-devices');
   deviceList.replaceChildren();

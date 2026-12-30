@@ -268,9 +268,9 @@ function messageActions(message) {
   if (message.model) meta.push(message.model);
   if (message.stopped) meta.push('stopped');
   if (message.sources?.length) meta.push(message.sources.length + ' context item' + (message.sources.length === 1 ? '' : 's'));
-  const form = h('form', { class: 'correction-form', hidden: true, style: 'margin-top:6px' });
+  const form = h('form', { class: 'correction-form', hidden: true });
   const toggleForm = () => { form.hidden = !form.hidden; if (!form.hidden) form.querySelector('textarea')?.focus(); };
-  const area = h('textarea', { rows: '3', maxlength: '4000', 'aria-label': 'Your correction', placeholder: 'What is the correct answer? It is only a proposal until you approve it on the Knowledge page.', style: 'width:100%' });
+  const area = h('textarea', { rows: '3', maxlength: '4000', 'aria-label': 'Your correction', placeholder: 'What is the correct answer? It is only a proposal until you approve it on the Knowledge page.' });
   form.append(area, h('div', { class: 'msg-actions' }, [
     h('button', { type: 'submit', class: 'btn small primary', text: 'Submit correction' }),
     h('button', { type: 'button', class: 'btn small', text: 'Cancel', onclick: toggleForm }),
@@ -328,17 +328,15 @@ function renderThread() {
   $('train-toggle').checked = Boolean(conversation?.useForTraining);
   $('view-title').textContent = state.view === 'chat' ? (conversation?.title || 'Chat') : $('view-title').textContent;
   if (!conversation || !conversation.messages.length) {
-    thread.append($('empty-state') || emptyState());
-    $('empty-state').hidden = false;
+    thread.append(emptyState);
     return;
   }
   for (const message of conversation.messages) thread.append(renderMessage(message));
   thread.scrollTop = thread.scrollHeight;
 }
 
-function emptyState() {
-  return h('div', { id: 'empty-state', class: 'empty-state' }, [h('h3', { text: 'How can I help?' })]);
-}
+// Kept as one node: it leaves the thread while a chat is open and returns, with its starters, for a new one.
+const emptyState = $('empty-state');
 
 async function openConversation(id) {
   if (state.streaming) { notice('Stop the current reply before switching conversations.', 'error'); return; }
@@ -407,7 +405,7 @@ async function sendMessage(text) {
   const conversation = state.current;
   const userMessage = { role: 'user', content: text, id: '' };
   conversation.messages.push(userMessage);
-  $('empty-state')?.remove();
+  emptyState.remove();
   const thread = $('thread');
   thread.append(renderMessage(userMessage));
   const body = h('div', { class: 'msg-body cursor' });
@@ -421,6 +419,7 @@ async function sendMessage(text) {
   notice('');
   let reply = '';
   let frame = 0;
+  let failed = false;
   const paint = () => { frame = 0; renderMarkdownInto(body, reply); thread.scrollTop = thread.scrollHeight; };
   try {
     const response = await window.JarvisDeviceCrypto.signedFetch(`/api/studio/conversations/${conversation.id}/send`, {
@@ -432,10 +431,10 @@ async function sendMessage(text) {
     }
     for await (const { event, data } of readSse(response)) {
       if (event === 'delta') { reply += data.text; if (!frame) frame = requestAnimationFrame(paint); }
-      else if (event === 'error') notice(data.error, 'error');
+      else if (event === 'error') { failed = true; notice(data.error, 'error'); }
     }
   } catch (error) {
-    if (error.name !== 'AbortError') notice(error.message, 'error');
+    if (error.name !== 'AbortError') { failed = true; notice(error.message, 'error'); }
   } finally {
     if (frame) cancelAnimationFrame(frame);
     state.streaming = null;
@@ -446,8 +445,17 @@ async function sendMessage(text) {
     } catch { /* keep the local view */ }
     renderThread();
     loadConversations().catch(() => undefined);
+    if (failed && !reply) restorePrompt(text);
     $('prompt').focus();
   }
+}
+
+/** Put an unanswered message back in the box so it can be sent again, unless something new was typed meanwhile. */
+function restorePrompt(text) {
+  const prompt = $('prompt');
+  if (prompt.value) return;
+  prompt.value = text;
+  autosize();
 }
 
 async function stopStreaming() {
@@ -908,7 +916,7 @@ async function mountLearning() {
 }
 
 // ---------- views ----------
-const VIEW_TITLES = { chat: 'Chat', code: 'Code', research: 'Research', knowledge: 'Knowledge', keys: 'API keys', learning: 'Learning', models: 'Models', rag: 'Knowledge base' };
+const VIEW_TITLES = { chat: 'Chat', code: 'Code', research: 'Research', knowledge: 'Knowledge', keys: 'API keys', learning: 'Learning', models: 'Models', tools: 'Tools', rag: 'Knowledge base' };
 const registeredViews = new Map();
 const mountedViews = new Set();
 
@@ -1001,7 +1009,7 @@ function loadToolsScript() {
 
 function setView(name) {
   state.view = name;
-  for (const view of ['chat', 'code', 'research', 'knowledge', 'keys', 'learning', 'models', 'rag']) $(view + '-view').hidden = view !== name;
+  for (const view of Object.keys(VIEW_TITLES)) $(view + '-view').hidden = view !== name;
   document.querySelectorAll('.nav-item').forEach((button) => {
     if (button.dataset.view === name) button.setAttribute('aria-current', 'page'); else button.removeAttribute('aria-current');
   });
@@ -1045,7 +1053,10 @@ async function signIn() {
     $('device-label').textContent = session.deviceName || '';
     await start();
   } catch (error) {
-    message.textContent = 'No saved owner device in this browser. Sign in with the owner control token below.';
+    // Only a browser without a key needs the token; any other failure (JARVIS stopped, too many tries) is worth a retry.
+    message.textContent = /No enrolled device key/.test(error?.message || '')
+      ? 'No saved owner device in this browser. Sign in with the owner control token below.'
+      : 'Could not open your saved session: ' + (error?.message || 'unknown error') + ' Check that JARVIS is running, then try again.';
   }
 }
 
@@ -1183,6 +1194,12 @@ function bind() {
   });
   const prompt = $('prompt');
   prompt.addEventListener('input', autosize);
+  document.querySelectorAll('.starter').forEach((button) => button.addEventListener('click', () => {
+    prompt.value = button.dataset.prompt;
+    autosize();
+    prompt.focus();
+    prompt.setSelectionRange(prompt.value.length, prompt.value.length);
+  }));
   // Paste: insert the clipboard text at the caret explicitly so long text, code and multi-line pastes always land
   // in the box (the old hard maxlength silently cut them). Oversized text is kept and reported when sending.
   prompt.addEventListener('paste', (event) => {
@@ -1205,7 +1222,7 @@ function bind() {
     if (text.length > MAX_PROMPT_CHARS) { notice('Message is ' + text.length + ' characters; the limit is ' + MAX_PROMPT_CHARS + '. Shorten it or use Attach file.', 'error'); return; }
     prompt.value = '';
     autosize();
-    sendMessage(text).catch((error) => notice(error.message, 'error'));
+    sendMessage(text).catch((error) => { notice(error.message, 'error'); restorePrompt(text); });
   });
   $('stop').addEventListener('click', stopStreaming);
   $('attach').addEventListener('click', () => $('file-input').click());
