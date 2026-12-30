@@ -278,7 +278,7 @@ function normalizeArchiveMember(rawName) {
 
 async function archiveMemberDigest(archivePath, memberPath) {
   // bsdtar (Windows System32\tar.exe) treats [ ] * ? in member names as wildcards; GNU tar matches literally.
-  // Retry with escaped names so both work (this was observed to break verify-release in Portfolio).
+  // Retry with escaped names so both work (this was observed to break verify-release).
   const candidates = ['./' + memberPath];
   if (/[[\]*?]/.test(memberPath)) candidates.push('./' + memberPath.replace(/([[\]*?\\])/g, '\\$1'));
   let lastError;

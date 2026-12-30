@@ -562,7 +562,7 @@ async function mountKeys() {
     h('h3', { text: 'Create a key' }),
     h('p', { class: 'muted', text: 'Keys let a website or script call your local model through the OpenAI-compatible JARVIS gateway. Creating a key is a high-risk action and needs your approval.' }),
   ]);
-  const nameInput = h('input', { type: 'text', id: 'key-name', maxlength: '60', placeholder: 'Key name (for example: my-portfolio)' });
+  const nameInput = h('input', { type: 'text', id: 'key-name', maxlength: '60', placeholder: 'Key name (for example: my-site)' });
   const approvalBox = h('div', { class: 'stack' });
   const createButton = h('button', { type: 'button', class: 'btn primary', text: 'Create key (needs approval)' });
   createButton.addEventListener('click', async () => {
