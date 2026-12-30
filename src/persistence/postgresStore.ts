@@ -5,6 +5,7 @@
 import pg, { type Pool as PgPool } from 'pg';
 import { createHash } from 'node:crypto';
 import { ColumnCipher } from '../storage/columnCipher.js';
+import { ENCRYPTED_COLUMNS, RELATIONAL_TABLES, encryptedColumn, type EncryptedCell, type RelationalKind } from './encryptedCells.js';
 import type { StudioConversation } from '../studio/studioStore.js';
 
 const { Client, Pool } = pg;
@@ -41,6 +42,7 @@ export interface PgConversationRow { id: string; title: string; createdAt: numbe
 export interface PgApprovalRow { id: string; queue: string; itemId: string; status: string; batchId?: string | undefined; summary?: string | undefined; createdAt: number }
 export interface PgCaptureRow { id: string; status: string; source?: string | undefined; keyId?: string | undefined; receivedAt: string; prompt?: string | undefined }
 
+export const POSTGRES_CIPHER_PURPOSE = 'JARVIS-DB-POSTGRES-V1';
 export const PROVISION_CONNECT_TIMEOUT_MS = 10_000;
 export const PROVISION_QUERY_TIMEOUT_MS = 30_000;
 
@@ -50,7 +52,7 @@ export class PostgresStore {
   readonly database: string;
 
   constructor(private readonly url: string, ownerControlToken: string) {
-    this.cipher = new ColumnCipher(ownerControlToken, 'JARVIS-DB-POSTGRES-V1');
+    this.cipher = new ColumnCipher(ownerControlToken, POSTGRES_CIPHER_PURPOSE);
     this.database = decodeURIComponent(new URL(url).pathname.slice(1));
     if (!DATABASE_NAME.test(this.database)) throw new Error('PostgreSQL database name is invalid');
   }
@@ -174,7 +176,7 @@ export class PostgresStore {
   async upsertCapture(capture: PgCaptureRow): Promise<void> {
     await this.p().query(
       `INSERT INTO ide_captures (id, status, source, key_id, received_at, prompt_enc) VALUES ($1,$2,$3,$4,$5,$6)
-       ON CONFLICT (id) DO UPDATE SET status=EXCLUDED.status`,
+       ON CONFLICT (id) DO UPDATE SET status=EXCLUDED.status, prompt_enc=EXCLUDED.prompt_enc`,
       [capture.id, capture.status, capture.source ?? null, capture.keyId ?? null, capture.receivedAt, capture.prompt ? this.cipher.encrypt(capture.prompt, `cap.prompt.${capture.id}`) : null],
     );
   }
@@ -185,6 +187,51 @@ export class PostgresStore {
       keyId: row.key_id ? String(row.key_id) : undefined, receivedAt: String(row.received_at),
       prompt: row.prompt_enc ? this.cipher.decrypt(String(row.prompt_enc), `cap.prompt.${String(row.id)}`) : undefined,
     }));
+  }
+
+  async rowIds(kind: RelationalKind): Promise<string[]> {
+    return (await this.p().query<{ id: string }>(`SELECT id::text AS id FROM ${RELATIONAL_TABLES[kind]}`)).rows.map((row) => row.id);
+  }
+  /** Removes rows by id (a conversation goes with its messages). Ids that are already gone are not an error. */
+  async deleteRows(kind: RelationalKind, ids: readonly string[]): Promise<number> {
+    let removed = 0;
+    for (let i = 0; i < ids.length; i += 500) {
+      const chunk = ids.slice(i, i + 500);
+      const client = await this.p().connect();
+      try {
+        await client.query('BEGIN');
+        if (kind === 'studio_conversations') await client.query('DELETE FROM studio_messages WHERE conversation_id::text = ANY($1::text[])', [chunk]);
+        removed += (await client.query(`DELETE FROM ${RELATIONAL_TABLES[kind]} WHERE id::text = ANY($1::text[])`, [chunk])).rowCount ?? 0;
+        await client.query('COMMIT');
+      } catch (error) {
+        await client.query('ROLLBACK').catch(() => undefined);
+        throw error;
+      } finally {
+        client.release();
+      }
+    }
+    return removed;
+  }
+  /** Stored rows exactly as they are (text columns still encrypted), with the table they came from. */
+  async rawRows(kind: RelationalKind, ids: readonly string[]): Promise<Array<{ table: string; row: Record<string, unknown> }>> {
+    const read = async (table: string, column: string) => (await this.p().query<Record<string, unknown>>(`SELECT * FROM ${table} WHERE ${column}::text = ANY($1::text[])`, [ids])).rows.map((row) => ({ table, row }));
+    return [...await read(RELATIONAL_TABLES[kind], 'id'), ...(kind === 'studio_conversations' ? await read('studio_messages', 'conversation_id') : [])];
+  }
+  /** Encrypted values for key rotation. */
+  async *encryptedCells(): AsyncGenerator<EncryptedCell> {
+    for (const { table, column, label } of ENCRYPTED_COLUMNS) {
+      for (let after = ''; ;) {
+        const { rows } = await this.p().query<{ id: string; value: string }>(`SELECT id::text AS id, ${column} AS value FROM ${table} WHERE ${column} IS NOT NULL AND id::text COLLATE "C" > $1 ORDER BY id::text COLLATE "C" LIMIT 200`, [after]);
+        for (const row of rows) yield { scope: table, id: row.id, aad: `${label}.${row.id}`, value: row.value };
+        if (rows.length < 200) break;
+        after = rows[rows.length - 1]!.id;
+      }
+    }
+  }
+  /** Swaps one encrypted value, only if it is still the one that was read. */
+  async replaceCell(cell: EncryptedCell, value: string): Promise<void> {
+    const { table, column } = encryptedColumn(cell.scope);
+    await this.p().query(`UPDATE ${table} SET ${column} = $1 WHERE id::text = $2 AND ${column} = $3`, [value, cell.id, cell.value]);
   }
 
   async dropDatabaseForTests(): Promise<void> {

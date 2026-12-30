@@ -14,6 +14,7 @@ service `jarvis` on port 3000. Nothing in this compose file publishes a port on 
 | `Dockerfile.dockerignore` | Allow-list build context: `.env`, `data/` and the apps never enter the image. |
 | `compose.yaml` | The `jarvis` service (joins the external `asaa-edge` network) plus the `ollama` model sidecar on a private network. |
 | `.env.example` | Every setting the deployment reads, without values. |
+| `backup/` | State backup with a systemd timer, off-VM copy, restore and rollback drill, and their CI test (`test.sh`). |
 | `smoke-test.sh` | CI and build-machine smoke test. It refuses to run where `asaa-edge` already exists. |
 
 ## What runs where
@@ -130,35 +131,80 @@ closed. The commit is deliberately not served over HTTP.
 
 ## Backup
 
-Stop JARVIS briefly so the files are consistent, archive both state volumes, then start JARVIS again:
+`backup/backup.sh` stops JARVIS for a few seconds, archives both state volumes into one file, starts JARVIS again and
+waits until it is healthy. It keeps the newest 14 archives in `~/jarvis-backups`, each with a SHA-256 checksum.
 
 ```sh
-cd JARVIS/deploy/oracle
-docker compose stop jarvis
-mkdir -p ~/jarvis-backups
-for v in jarvis-state jarvis-data; do
-  docker run --rm -v jarvis_${v}:/v:ro -v ~/jarvis-backups:/b busybox \
-    tar czf /b/${v}-$(date +%Y%m%d-%H%M).tgz -C /v .
-done
-docker compose start jarvis
+~/JARVIS/deploy/oracle/backup/backup.sh
 ```
 
-The compose project name is `jarvis`, so the volumes are named `jarvis_jarvis-state` and `jarvis_jarvis-data`.
-Copy the archives off the VM (`scp`). They are encrypted at rest but useless without the owner token.
-Optionally, `JARVIS_POSTGRES_URL` (for example a free Neon database) keeps a continuous encrypted mirror of
-the state files. On start, JARVIS restores any file that is missing locally from it.
+To run it every day at 20:30 UTC, install the timer once (check `User` and the path in the service file first):
+
+```sh
+cd ~/JARVIS/deploy/oracle/backup
+sudo cp jarvis-backup.service jarvis-backup.timer /etc/systemd/system/
+sudo systemctl daemon-reload && sudo systemctl enable --now jarvis-backup.timer
+systemctl list-timers jarvis-backup.timer      # next run
+journalctl -u jarvis-backup.service -n 20      # last result
+```
+
+A backup on the same VM does not survive losing the VM. Copy it to another computer daily with
+`backup/pull-vm-backup.ps1`. It verifies the checksum, keeps 14 copies and fails when the newest backup is older than
+24 hours:
+
+```powershell
+.\pull-vm-backup.ps1 -SshHost ubuntu@<vm-address> -KeyFile <ssh key> -Destination D:\jarvis-vm-backups
+```
+
+Memory, chats and secrets in the archive are encrypted with the owner token. The audit log and the knowledge-base index
+data (titles, sources, vectors) are not, so keep the copies private. The token is not in the archive: store it
+separately. Deleted data stays in older archives until they rotate out (`docs/DATA-SAFETY.md`).
+
+Optionally, `JARVIS_POSTGRES_URL` (for example a free Neon database) keeps a continuous encrypted mirror of the state
+files. On start, JARVIS restores any file that is missing locally from it.
+
+## Restore drill
+
+`backup/restore-drill.sh` proves that an archive works without touching the live deployment. It restores into scratch
+volumes, opens every encrypted file with the owner token, starts JARVIS on the copy with no network, writes a record to
+`~/jarvis-backups/drills/` and removes the scratch volumes. Name the previous image as well to rehearse a rollback:
+
+```sh
+cd ~/JARVIS/deploy/oracle/backup
+./restore-drill.sh ~/jarvis-backups/jarvis-vm-<time>.tgz jarvis-core:0.1.0 jarvis-core:prev
+```
+
+It starts a second JARVIS next to the live one for about a minute, so on a 1 GB VM prefer another Docker host with a
+copy of the archive, its `.sha256` file and the token.
 
 ## Restore
 
+This replaces the live state. Check the archive with the drill first.
+
 ```sh
-docker compose stop jarvis
-docker run --rm -v jarvis_jarvis-state:/v -v ~/jarvis-backups:/b busybox \
-  sh -c 'rm -rf /v/* && tar xzf /b/jarvis-state-YYYYMMDD-HHMM.tgz -C /v'
-# repeat for jarvis-data, then:
+cd ~/jarvis-backups && sha256sum --check jarvis-vm-<time>.tgz.sha256
+cd ~/JARVIS/deploy/oracle && docker compose stop jarvis
+docker run --rm -i --user 0 --network none --entrypoint sh -v jarvis_jarvis-state:/v/state -v jarvis_jarvis-data:/v/data \
+  jarvis-core:0.1.0 -c 'find /v/state /v/data -mindepth 1 -delete && tar xzpf - -C /v' < ~/jarvis-backups/jarvis-vm-<time>.tgz
 docker compose start jarvis
 ```
 
 Restore needs the same `JARVIS_OWNER_CONTROL_TOKEN` that encrypted the backup.
+
+## Change the owner token
+
+The token is in `.env` on the VM, outside the container, so the switch is done by hand after the conversion:
+
+```sh
+cd ~/JARVIS/deploy/oracle
+echo "JARVIS_OWNER_CONTROL_TOKEN_NEXT=$(openssl rand -base64 48 | tr '+/' '-_' | tr -d '=')" >> .env
+docker compose stop jarvis
+docker compose run --rm --no-deps jarvis node dist/ops/rotateOwnerTokenCli.js --apply --tokens-from-env
+```
+
+When it reports "State converted", edit `.env`: put the new value in `JARVIS_OWNER_CONTROL_TOKEN`, delete the `_NEXT`
+line, then run `docker compose up -d --no-build jarvis`. If it is interrupted, run the last command again; JARVIS refuses to start on
+half-converted state. Earlier backups still open with the old token (`docs/DATA-SAFETY.md`).
 
 ## Rollback
 

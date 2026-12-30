@@ -8,6 +8,7 @@
  */
 import { createHash, randomUUID } from 'node:crypto';
 import { EncryptedJsonFile } from '../memory/encryptedJsonFile.js';
+import { jsonDeletionLedger, readDeletionMap, type DeletionLedger, type DeletionMap } from '../storage/deletionLedger.js';
 import { redactDeep, redactText, isExcludedPath } from './redaction.js';
 
 export type EpisodeStatus = 'pending' | 'approved' | 'rejected';
@@ -62,7 +63,13 @@ export interface EpisodeSettings {
   allowAssistantContentInExport: boolean;
 }
 
-interface Payload { version: 1; settings: EpisodeSettings; episodes: StoredEpisode[] }
+interface Payload {
+  version: 1;
+  settings: EpisodeSettings;
+  episodes: StoredEpisode[];
+  /** Deleted episode ids the database mirrors still have to remove (ids and times only). */
+  deletions: DeletionMap;
+}
 
 export const MAX_EPISODES = 2000;
 export const MAX_EPISODE_BYTES = 256 * 1024;
@@ -237,7 +244,8 @@ export function exportEpisodes(episodes: StoredEpisode[], allowAssistantContent:
 
 export class EpisodeStore {
   private readonly file: EncryptedJsonFile<Payload>;
-  private payload: Payload = { version: 1, settings: { allowAssistantContentInExport: false }, episodes: [] };
+  private payload: Payload = { version: 1, settings: { allowAssistantContentInExport: false }, episodes: [], deletions: {} };
+  readonly deletions: DeletionLedger = jsonDeletionLedger('episodes', () => this.payload.deletions, () => this.persist());
 
   constructor(filePath: string, ownerControlToken: string) {
     this.file = new EncryptedJsonFile<Payload>(filePath, ownerControlToken, 'JARVIS-LEARNING-EPISODES-V1');
@@ -246,7 +254,7 @@ export class EpisodeStore {
       if (!loaded || loaded.version !== 1 || !Array.isArray(loaded.episodes) || loaded.episodes.length > MAX_EPISODES) {
         throw new Error('Episode store failed validation; refusing to overwrite it.');
       }
-      this.payload = { version: 1, settings: { allowAssistantContentInExport: loaded.settings?.allowAssistantContentInExport === true }, episodes: loaded.episodes };
+      this.payload = { version: 1, settings: { allowAssistantContentInExport: loaded.settings?.allowAssistantContentInExport === true }, episodes: loaded.episodes, deletions: readDeletionMap(loaded.deletions) };
     }
   }
 
@@ -260,6 +268,7 @@ export class EpisodeStore {
     if (this.payload.episodes.length >= MAX_EPISODES) throw new EpisodeValidationError('Episode store is full; approve, reject or delete episodes first.');
     const stored: StoredEpisode = { id, receivedAt: new Date().toISOString(), status: 'pending', keyId, episode: { ...episode, id } };
     this.payload.episodes.push(stored);
+    delete this.payload.deletions[id]; // ids are content hashes, so a deleted episode can legitimately come back
     this.persist();
     return { stored, duplicate: false };
   }
@@ -316,6 +325,8 @@ export class EpisodeStore {
   deleteAll(): { removed: number; documentIds: string[] } {
     const documentIds = this.payload.episodes.flatMap((e) => (e.documentId ? [e.documentId] : []));
     const removed = this.payload.episodes.length;
+    const at = Date.now();
+    for (const episode of this.payload.episodes) this.payload.deletions[episode.id] = { at };
     this.payload.episodes = [];
     this.persist();
     return { removed, documentIds };

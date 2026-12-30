@@ -35,6 +35,8 @@ export interface LearningIngestContext {
   indexEpisode?: (deviceId: string, stored: StoredEpisode, text: string) => string | undefined;
   /** Remove indexed episode documents (best effort). */
   removeDocuments?: (deviceId: string, documentIds: string[]) => void;
+  /** Clear the text of deleted episodes from approval history. */
+  scrubHistory?: (episodeIds: string[]) => void;
 }
 
 export const LEARNING_PREFIX = '/api/learning/';
@@ -149,7 +151,9 @@ export async function handleLearningRoute(req: IncomingMessage, res: ServerRespo
     }
   }
   if (req.method === 'POST' && path === '/api/learning/episodes/delete-all') {
+    const episodeIds = store.list().map((episode) => episode.id);
     const { removed, documentIds } = store.deleteAll();
+    ctx.scrubHistory?.(episodeIds);
     try { ctx.removeDocuments?.(device.id, documentIds); } catch { /* derived index; the encrypted source is already gone */ }
     ctx.audit.record('LEARNING_EPISODES_DELETED_ALL', { removed }, device.id);
     return ctx.json(res, 200, { removed });

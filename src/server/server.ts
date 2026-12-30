@@ -40,6 +40,7 @@ import { handlePeerRoute } from '../peers/peerRoutes.js';
 import { handleOwnerPanelRoute, OWNER_PANEL_PATHS } from './ownerPanelRoutes.js';
 import { handleLearningRoute, LEARNING_PREFIX, LEARNING_COLLECTION } from './learningIngestRoutes.js';
 import { createApprovalRuntime, type ApprovalRuntime } from '../approvals/runtime.js';
+import { scrubDeletedText } from '../storage/deletedText.js';
 import { handleApprovalRoute, APPROVALS_PREFIX } from './approvalRoutes.js';
 import { handleMemoryLayerRoute, MEMORY_LAYERS_PREFIX } from './memoryLayerRoutes.js';
 import { EpisodeStore } from '../learning/episodeStore.js';
@@ -133,6 +134,11 @@ export class JarvisServer {
     if (!this.approvalRuntime && this.createApprovalRuntime) this.approvalRuntime = this.createApprovalRuntime();
     return this.approvalRuntime;
   }
+  private approvalDbPath?: string;
+  /** The structured store when it is open or already on disk; a deletion must not create an empty database. */
+  private existingApprovalRuntime(): ApprovalRuntime | undefined {
+    return this.approvalRuntime ?? (this.approvalDbPath && existsSync(this.approvalDbPath) ? this.getApprovalRuntime() : undefined);
+  }
   private readonly ingestKeys: IngestKeyStore;
   private readonly ideKeys: IdeKeyStore;
   private ide?: IdeRoutes;
@@ -214,9 +220,11 @@ export class JarvisServer {
       const ownerControlToken = this.ownerControlToken;
       // Opened lazily on the first authenticated approvals / memory-layer request, so a server that never
       // uses structured storage never creates the database file.
+      const dbPath = process.env.JARVIS_DB_PATH || (statePath ? statePath + '.sqlite' : './data/jarvis.sqlite');
+      this.approvalDbPath = dbPath;
       this.createApprovalRuntime = () => createApprovalRuntime({
         jarvis: this.jarvis, ownerControlToken, episodeStore: this.episodeStore,
-        dbPath: process.env.JARVIS_DB_PATH || (statePath ? statePath + '.sqlite' : './data/jarvis.sqlite'),
+        dbPath,
         indexEpisode: (deviceId, stored, text) => this.documentRag?.ingest({
           ownerDeviceId: deviceId, sourceName: `episode-${stored.id}`, title: (stored.episode.prompt ?? 'Episode').slice(0, 80),
           collection: LEARNING_COLLECTION, replace: true, content: text,
@@ -224,6 +232,7 @@ export class JarvisServer {
         removeDocuments: (deviceId, ids) => { for (const id of ids) this.documentRag?.delete(deviceId, id); },
       });
     }
+    this.jarvis.onMemoryDeleted = (memoryId, content) => { this.existingApprovalRuntime()?.layers.forgetDeletedMemory(memoryId, content); };
     const studioStore = this.ownerControlToken ? new StudioStore(statePath ? statePath + '.studio' : './data/studio.enc', this.ownerControlToken) : undefined;
     this.studioStoreRef = studioStore;
     this.researchKnowledge = createResearchKnowledge({
@@ -590,6 +599,11 @@ export class JarvisServer {
       repositoryExport: () => {
         try { return this.getApprovalRuntime()?.repo.exportAll(); } catch { return undefined; }
       },
+      deletions: () => {
+        const ledgers = [this.studioStoreRef?.deletions, this.episodeStore?.deletions];
+        try { ledgers.push(this.getApprovalRuntime()?.repo.deletions); } catch { /* unreadable store: nothing is deleted on its behalf */ }
+        return ledgers.filter((ledger) => ledger !== undefined);
+      },
     };
   }
 
@@ -636,6 +650,7 @@ export class JarvisServer {
             collection: LEARNING_COLLECTION, replace: true, content: text,
           }).documentId,
           removeDocuments: (deviceId, ids) => { for (const id of ids) this.documentRag?.delete(deviceId, id); },
+          scrubHistory: (episodeIds) => { const repo = this.existingApprovalRuntime()?.repo; if (repo) scrubDeletedText(repo, { itemIds: episodeIds }); },
         });
       }
       // Bulk approval, memory layers, learning loop and storage (owner session required inside the handlers).
