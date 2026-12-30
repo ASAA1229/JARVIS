@@ -7,22 +7,22 @@
 
 ## Testing status — 2026-12-30
 
-This is the current status. Older sections below are kept as history. Results come from the organization-wide test audit of 2026-12-29, the release of the same evening and the CI runs named here. Feature counts come from [CAPABILITY-REGISTER.md](CAPABILITY-REGISTER.md); they were not recounted on 2026-12-29.
+This is the current status. Older sections below are kept as history. Results come from the organization-wide test audit of 2026-12-29, the releases up to 2026-12-30 and the CI runs named here. Feature counts come from [CAPABILITY-REGISTER.md](CAPABILITY-REGISTER.md); they were not recounted on 2026-12-29.
 
 | Measure | Result |
 |---|---|
-| Release on `main` | `b2094f12` (2026-12-29 17:56 UTC); later commits change documentation only |
+| Release on `main` | `8bae7430` (2026-12-30); later commits change documentation only |
 | Live on | Oracle server; static companion copy on Vercel |
-| Automated tests | 1,309 passed, 0 failed, 2 skipped in JARVIS CI on the release: core and scripts 1,221, Python release tools 33, VS Code extension 55. The extension-host tests run in their own job, which passed |
+| Automated tests | 1,318 passed, 0 failed, 2 skipped in JARVIS CI on the release: core and scripts 1,230, Python release tools 33, VS Code extension 55. The extension-host tests run in their own job, which passed |
 | Coverage | Lines 89%, branches 81% (measured before the newest tests) |
-| CI | JARVIS CI 52580088254 (no job skipped), CodeQL 52580088093, Deployment verification 52580088220: all passed |
+| CI | JARVIS CI 52717998160, CodeQL 52717998152, Deployment verification 52717998411: all passed |
 | Features | 26 implemented with passing tests, 14 partly built, 7 built but awaiting device or live verification, 6 not built (53 rows) |
 
 ### Finalised
 
 On `main`, covered by checks, and confirmed working where it runs.
 
-- Server release `b2094f12` on the Oracle server: 17 of 17 deployment checks passed. The image of `c4daa5dd` is kept for rollback.
+- Server release `8bae7430` on the Oracle server: 17 of 17 deployment checks passed. State and data were backed up first, and the image of `b2094f12` is kept for rollback.
 - Main page on phones: no sideways scroll at eight live widths.
 - Companion page on the server connects and shows the laptop online.
 - Code-scanning alerts: 3 fixed, 73 closed with a written reason, none open.
@@ -46,7 +46,7 @@ On `main` with passing automated tests. Not yet confirmed by use on the live sys
 - Desktop acceptance runs.
 - Approval flow with real social and email test accounts.
 - Owner token and enrollment on the live server.
-- Interface update, not released (on branch `fix-ui-polish`): larger text and stronger contrast on the main, companion and Studio pages, answers in plain sentences with the raw evidence under "Technical details", the Studio Tools page and Code page repaired, the approved knowledge source list reachable again, chat starters, and unanswered Studio messages kept. Checked on a throw-away local core only.
+- Interface update, released 2026-12-30 as `8bae7430`: larger text and stronger contrast on the main, companion and Studio pages, answers in plain sentences with the raw evidence under "Technical details", the Studio Tools page and Code page repaired, the approved knowledge source list reachable again, chat starters, and unanswered Studio messages kept. Checked on a throw-away local core; the live pages load at 1280 and 375 px, but it has not been used there with an enrolled device.
 
 ### Not implemented or not complete
 
