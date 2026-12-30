@@ -3,7 +3,7 @@
  * and the restore check use this list; test/token_rotation.test.ts fails when a store in src/ is missing from it.
  */
 import { createCipheriv, createDecipheriv, createHmac, hkdfSync, randomBytes, scryptSync, timingSafeEqual } from 'node:crypto';
-import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
+import { closeSync, existsSync, fstatSync, openSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { basename, dirname, join, resolve } from 'node:path';
 import { defaultSocialStorePath } from '../integrations/social/socialConnector.js';
 import { defaultTelegramSessionPath } from '../integrations/telegram/telegramUserLogin.js';
@@ -64,8 +64,13 @@ export interface StateInventory {
 const IGNORED = /\.tmp(-|$)|\.(sqlite-wal|sqlite-shm|sqlite-journal|lock)$/;
 
 function looksEncrypted(path: string): boolean {
-  if (statSync(path).size > 64 * 1024 * 1024) return true;
-  const content = readFileSync(path);
+  // One open file for both the size check and the read, so it cannot be swapped in between.
+  const file = openSync(path, 'r');
+  let content: Buffer;
+  try {
+    if (fstatSync(file).size > 64 * 1024 * 1024) return true;
+    content = readFileSync(file);
+  } finally { closeSync(file); }
   if (content.subarray(0, 15).toString('latin1') === 'SQLite format 3') return true;
   try {
     const parsed = JSON.parse(content.toString('utf8')) as Record<string, unknown> | null;

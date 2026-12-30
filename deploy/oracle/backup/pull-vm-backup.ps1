@@ -23,7 +23,15 @@ if ($RemoteDirectory -notmatch '^[A-Za-z0-9_./-]+$') { throw 'RemoteDirectory co
 $options = @('-o', 'BatchMode=yes', '-o', 'StrictHostKeyChecking=yes', '-o', 'ConnectTimeout=20')
 if ($KeyFile) { $options += @('-i', $KeyFile) }
 
+# .NET instead of Get-FileHash, which Windows PowerShell cannot find when PowerShell 7 started it.
+function Get-Sha256([string]$Path) {
+  $stream = [IO.File]::OpenRead($Path)
+  $sha = [Security.Cryptography.SHA256]::Create()
+  try { [BitConverter]::ToString($sha.ComputeHash($stream)).Replace('-', '').ToLowerInvariant() } finally { $sha.Dispose(); $stream.Dispose() }
+}
+
 New-Item -ItemType Directory -Force -Path $Destination | Out-Null
+$Destination = (Resolve-Path -LiteralPath $Destination).ProviderPath
 $listing = & $SshCommand @options $SshHost "cat $RemoteDirectory/latest.sha256"
 if ($LASTEXITCODE -ne 0) { throw "Could not read the newest backup from the VM (exit code $LASTEXITCODE)." }
 $expected, $name = ([string]($listing | Select-Object -First 1)).Trim() -split '\s+\*?', 2
@@ -38,13 +46,13 @@ if (-not (Test-Path -LiteralPath $target)) {
   try {
     & $ScpCommand @options "${SshHost}:$RemoteDirectory/$name" $partial
     if ($LASTEXITCODE -ne 0) { throw "The copy failed (exit code $LASTEXITCODE)." }
-    if ((Get-FileHash -Algorithm SHA256 -LiteralPath $partial).Hash -ne $expected) { throw 'The copy does not match the checksum from the VM.' }
+    if ((Get-Sha256 $partial) -ne $expected) { throw 'The copy does not match the checksum from the VM.' }
     Move-Item -LiteralPath $partial -Destination $target
   } finally {
     if (Test-Path -LiteralPath $partial) { Remove-Item -Force -LiteralPath $partial }
   }
   [IO.File]::WriteAllText("$target.sha256", "$expected  $name`n")
-} elseif ((Get-FileHash -Algorithm SHA256 -LiteralPath $target).Hash -ne $expected) {
+} elseif ((Get-Sha256 $target) -ne $expected) {
   throw "The local copy $name no longer matches its checksum."
 }
 
