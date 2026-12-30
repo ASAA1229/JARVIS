@@ -78,7 +78,7 @@
           .then(function (r) { show(JSON.stringify(parsed, null, 2), r.valid ? 'Valid JSON that matches the schema.' : 'Does not match the schema: ' + r.errors.join('; ')); }).catch(fail);
       });
       var copy = button('Copy output', function (event) { if (output.textContent) ctx.copyText(output.textContent, event.currentTarget); });
-      c.append(input, h('div', { class: 'row' }, [field('Detail', detail), h('label', { class: 'inline-check' }, [polish, h('span', { text: 'Polish with local model' })])]),
+      c.append(input, h('div', { class: 'row' }, [h('label', { class: 'inline-check' }, [h('span', { class: 'muted small', text: 'Detail' }), detail]), h('label', { class: 'inline-check' }, [polish, h('span', { text: 'Polish with local model' })])]),
         field('Schema (optional)', schema), h('div', { class: 'row' }, [toEnglish, toJson, validate, copy]), status, output);
     })();
 

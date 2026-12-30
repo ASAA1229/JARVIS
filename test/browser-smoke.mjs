@@ -13,6 +13,9 @@ const freePort = () => new Promise((resolve, reject) => {
 });
 
 const port = await freePort();
+// Free ports as well: a JARVIS already running on this machine keeps its own Studio on the default ones.
+const studioPort = await freePort();
+const studioApiPort = await freePort();
 const ownerToken = 'browser-e2e-owner-token-2026-0123456789abcdef';
 const stamp = String(Date.now());
 const testDataDir = mkdtempSync(path.join(tmpdir(), 'jarvis-browser-smoke-'));
@@ -126,6 +129,9 @@ try {
     env: {
       ...process.env,
       PORT: String(port),
+      JARVIS_STUDIO_PORT: String(studioPort),
+      JARVIS_STUDIO_API_PORT: String(studioApiPort),
+      JARVIS_STUDIO_DIR: path.join(testDataDir, 'studio'),
       JARVIS_OWNER_CONTROL_TOKEN: ownerToken,
       JARVIS_DEVICE_STATE_PATH: statePath,
       JARVIS_AUDIT_PATH: auditPath,
@@ -227,9 +233,11 @@ try {
   // Verify a signed read-only API request returns a completed result.
   await page.locator('#input-request').fill('What is the OS version?');
   await page.locator('#btn-send-request').click();
-  await page.waitForFunction(() => document.getElementById('tasks-feed')?.innerText.includes(
-    'Outcome verified: Operation outcome successfully verified (system:get_os_info)',
-  ));
+  // The answer is a plain sentence; the verified evidence stays available in the same entry.
+  await page.waitForFunction(() => {
+    const done = document.querySelector('#tasks-feed .task-item.success');
+    return Boolean(done && /This computer runs \w+/.test(done.innerText) && /"platform"/.test(done.querySelector('details.raw-details')?.textContent || ''));
+  });
 
   // Notifications are fetched through the authenticated, signed companion API.
   await page.locator('#btn-refresh-notifications').click();
@@ -355,7 +363,12 @@ try {
   await hud.locator('#btn-hud-send').dispatchEvent('click');
   await hud.locator('#hud-tasks-feed .success').first().waitFor({ state: 'visible', timeout: 10000 });
   if (hudRequestCount !== 1) throw new Error(`Duplicate submit guard allowed ${hudRequestCount} requests`);
-  if (!(await hud.locator('#hud-tasks-feed').innerText()).includes('totalBytes')) {
+  const memoryResult = hud.locator('#hud-tasks-feed .success').first();
+  if (!/Memory is \d+% used: [\d.]+ GB of [\d.]+ GB/.test(await memoryResult.innerText())) {
+    throw new Error(`System memory request was not answered in plain words: ${await memoryResult.innerText()}`);
+  }
+  await memoryResult.locator('details.raw-details summary').click();
+  if (!(await memoryResult.innerText()).includes('totalBytes')) {
     throw new Error('System memory request did not return memory evidence through the primary UI');
   }
   await hud.unroute('**/api/request');
@@ -839,14 +852,61 @@ try {
     throw new Error('Text fallback was hidden in an insecure context');
   }
   // Phones: a long voice-provider option must not stretch the control bar past the screen.
-  for (const width of [320, 375, 414]) {
+  for (const width of [320, 375, 414, 1280]) {
     await insecurePage.setViewportSize({ width, height: 800 });
     const overflow = await insecurePage.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
     if (overflow > 0) throw new Error(`The HUD scrolls sideways by ${overflow}px on a ${width}px wide screen`);
   }
   await insecurePage.close();
 
-  console.log('BROWSER_E2E_PASS: primary HUD routing, owner challenge, Ed25519 enrollment, signed requests, duplicate submission guard, expired-session error rendering, XSS regression, approval rejection, uncertain-outcome UI, HUD session restore, text fallback, insecure-context voice restriction, voice cancel/discard/late-result/timeout/permission-error/keyboard UI lifecycle, reduced motion, least-privilege audit polling, default-off camera, fake-device video-only stream, local model/WASM load, camera stop/release, simulated camera loss, simulated permission denial, no external gesture asset requests.');
+  for (const width of [320, 375, 1280]) {
+    await page.setViewportSize({ width, height: 800 });
+    const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+    if (overflow > 0) throw new Error(`The companion page scrolls sideways by ${overflow}px on a ${width}px wide screen`);
+  }
+
+  // Studio: every menu entry opens a page with content, fits the screen, and an unanswered message is not lost.
+  const studioContext = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+  try {
+    const studio = await studioContext.newPage();
+    const studioErrors = [];
+    studio.on('pageerror', (error) => studioErrors.push(error.message));
+    studio.on('console', (message) => { if (message.type() === 'error' && /Content Security Policy/.test(message.text())) studioErrors.push(message.text()); });
+    studio.on('response', (response) => { if (response.status() === 404) studioErrors.push(`HTTP 404 ${response.url()}`); });
+    await studio.goto(`${baseUrl}/studio`, { waitUntil: 'domcontentloaded' });
+    await studio.locator('#login-token').fill(ownerToken);
+    await studio.locator('#login-submit').click();
+    await studio.locator('#app').waitFor({ state: 'visible', timeout: 15000 });
+
+    await studio.getByRole('button', { name: 'Make a plan' }).click();
+    if (await studio.locator('#prompt').inputValue() !== 'Make a step-by-step plan for ') throw new Error('A chat starter did not fill the message box');
+    await studio.route('**/api/studio/conversations/*/send', (route) => route.abort());
+    await studio.locator('#prompt').fill('Keep this unanswered message');
+    await studio.locator('#send').click();
+    await studio.waitForFunction(() => document.getElementById('prompt').value === 'Keep this unanswered message', undefined, { timeout: 10000 });
+    await studio.unroute('**/api/studio/conversations/*/send');
+
+    for (const view of await studio.locator('[data-view]').evaluateAll((items) => items.map((item) => item.dataset.view))) {
+      await studio.setViewportSize({ width: 1280, height: 800 });
+      await studio.locator(`[data-view="${view}"]`).click();
+      await studio.waitForFunction((name) => {
+        const section = document.getElementById(`${name}-view`);
+        return Boolean(section && !section.hidden && section.innerText.trim() && !/^Loading .* view\.\.\.$/.test(section.innerText.trim()));
+      }, view, { timeout: 10000 });
+      for (const width of [320, 375, 1280]) {
+        await studio.setViewportSize({ width, height: 800 });
+        const overflow = await studio.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+        if (overflow > 0) throw new Error(`The Studio ${view} page scrolls sideways by ${overflow}px on a ${width}px wide screen`);
+      }
+    }
+    await studio.locator('[data-view="code"]').click();
+    if (await studio.locator('.jvc-tabs').evaluate((element) => element.parentElement.parentElement && getComputedStyle(element.closest('.jvc-center')).display) !== 'flex') throw new Error('The Studio code page has no stylesheet');
+    if (studioErrors.length) throw new Error(`Studio browser errors: ${studioErrors.join(' | ')}`);
+  } finally {
+    await studioContext.close();
+  }
+
+  console.log('BROWSER_E2E_PASS: primary HUD routing, owner challenge, Ed25519 enrollment, signed requests, duplicate submission guard, expired-session error rendering, XSS regression, approval rejection, uncertain-outcome UI, HUD session restore, text fallback, insecure-context voice restriction, voice cancel/discard/late-result/timeout/permission-error/keyboard UI lifecycle, reduced motion, least-privilege audit polling, default-off camera, fake-device video-only stream, local model/WASM load, camera stop/release, simulated camera loss, simulated permission denial, no external gesture asset requests, no sideways scrolling at phone and desktop widths, every Studio page opens, unanswered Studio messages are kept.');
 } catch (error) {
   console.error('BROWSER_E2E_FAIL', error);
   console.error(stdout);

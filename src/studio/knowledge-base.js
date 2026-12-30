@@ -139,7 +139,7 @@
     var analyze = el('input', { type: 'checkbox' });
     var results = el('div', { class: 'stack' });
     var searchCard = card('Search playground', [
-      el('div', { class: 'row' }, [query, field('k', kInput), el('label', {}, [recency, ' recency']), el('label', {}, [analyze, ' compare sources']),
+      el('div', { class: 'row' }, [query, field('Results', kInput), el('label', {}, [recency, ' recency']), el('label', {}, [analyze, ' compare sources']),
         el('button', { type: 'button', class: 'btn primary', text: 'Search', onclick: function (e) {
           guarded(e.target, async function () {
             var r = await api('/api/rag/search', { method: 'POST', body: { query: query.value, k: Number(kInput.value) || 5, recency: recency.checked, analyze: analyze.checked } });

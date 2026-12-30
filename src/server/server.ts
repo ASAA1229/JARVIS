@@ -727,6 +727,9 @@ export class JarvisServer {
       if (req.method === 'GET' && url.pathname === '/hud/hud.css') {
         return this.serveStatic('hud.css', 'text/css', res);
       }
+      if (req.method === 'GET' && url.pathname === '/hud/plain-words.js') {
+        return this.serveStatic('plain-words.js', 'application/javascript', res);
+      }
       if (req.method === 'GET' && url.pathname === '/hud/hud-panels.js') {
         return this.serveStatic('hud-panels.js', 'application/javascript', res);
       }
