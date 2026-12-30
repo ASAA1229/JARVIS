@@ -23,7 +23,9 @@ export interface KnowledgeRouteDeps extends OwnerRouteDeps {
   listApprovedDocuments?(deviceId: string): ApprovedDocumentInfo[];
 }
 
+/** The approved-source registry (/api/knowledge/sources/*) has its own handler in server.ts; claiming it here answered 404. */
 export function isKnowledgeApiPath(pathname: string): boolean {
+  if (pathname.startsWith('/api/knowledge/sources/')) return false;
   return pathname === '/api/knowledge' || pathname.startsWith('/api/knowledge/');
 }
 

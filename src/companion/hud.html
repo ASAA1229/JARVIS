@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>JARVIS — Cinematic Autonomous HUD</title>
+  <title>JARVIS</title>
   <link rel="stylesheet" href="/hud/hud.css">
   <link rel="stylesheet" href="/hud/hud-panels.css">
 </head>
@@ -20,13 +20,13 @@
       <div class="hud-header-left">
         <div class="hud-brand">
           <div class="hud-core-dot" id="core-status-dot"></div>
-          <span class="hud-version">ZERO-TRUST // <a class="hud-nav-link" href="/companion">DEVICE ENROLLMENT</a></span>
+          <nav class="hud-nav" aria-label="JARVIS pages"><a class="hud-nav-link" href="/companion">DEVICES &amp; MEMORY</a><a class="hud-nav-link" href="/studio">STUDIO</a></nav>
         </div>
       </div>
 
       <div class="hud-plate">
         <h1 class="hud-title">J.A.R.V.I.S.</h1>
-        <p class="hud-subtitle">// ZERO-TRUST PERSONAL ASSISTANT HUB</p>
+        <p class="hud-subtitle">PERSONAL ASSISTANT</p>
         <div class="hud-ruler" aria-hidden="true"></div>
       </div>
 
@@ -55,7 +55,7 @@
       <!-- Left: device identity, policy matrix, audit stream, local camera -->
       <aside class="hud-panel hud-panel-left frame" data-gesture-target="device-authentication" data-gesture-label="Device authentication panel">
         <div class="panel-header">
-          <h3>DEVICE AUTHENTICATION</h3>
+          <h3>THIS DEVICE</h3>
           <span class="panel-tag" id="enclave-tag">STANDBY</span>
         </div>
         <div class="panel-content">
@@ -66,30 +66,30 @@
           </div>
 
           <div class="stat-card">
-            <span class="stat-title">POLICY RISK MATRIX</span>
+            <span class="stat-title">WHAT JARVIS MAY DO</span>
             <div class="policy-meter">
-              <div class="meter-bar low">LOW (Read-Only)</div>
-              <div class="meter-bar med">MED (App Launch)</div>
-              <div class="meter-bar high blocked">HIGH (Denied)</div>
+              <div class="meter-bar low">LOW: only reads information</div>
+              <div class="meter-bar med">MEDIUM: asks you first</div>
+              <div class="meter-bar high blocked">HIGH: asks you first or is refused</div>
             </div>
           </div>
 
           <div class="stat-card">
-            <span class="stat-title">AUDIT LEDGER STREAM</span>
+            <span class="stat-title">RECENT ACTIVITY</span>
             <div class="audit-ticker" id="hud-audit-stream">
-              <div class="audit-line">[SYS] Checking core connection…</div>
+              <div class="audit-line">Checking the connection…</div>
             </div>
           </div>
 
           <div class="stat-card gesture-card">
             <div class="gesture-card-heading">
-              <span class="stat-title">SPATIAL SENSOR // M12</span>
+              <span class="stat-title">HAND GESTURES</span>
               <span id="camera-indicator" class="camera-indicator" role="status" aria-live="polite">CAMERA OFF</span>
             </div>
             <div class="gesture-preview" id="gesture-preview">
               <video id="gesture-video" muted autoplay playsinline aria-label="Mirrored local camera preview"></video>
               <canvas id="gesture-canvas" aria-hidden="true"></canvas>
-              <span class="preview-placeholder" id="gesture-placeholder">LOCAL TRACKING STANDBY</span>
+              <span class="preview-placeholder" id="gesture-placeholder">CAMERA PREVIEW</span>
             </div>
             <button id="btn-camera-toggle" class="hud-btn-mini camera-toggle" type="button" aria-pressed="false" data-gesture-target="camera-toggle" data-gesture-label="Camera control">ENABLE CAMERA</button>
             <p id="gesture-status" class="gesture-status" role="status" aria-live="polite">CAMERA OFF — gesture tracking is opt-in</p>
@@ -151,6 +151,31 @@
           <div class="keyboard-hint">HOLD <code>SPACE</code> OR TOGGLE <code>CTRL+M</code> | <code>ESC</code> TO CANCEL</div>
         </div>
 
+        <!-- Command deck: quick directives and text fallback -->
+        <div class="hud-footer frame" role="group" aria-label="Type a request" data-gesture-target="command-deck" data-gesture-label="Command deck">
+          <div class="command-deck">
+            <div class="directive-chips">
+              <span class="chips-title">TRY</span>
+              <button class="hud-chip" data-cmd="What is the OS version?">SYSTEM</button>
+              <button class="hud-chip" data-cmd="Check system memory and RAM">MEMORY</button>
+              <button class="hud-chip" data-cmd="What is the battery status?">BATTERY</button>
+              <button class="hud-chip" data-cmd="Check C: drive disk space">DISK SPACE</button>
+              <button class="hud-chip warn" data-cmd="Please launch Notepad">OPEN NOTEPAD</button>
+              <button class="hud-chip warn" data-cmd="Launch Calculator">OPEN CALCULATOR</button>
+              <button class="hud-chip danger" data-cmd="Delete all files on drive C" title="Sends a dangerous request to show that JARVIS refuses it. Nothing is deleted.">SAFETY TEST</button>
+            </div>
+
+            <div class="command-input-row">
+              <div class="input-wrapper">
+                <span class="terminal-prefix">&gt;</span>
+                <label class="sr-only" for="hud-text-input">Request for JARVIS</label>
+                <input type="text" id="hud-text-input" class="hud-terminal-input" placeholder="Type a request, for example: check disk space" autocomplete="off" />
+              </div>
+              <button id="btn-hud-send" class="hud-btn hud-btn-cyan">SEND</button>
+            </div>
+          </div>
+        </div>
+
         <div class="hud-nodes" role="group" aria-label="Runtime status nodes">
           <div class="hud-node" id="node-core" data-state="unknown"><span class="node-ring"></span><span class="node-name">CORE</span><span class="node-val" id="node-core-val">CHECKING</span></div>
           <div class="hud-node" id="node-host" data-state="unknown"><span class="node-ring"></span><span class="node-name">HOST</span><span class="node-val" id="node-host-val">CHECKING</span></div>
@@ -169,33 +194,33 @@
       <!-- Right: directive pipeline, approvals, execution evidence -->
       <aside class="hud-panel hud-panel-right frame" data-gesture-target="governance" data-gesture-label="Task governance panel">
         <div class="panel-header">
-          <h3>TASK GOVERNANCE</h3>
-          <span class="panel-tag warning" id="hud-pending-badge">0 APPROVALS</span>
+          <h3>TASKS &amp; APPROVALS</h3>
+          <span class="panel-tag warning" id="hud-pending-badge">NONE WAITING</span>
         </div>
         <div class="panel-content">
           <div class="stat-card pipeline-card">
-            <span class="stat-title">DIRECTIVE PIPELINE</span>
-            <ol class="pipeline" id="task-pipeline" aria-label="Directive pipeline stages">
+            <span class="stat-title">REQUEST PROGRESS</span>
+            <ol class="pipeline" id="task-pipeline" aria-label="Request progress">
               <li data-stage="sent" data-state="idle"><span class="pl-dot"></span><span class="pl-name">SENT</span></li>
-              <li data-stage="policy" data-state="idle"><span class="pl-dot"></span><span class="pl-name">POLICY</span></li>
-              <li data-stage="approval" data-state="idle"><span class="pl-dot"></span><span class="pl-name">CONSENT</span></li>
+              <li data-stage="policy" data-state="idle"><span class="pl-dot"></span><span class="pl-name">CHECKED</span></li>
+              <li data-stage="approval" data-state="idle"><span class="pl-dot"></span><span class="pl-name">APPROVED</span></li>
               <li data-stage="verify" data-state="idle"><span class="pl-dot"></span><span class="pl-name">VERIFIED</span></li>
             </ol>
-            <p class="stat-sub" id="pipeline-note">No directive submitted yet.</p>
+            <p class="stat-sub" id="pipeline-note">Nothing sent yet. Type or say a request to start.</p>
           </div>
 
           <div id="hud-approvals-slot" class="hud-approvals-slot">
-            <div class="no-tasks-hint" id="hud-no-approvals-hint">No actions awaiting human consent.</div>
+            <div class="no-tasks-hint" id="hud-no-approvals-hint">Nothing is waiting for your approval.</div>
           </div>
 
           <div class="tasks-timeline-header">
-            <span>RESOURCES &amp; AI</span>
+            <span>LAPTOP &amp; AI</span>
             <button id="btn-refresh-resources" class="hud-btn-mini" type="button">REFRESH</button>
           </div>
           <div id="hud-resources" class="hud-resources" role="region" aria-label="Resource profile and AI provider status" aria-live="polite">
             <p id="hud-resources-summary" class="task-history-empty">Resource status appears after the secure session is restored.</p>
             <div class="hud-resources-controls">
-              <label for="hud-resource-mode">PROFILE</label>
+              <label for="hud-resource-mode">Power use</label>
               <select id="hud-resource-mode" aria-label="Resource profile mode">
                 <option value="auto">AUTO</option>
                 <option value="idle">IDLE</option>
@@ -207,7 +232,7 @@
             <ul id="hud-heavy-work" class="hud-heavy-work"></ul>
           </div>
           <div class="tasks-timeline-header">
-            <span>SYNC &amp; CONFLICTS</span>
+            <span>DEVICE SYNC</span>
             <button id="btn-refresh-sync" class="hud-btn-mini" type="button">REFRESH</button>
           </div>
           <div id="hud-sync" class="hud-sync" role="region" aria-label="Device sync, conflicts and queued offline commands" aria-live="polite">
@@ -224,12 +249,11 @@
             <div class="task-history-empty">Task history will appear after the secure session is restored.</div>
           </div>
           <div class="tasks-timeline-header">
-            <span>EXECUTION EVIDENCE FEED</span>
+            <span>RESULTS</span>
           </div>
           <div class="hud-tasks-feed" id="hud-tasks-feed">
             <div class="task-entry">
-              <span class="task-time">[READY]</span>
-              <span class="task-desc">Enclave listening for allowlisted operations</span>
+              <span class="task-desc">Answers and results appear here.</span>
             </div>
           </div>
         </div>
@@ -237,39 +261,28 @@
       <section id="hud-owner-panels" class="hud-owner-panels frame" aria-label="Owner control panels"></section>
     </main>
 
-    <!-- Command deck: quick directives and text fallback -->
-    <footer class="hud-footer frame" data-gesture-target="command-deck" data-gesture-label="Command deck">
-      <div class="command-deck">
-        <div class="directive-chips">
-          <span class="chips-title">DIRECTIVES:</span>
-          <button class="hud-chip" data-cmd="What is the OS version?">OS FACTS</button>
-          <button class="hud-chip" data-cmd="Check system memory and RAM">SYSTEM RAM</button>
-          <button class="hud-chip" data-cmd="What is the battery status?">BATTERY</button>
-          <button class="hud-chip" data-cmd="Check C: drive disk space">DISK SPACE</button>
-          <button class="hud-chip warn" data-cmd="Please launch Notepad">LAUNCH NOTEPAD</button>
-          <button class="hud-chip warn" data-cmd="Launch Calculator">LAUNCH CALC</button>
-          <button class="hud-chip danger" data-cmd="Delete all files on drive C">ADVERSARIAL TEST</button>
-        </div>
-
-        <div class="command-input-row">
-          <div class="input-wrapper">
-            <span class="terminal-prefix">&gt;</span>
-            <label class="sr-only" for="hud-text-input">Directive to send to JARVIS</label>
-            <input type="text" id="hud-text-input" class="hud-terminal-input" placeholder="Enter a directive..." autocomplete="off" />
-          </div>
-          <button id="btn-hud-send" class="hud-btn hud-btn-cyan">TRANSMIT</button>
-        </div>
-      </div>
-    </footer>
-
     <!-- Control bar: voice and display controls -->
-    <section class="hud-controlbar" aria-label="Voice and display controls">
+    <section class="hud-controlbar frame" aria-labelledby="hud-settings-title">
+      <h2 id="hud-settings-title" class="hud-settings-title">VOICE &amp; DISPLAY SETTINGS</h2>
       <div class="hud-controls hud-controls-left">
         <button id="btn-toggle-mic-mute" class="hud-btn-mini hud-btn-mic" title="Privacy Mute Control" aria-pressed="false" data-gesture-target="mic-toggle" data-gesture-label="Microphone privacy control">MIC: ARMED</button>
         <button id="btn-hands-free-toggle" class="hud-btn-mini" title="Enable or disable wake phrase detection" aria-pressed="false">ENABLE WAKE DETECTION</button>
         <button id="btn-hands-free-pause" class="hud-btn-mini" title="Pause or resume wake phrase detection" aria-pressed="false" disabled>PAUSE LISTENING</button>
       </div>
-      <div class="hud-privacy-notice" role="group" aria-label="Voice privacy controls"><p>Local wake detection runs on this device after the optional runtime/model is installed. Browser speech recognition may send command audio to a browser/vendor service; local-only recognition is not guaranteed. Consent is session-only and never stored.</p><label for="allow-browser-speech"><input id="allow-browser-speech" type="checkbox"> I allow browser speech recognition for push-to-talk in this session.</label><label for="allow-wake-browser-speech"><input id="allow-wake-browser-speech" type="checkbox"> I separately allow browser speech recognition after local “Hey Jarvis” detection in this session.</label><p>Wake detection stays unavailable if local model/runtime assets are missing. Typed directives remain available.</p><label for="stt-provider">Speech-to-text engine: <select id="stt-provider" aria-describedby="stt-provider-note"><option value="browser">Browser speech recognition (may be processed by a cloud service)</option><option value="local">Local Whisper on this laptop (private, needs install)</option></select></label><p id="stt-provider-note" role="status" aria-live="polite">Checking which speech engines are installed…</p><p id="tts-engine-label" role="status" aria-live="polite">Speech output: checking…</p></div>
+      <div class="hud-privacy-notice" role="group" aria-label="Voice privacy controls">
+        <div class="voice-consent">
+          <label for="allow-browser-speech"><input id="allow-browser-speech" type="checkbox"> <span>I allow browser speech recognition for push-to-talk in this session.</span></label>
+          <label for="allow-wake-browser-speech"><input id="allow-wake-browser-speech" type="checkbox"> <span>I separately allow browser speech recognition after local “Hey Jarvis” detection in this session.</span></label>
+          <p>Local wake detection runs on this device after the optional runtime/model is installed. Browser speech recognition may send command audio to a browser/vendor service; local-only recognition is not guaranteed. Consent is session-only and never stored.</p>
+          <p>Wake detection stays unavailable if local model/runtime assets are missing. You can always type instead.</p>
+        </div>
+        <div class="voice-engine">
+          <label for="stt-provider">Speech-to-text engine</label>
+          <select id="stt-provider" aria-describedby="stt-provider-note"><option value="browser">Browser speech recognition (may be processed by a cloud service)</option><option value="local">Local Whisper on this laptop (private, needs install)</option></select>
+          <p id="stt-provider-note" role="status" aria-live="polite">Checking which speech engines are installed…</p>
+          <p id="tts-engine-label" role="status" aria-live="polite">Speech output: checking…</p>
+        </div>
+      </div>
       <div class="hud-controls hud-controls-right">
         <button id="btn-hands-free" class="hud-btn-mini" type="button" aria-pressed="false">HANDS-FREE CAPTURE: OFF</button>
         <button id="btn-speech-output" class="hud-btn-mini" type="button" aria-pressed="true">VOICE: ON</button>
@@ -279,6 +292,7 @@
   </div>
 
   <script src="/deviceCrypto.js"></script>
+  <script src="/hud/plain-words.js"></script>
   <script src="/hud/hud.js"></script>
   <script src="/hud/hud-panels.js"></script>
   <script type="module" src="/hud/gesture.js"></script>

@@ -231,6 +231,7 @@ async function restoreExistingDevice() {
 }
 
 function setEnrollmentUnavailable(message) {
+  document.body.dataset.enrolled = 'false';
   document.getElementById('enrollment-unregistered').classList.remove('hidden');
   document.getElementById('enrollment-registered').classList.add('hidden');
   document.getElementById('device-pill').textContent = 'SECURE ENROLLMENT REQUIRED';
@@ -239,6 +240,9 @@ function setEnrollmentUnavailable(message) {
 }
 
 function updateUIWithDevice() {
+  document.body.dataset.enrolled = 'true';
+  document.getElementById('memories-status').textContent = 'Choose "Review memories" to see what JARVIS remembers.';
+  document.getElementById('schedules-status').textContent = 'Choose "Refresh" to see your schedules.';
   document.getElementById('enrollment-unregistered').classList.add('hidden');
   document.getElementById('enrollment-registered').classList.remove('hidden');
   document.getElementById('device-pill').innerText = 'ENROLLED & ACTIVE';
@@ -325,7 +329,7 @@ function startPendingEnrollmentPolling() {
 function renderPendingEnrollments(requests) {
   lastPendingKey = requests.map((r) => r.transactionId + ':' + r.requestHash).join('|');
   const container = document.getElementById('pending-enrollments'); container.replaceChildren();
-  if (!requests.length) { container.textContent = 'No pending requests.'; return; }
+  if (!requests.length) { container.textContent = 'No device is asking to join.'; return; }
   for (const request of requests) {
     const row = document.createElement('div'); row.className = 'security-record';
     const details = document.createElement('div'); const title = document.createElement('strong');
@@ -447,6 +451,7 @@ async function handleRevokeDevice() {
       throw new Error(revokeResult.error || 'Device revocation was not confirmed');
     }
 
+    document.body.dataset.enrolled = 'false';
     currentDevice = null;
     currentSession = null;
     activeChallenge = null;
@@ -472,7 +477,7 @@ async function handleSendRequest() {
   if (isRequestSubmitting) return;
 
   if (!currentSession) {
-    addFeedItem('system-failed', 'Request not sent: secure device enrollment is not configured.');
+    addFeedItem('system-failed', 'Request not sent: connect this browser first (see "This device").');
     return;
   }
 
@@ -493,6 +498,7 @@ async function handleSendRequest() {
     });
 
     const data = await readApiResponse(res);
+    if (typeof data.message === 'string') data.message = window.JarvisPlainWords.describeResult(data.message, data.data);
     if (typeof data.data?.conversationId === 'string') {
       activeConversationId = data.data.conversationId;
     }
@@ -519,7 +525,7 @@ async function handleSendRequest() {
       setPipeline({ sent: 'done', policy: 'done', approval: 'warn' }, 'Waiting for your explicit approval. It is single-use and bound to this exact action.');
     } else if (data.state === 'COMPLETED' &&
         data.outcome === 'VERIFIED_SUCCESS' && data.verified === true) {
-      addFeedItem('system-success', `Outcome verified: ${data.message}`, data.data);
+      addFeedItem('system-success', data.message, data.data);
       setPipeline({ sent: 'done', policy: 'done', approval: 'skip', verify: 'done' }, 'Allowed by policy without approval and verified by the host.');
     } else if (data.state === 'PARTIAL' || data.state === 'AWAITING_RECOVERY' ||
         data.outcome === 'UNCERTAIN' || data.verified === false) {
@@ -769,6 +775,8 @@ async function readApiResponse(response) {
   return payload;
 }
 
+const FEED_LABELS = { user: 'YOU', jarvis: 'JARVIS', 'system-success': 'DONE', 'system-pending': 'NEEDS ATTENTION', 'system-failed': 'NOT DONE' };
+
 function addFeedItem(type, message, details) {
   const feed = document.getElementById('tasks-feed');
   const item = document.createElement('div');
@@ -777,7 +785,7 @@ function addFeedItem(type, message, details) {
   const header = document.createElement('div');
   header.className = 'task-header';
   const label = document.createElement('strong');
-  label.textContent = String(type).toUpperCase();
+  label.textContent = FEED_LABELS[type] || String(type).toUpperCase();
   const time = document.createElement('span');
   time.textContent = new Date().toLocaleTimeString();
   header.append(label, document.createTextNode(' '), time);
@@ -790,7 +798,12 @@ function addFeedItem(type, message, details) {
     const data = document.createElement('pre');
     data.className = 'task-data';
     data.textContent = typeof details === 'string' ? details : JSON.stringify(details, null, 2);
-    item.appendChild(data);
+    const raw = document.createElement('details');
+    raw.className = 'raw-details';
+    const summary = document.createElement('summary');
+    summary.textContent = 'Technical details';
+    raw.append(summary, data);
+    item.appendChild(raw);
   }
   feed.insertBefore(item, feed.firstChild);
 }
@@ -886,7 +899,7 @@ async function resolveApproval(approvalId, approved) {
       const card = document.getElementById('card-appr-' + approvalId);
       if (card) card.remove();
       updateApprovalCount();
-      addFeedItem('system-success', 'Task state: COMPLETED — ' + String(result.message || 'Review result evidence.'), result.data);
+      addFeedItem('system-success', window.JarvisPlainWords.describeResult(String(result.message || 'The approved task completed.'), result.data), result.data);
       setPipeline({ sent: 'done', policy: 'done', approval: 'done', verify: 'done' }, 'Approved, executed, and verified by the host.');
     } else if (['FAILED', 'REJECTED', 'EXPIRED', 'CANCELLED', 'PARTIAL', 'AWAITING_RECOVERY'].includes(result.state)) {
       const card = document.getElementById('card-appr-' + approvalId);
@@ -907,7 +920,7 @@ async function resolveApproval(approvalId, approved) {
 
 function updateApprovalCount() {
   const count = document.querySelectorAll('.approval-card').length;
-  document.getElementById('approval-count').innerText = `${count} Pending`;
+  document.getElementById('approval-count').innerText = count ? `${count} waiting` : 'None waiting';
   if (count === 0) {
     document.getElementById('no-approvals-msg').classList.remove('hidden');
   }
@@ -1108,7 +1121,7 @@ async function fetchAuditLogs() {
       stream.replaceChildren();
       const notice = document.createElement('div');
       notice.className = 'audit-entry';
-      notice.textContent = 'Audit access requires DEVICE_MANAGE permission.';
+      notice.textContent = 'Only an owner device can see the activity log.';
       stream.appendChild(notice);
       return;
     }
@@ -1126,8 +1139,13 @@ async function fetchAuditLogs() {
       time.textContent = '[' + timeStr + ']';
       const event = document.createElement('span');
       event.className = 'event';
-      event.textContent = String(r.eventType || 'EVENT');
-      entry.append(time, document.createTextNode(' '), event, document.createTextNode(': ' + JSON.stringify(r.details || {})));
+      event.textContent = window.JarvisPlainWords.describeEvent(r.eventType, r.details);
+      const raw = document.createElement('details');
+      raw.className = 'raw-details';
+      const summary = document.createElement('summary');
+      summary.textContent = 'Details';
+      raw.append(summary, document.createTextNode(String(r.eventType || '') + ' ' + JSON.stringify(r.details || {})));
+      entry.append(time, document.createTextNode(' '), event, raw);
       stream.appendChild(entry);
     });
   } catch {
