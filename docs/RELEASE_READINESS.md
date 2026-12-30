@@ -6,7 +6,7 @@
 
 ## Update — 2026-12-30
 
-**Not a full GO:** device, voice and signed-in acceptance are open. Version `b2094f12` was promoted to `main` and deployed to the Oracle server on 2026-12-29 with owner approval. Automated tests in CI: 1,309 passed, 0 failed, 2 skipped. What is finalised, tested and still pending is listed in [PROJECT_STATUS.md](PROJECT_STATUS.md#testing-status--2026-12-30). Where the gate table below differs, this update is newer.
+**Not a full GO:** device, voice and signed-in acceptance are open. Version `8bae7430` was promoted to `main` and deployed to the Oracle server on 2026-12-30 with owner approval. Automated tests in CI: 1,318 passed, 0 failed, 2 skipped. What is finalised, tested and still pending is listed in [PROJECT_STATUS.md](PROJECT_STATUS.md#testing-status--2026-12-30). Where the gate table below differs, this update is newer.
 
 | Gate | State | Evidence |
 |---|---|---|
