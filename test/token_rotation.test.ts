@@ -249,7 +249,10 @@ test('replacing the settings file keeps its owner-only access rules', { skip: pr
   writeFileSync(plain, 'A=1');
   // The rule deploy/local/install.ps1 sets.
   icacls(path, '/inheritance:r', '/grant:r', `${process.env.USERNAME}:(F)`);
+  // Where new files start with rules of their own (CI), that command leaves SYSTEM and Administrators in place: remove them.
+  icacls(path, '/remove:g', '*S-1-5-18', '*S-1-5-32-544');
   const rules = icacls(path);
+  assert.equal(rules.match(/:\(/g)?.length, 1, `only the owner may open the file before the test: ${rules}`);
   // Who may do what, whether the rule is the file's own or inherited (Windows may record the same rule either way).
   const access = (file: string) => [...new Set(icacls(file).split('\n').map((line) => line.replace('(I)', '').trim()))].sort();
   const inherited = access(plain);
