@@ -1,0 +1,12 @@
+[Unit]
+Description=Daily JARVIS state backup
+
+[Timer]
+# 20:30 UTC is 02:00 in India.
+OnCalendar=*-*-* 20:30:00 UTC
+RandomizedDelaySec=5min
+# Runs at the next boot if the VM was off at that time.
+Persistent=true
+
+[Install]
+WantedBy=timers.target

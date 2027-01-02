@@ -11,6 +11,7 @@ import { existsSync, mkdirSync, rmSync, statSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { renameWithRetry } from '../core/atomicRename.js';
 import { ColumnCipher } from './columnCipher.js';
+import type { DeletionLedger, MirroredKind, MirrorStoreName } from './deletionLedger.js';
 import { MIGRATIONS, type Migration } from './migrations.js';
 import type {
   ApprovalRecordRow, BatchRecord, ExportBundle, LearningEventRecord, ListOptions, MemoryItemRecord, MetricRecord,
@@ -98,6 +99,43 @@ class SqliteTable<T extends { id: string }> implements RecordTable<T> {
   }
 }
 
+/** Tables copied to a database mirror. Every deletion from them is recorded for the mirrors. */
+const MIRRORED_TABLES = ['memory_items', 'approvals', 'batches', 'learning_events'] as const satisfies readonly MirroredKind[];
+
+/**
+ * Deletion records are written by triggers, so no delete path can forget one and the record commits with the deletion.
+ * Deliberately not a numbered migration: an older build refuses a newer schema version, which would block a rollback,
+ * while an extra table and triggers keep working under it.
+ */
+function installDeletionLedger(db: DatabaseSync): DeletionLedger {
+  db.exec("CREATE TABLE IF NOT EXISTS mirror_deletions (kind TEXT NOT NULL, id TEXT NOT NULL, deleted_at INTEGER NOT NULL, done TEXT NOT NULL DEFAULT '', PRIMARY KEY (kind, id))");
+  const present = new Set((db.prepare("SELECT name FROM sqlite_master WHERE type = 'table'").all() as Array<{ name: string }>).map((row) => row.name));
+  for (const table of MIRRORED_TABLES) {
+    if (!present.has(table)) continue;
+    db.exec(`CREATE TRIGGER IF NOT EXISTS ${table}_deleted AFTER DELETE ON ${table} BEGIN
+        INSERT OR REPLACE INTO mirror_deletions (kind, id, deleted_at) VALUES ('${table}', OLD.id, CAST((julianday('now') - 2440587.5) * 86400000 AS INTEGER)); END;
+      CREATE TRIGGER IF NOT EXISTS ${table}_recreated AFTER INSERT ON ${table} BEGIN
+        DELETE FROM mirror_deletions WHERE kind = '${table}' AND id = NEW.id; END;`);
+  }
+  const doneBy = (store: MirrorStoreName) => `%,${store},%`;
+  return {
+    pending: (store) => (db.prepare('SELECT kind, id, deleted_at FROM mirror_deletions WHERE done NOT LIKE ? ORDER BY deleted_at').all(doneBy(store)) as Array<{ kind: MirroredKind; id: string; deleted_at: number }>)
+      .map((row) => ({ kind: row.kind, id: row.id, deletedAt: Number(row.deleted_at) })),
+    acknowledge: (store, tombstones) => {
+      const update = db.prepare("UPDATE mirror_deletions SET done = done || ? WHERE kind = ? AND id = ? AND deleted_at = ? AND done NOT LIKE ?");
+      db.exec('BEGIN IMMEDIATE');
+      try {
+        for (const item of tombstones) update.run(`,${store},`, item.kind, item.id, item.deletedAt, doneBy(store));
+        db.exec('COMMIT');
+      } catch (error) { db.exec('ROLLBACK'); throw error; }
+    },
+    prune: (stores, before) => {
+      if (!stores.length) return;
+      db.prepare(`DELETE FROM mirror_deletions WHERE deleted_at < ? AND ${stores.map(() => 'done LIKE ?').join(' AND ')}`).run(before, ...stores.map(doneBy));
+    },
+  };
+}
+
 export interface SqliteRepositoryOptions {
   /** Database file path, or ':memory:'. */
   path: string;
@@ -114,6 +152,7 @@ export class SqliteRepository implements StorageRepository {
   readonly batches: RecordTable<BatchRecord>;
   readonly learningEvents: RecordTable<LearningEventRecord>;
   readonly metrics: RecordTable<MetricRecord>;
+  readonly deletions: DeletionLedger;
   private readonly db: DatabaseSync;
   private depth = 0;
 
@@ -124,6 +163,7 @@ export class SqliteRepository implements StorageRepository {
     this.db = new DatabaseSync(this.location);
     this.db.exec('PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 3000;');
     try { this.migrate(options.migrations ?? MIGRATIONS); } catch (error) { this.db.close(); throw error; }
+    this.deletions = installDeletionLedger(this.db);
     this.memoryItems = new SqliteTable<MemoryItemRecord>(this.db, cipher, SPECS.memoryItems);
     this.approvals = new SqliteTable<ApprovalRecordRow>(this.db, cipher, SPECS.approvals);
     this.batches = new SqliteTable<BatchRecord>(this.db, cipher, SPECS.batches);

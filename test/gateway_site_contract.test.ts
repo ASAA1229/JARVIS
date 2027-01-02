@@ -8,13 +8,13 @@ import { SiteAiGateway, type ModelEndpoint } from '../src/gateway/siteAiGateway.
 import { SiteClientStore } from '../src/gateway/siteClientStore.js';
 
 /**
- * Contract with Portfolio (src/lib/ai-provider.ts + src/routes/api/chat.ts): loopback POST /v1/chat/completions,
+ * Contract with a website client: loopback POST /v1/chat/completions,
  * bearer site key (jrv_<12 hex>_<43>), X-Jarvis-Profile header + jarvis_profile body, streaming SSE deltas.
  */
 const endpoint: ModelEndpoint = { baseUrl: 'http://model.test/v1', model: 'local-test-model' };
-const PORTFOLIO_KEY = /^jrv_[a-f0-9]{12}_[A-Za-z0-9_-]{43}$/;
+const SITE_KEY = /^jrv_[a-f0-9]{12}_[A-Za-z0-9_-]{43}$/;
 
-describe('JARVIS gateway contract with Portfolio', () => {
+describe('JARVIS gateway contract with a website client', () => {
   let dir: string;
   let gateway: SiteAiGateway;
   let base: string;
@@ -22,9 +22,9 @@ describe('JARVIS gateway contract with Portfolio', () => {
   let upstreamCalls = 0;
 
   beforeEach(async () => {
-    dir = mkdtempSync(join(tmpdir(), 'jarvis-portfolio-contract-'));
+    dir = mkdtempSync(join(tmpdir(), 'jarvis-site-contract-'));
     const store = new SiteClientStore(join(dir, 'site-clients.json'));
-    key = store.create('portfolio', { requestsPerMinute: 30 }, ['ammu']).apiKey;
+    key = store.create('example-site', { requestsPerMinute: 30 }, ['main-profile']).apiKey;
     upstreamCalls = 0;
     const fakeFetch = (async () => {
       upstreamCalls++;
@@ -40,8 +40,8 @@ describe('JARVIS gateway contract with Portfolio', () => {
     rmSync(dir, { recursive: true, force: true });
   });
 
-  // Same body/headers Portfolio's aiProvider builds.
-  const portfolioCall = (profile: string, headerProfile: string | null = profile, requestId = 'req-12345678') => fetch(`${base}/v1/chat/completions`, {
+  // Same body/headers a website client sends.
+  const siteCall = (profile: string, headerProfile: string | null = profile, requestId = 'req-12345678') => fetch(`${base}/v1/chat/completions`, {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
@@ -55,12 +55,12 @@ describe('JARVIS gateway contract with Portfolio', () => {
     }),
   });
 
-  test('issued site keys match the key format Portfolio accepts', () => {
-    assert.match(key, PORTFOLIO_KEY);
+  test('issued site keys match the documented key format', () => {
+    assert.match(key, SITE_KEY);
   });
 
   test('streams choices[0].delta.content chunks ending with [DONE] and echoes the request id', async () => {
-    const response = await portfolioCall('ammu');
+    const response = await siteCall('main-profile');
     assert.equal(response.status, 200);
     assert.match(response.headers.get('content-type') ?? '', /text\/event-stream/);
     assert.equal(response.headers.get('x-request-id'), 'req-12345678');
@@ -70,9 +70,9 @@ describe('JARVIS gateway contract with Portfolio', () => {
     assert.equal(text, 'Hello from JARVIS');
   });
 
-  test('a key scoped to the ammu profile rejects other or missing profiles before any model call', async () => {
-    assert.equal((await portfolioCall('someone-else')).status, 403);
-    assert.equal((await portfolioCall('ammu', 'someone-else')).status, 400);
+  test('a key scoped to one profile rejects other or missing profiles before any model call', async () => {
+    assert.equal((await siteCall('someone-else')).status, 403);
+    assert.equal((await siteCall('main-profile', 'someone-else')).status, 400);
     const noProfile = await fetch(`${base}/v1/chat/completions`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${key}` },
@@ -85,8 +85,8 @@ describe('JARVIS gateway contract with Portfolio', () => {
   test('chat cannot request tools, so it cannot trigger automation', async () => {
     const response = await fetch(`${base}/v1/chat/completions`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${key}`, 'X-Jarvis-Profile': 'ammu' },
-      body: JSON.stringify({ jarvis_profile: 'ammu', tools: [{ type: 'function' }], messages: [{ role: 'user', content: 'Hi' }] }),
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${key}`, 'X-Jarvis-Profile': 'main-profile' },
+      body: JSON.stringify({ jarvis_profile: 'main-profile', tools: [{ type: 'function' }], messages: [{ role: 'user', content: 'Hi' }] }),
     });
     assert.equal(response.status, 400);
     assert.equal(upstreamCalls, 0);

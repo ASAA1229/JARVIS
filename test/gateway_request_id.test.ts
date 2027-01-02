@@ -18,7 +18,7 @@ describe('site AI gateway X-Request-ID correlation (ASAA ecosystem contract v1)'
   beforeEach(async () => {
     dir = mkdtempSync(join(tmpdir(), 'jarvis-gateway-reqid-'));
     const store = new SiteClientStore(join(dir, 'site-clients.json'));
-    key = store.create('portfolio', { requestsPerMinute: 50, maxOutputTokens: 300 }).apiKey;
+    key = store.create('example-site', { requestsPerMinute: 50, maxOutputTokens: 300 }).apiKey;
     // Mock upstream model: no network.
     const fakeFetch = (async () => Response.json({ choices: [{ message: { role: 'assistant', content: 'ok' }, finish_reason: 'stop' }] })) as typeof fetch;
     gateway = new SiteAiGateway({ store, audit: new AuditLogger(join(dir, 'audit.log')), modelEndpoint: () => endpoint, fetchImpl: fakeFetch });
