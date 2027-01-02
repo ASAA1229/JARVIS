@@ -50,3 +50,10 @@
 ## Completion rule
 
 Use the five evidence states in PROJECT_STATUS.md. CI success on one branch does not establish physical-device acceptance or release readiness.
+
+
+## Organization-wide scope and evidence sync — 2027-01-02
+
+Latest main evidence head observed: 35d65842. PR #205 remains open. Issue #175 keeps authenticated laptop-core connectivity and secure device enrollment as an acceptance blocker.
+
+Review date: 2027-01-02. Open pull requests remain proposed work until merged and verified. Epic state, completion and release readiness remain evidence-gated.
