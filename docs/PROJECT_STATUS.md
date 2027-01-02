@@ -141,3 +141,15 @@ Four documentation-only commits advanced `new` to `a971b42e165760e0d5a35dff06765
 - PRs #150 (`new → dev`) and #151 (`dev → main`) opened at 23:58 IST. Organization gates #96/#97 (runs 50360737135/50360739585) failed for missing owner authorization/body sections; labels remain empty. The PRs merged on 2026-12-19 at 00:45 IST, outside the reporting window.
 - Current snapshot: `new` head `8e349251` (PR #152 merged at 02:38 IST) has CI #1520 / run 50388680500 passing. PR #153 is open; CI #1522 / run 50397219380 and Organization gates #100 / run 50397219933 passed. Vercel preview `dpl_HRm5myjs8uPB2yJWudYNBDzVfp3B` is READY at 03:29 IST. `main` head `792574d5` has Vercel production `dpl_GBJYE2ePEy3S9qPyLXawGKA7tVXE` READY at 00:45 IST; no GitHub Actions run was found on this exact main SHA.
 - Overall remains 54.2%; physical Android/iOS device acceptance, voice/wake behavior, extension-host, safe-action end-to-end and release/rollback acceptance remain open.
+
+
+## Organization-wide documentation sync — 2027-01-02
+**Repository:** `ASAA1229/JARVIS`  
+**Default branch:** `main`  
+**Latest observed main commit:** `35d65842` (latest commit date 2026-12-30).  
+**Review basis:** GitHub default-branch commit history, open pull requests and open issues queried 2027-01-02.
+
+- PR #205 — data safety, mirrored deletions, owner-token rotation and VM backup scripts; open against `new`.
+- Issue #175 — laptop-core connectivity and secure device enrollment remain unverified. The 2026-12-27 read-only check found the UI available but the core disconnected/reconnecting and secure enrollment not configured. Do not bypass enrollment or enable privileged actions before authenticated enrollment is verified.
+
+**Status interpretation:** Open pull requests are proposed work, not merged implementation. No epic state, completion score or release state is upgraded by this sync alone. Preserve existing feature and test evidence; re-evaluate each epic only when its acceptance criteria have new merged and verified evidence.
