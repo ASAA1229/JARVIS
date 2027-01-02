@@ -38,3 +38,10 @@ Do not release. First resolve PR #147 browser smoke, complete extension-host and
 ## Monitoring addendum — 2026-12-19 (reporting window 2026-12-18)
 
 **Decision remains NO-GO for the cross-device JARVIS release.** Vercel production companion deployment `dpl_GBJYE2ePEy3S9qPyLXawGKA7tVXE` is READY as a static site; PR #153 preview and CI/gates pass. The previous-day CI #1516 passed browser smoke via Edge fallback, but Playwright Chromium headless-shell remains unprovisioned and extension-host was skipped. Physical Android enrollment/authenticator, iOS, wake/microphone/interruption, local-first memory privacy, safe-action approvals, rollback and exact-candidate owner approval remain NOT VERIFIED. Jenkins execution is NOT VERIFIED; Nexus remains paused paid integration, not a blocker.
+
+
+## Readiness evidence sync — 2027-01-02
+
+Current review 2027-01-02: latest main head 35d65842. Issue #175 remains open; authenticated device enrollment and laptop-core connectivity are not verified. Keep privileged device actions and release readiness blocked until enrollment, live acceptance and recovery evidence pass.
+
+No release state is changed by this documentation sync.
