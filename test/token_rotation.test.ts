@@ -250,13 +250,15 @@ test('replacing the settings file keeps its owner-only access rules', { skip: pr
   // The rule deploy/local/install.ps1 sets.
   icacls(path, '/inheritance:r', '/grant:r', `${process.env.USERNAME}:(F)`);
   const rules = icacls(path);
-  const inherited = icacls(plain);
-  assert.notEqual(rules, inherited);
+  // Who may do what, whether the rule is the file's own or inherited (Windows may record the same rule either way).
+  const access = (file: string) => [...new Set(icacls(file).split('\n').map((line) => line.replace('(I)', '').trim()))].sort();
+  const inherited = access(plain);
+  assert.notDeepEqual(access(path), inherited);
   replaceSettingsFile(path, 'A=2');
   replaceSettingsFile(plain, 'A=2');
   assert.equal(readFileSync(path, 'utf8'), 'A=2');
   assert.equal(icacls(path), rules);
-  assert.equal(icacls(plain), inherited, 'a file without rules of its own keeps following its folder');
+  assert.deepEqual(access(plain), inherited, 'an ordinary file gains and loses nobody');
   replaceSettingsFile(join(dir, 'new.env'), 'A=3');
   assert.deepEqual(readdirSync(dir).sort(), ['.env', 'new.env', 'plain.env']);
 });

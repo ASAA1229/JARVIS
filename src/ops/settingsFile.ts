@@ -16,7 +16,7 @@ function copyWindowsAccess(from: string, to: string): void {
   try {
     // A minimal environment: this process holds the owner token in its own.
     execFileSync(join(root, 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe'), ['-NoProfile', '-NonInteractive', '-Command', COPY_ACCESS],
-      { env: { SystemRoot: root, JARVIS_ACL_FROM: resolve(from), JARVIS_ACL_TO: resolve(to) }, stdio: 'ignore', timeout: 60_000, windowsHide: true });
+      { env: { SystemRoot: root, JARVIS_ACL_FROM: resolve(from), JARVIS_ACL_TO: resolve(to) }, stdio: 'ignore', timeout: 120_000, windowsHide: true });
   } catch { throw new Error(`The access rules of ${from} could not be kept, so the file was not changed.`); }
 }
 
