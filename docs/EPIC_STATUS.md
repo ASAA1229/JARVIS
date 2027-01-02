@@ -42,3 +42,12 @@ Overall remains **54.2%** (JARVIS-EPIC-01 through -05 PARTIALLY COMPLETE at 0.50
 - Issue #175 — laptop-core connectivity and secure device enrollment remain unverified. The 2026-12-27 read-only check found the UI available but the core disconnected/reconnecting and secure enrollment not configured. Do not bypass enrollment or enable privileged actions before authenticated enrollment is verified.
 
 **Status interpretation:** Open pull requests are proposed work, not merged implementation. No epic state, completion score or release state is upgraded by this sync alone. Preserve existing feature and test evidence; re-evaluate each epic only when its acceptance criteria have new merged and verified evidence.
+
+## Organization-wide epic and pending-work sync — 2027-01-02
+
+**Latest observed main commit:** recorded in the repository project-status document.  
+**Review basis:** GitHub default-branch commit history, open pull requests and open issues queried 2027-01-02.
+
+JARVIS latest main commit 35d65842. PR #205 remains open. Issue #175 remains a critical acceptance blocker: secure device enrollment and laptop-core connectivity are unverified.
+
+**Evidence rule:** No epic score or state is changed by an open PR, a planned task or a code-only merge. Retain each acceptance item until the required tests, runtime/business validation and owner approval are evidenced.
