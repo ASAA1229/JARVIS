@@ -49,10 +49,10 @@ test('memory changes are submitted for owner approval, never applied directly', 
 test('stale base versions become conflicts; identical content is a no-op; replays are duplicates', async () => {
   const { dir, sync, phone, memory, submitted } = setup();
   try {
-    const record = memory.save('project', 'Portfolio on Cloudflare');
+    const record = memory.save('project', 'Website on Cloudflare');
     const stale = await sync.push(phone, 's', { changes: [
-      change(1, { op: 'memory.update', memoryId: record.id, baseUpdatedAt: record.updatedAt - 1, content: 'Portfolio on Vercel' }),
-      change(2, { op: 'memory.update', memoryId: record.id, baseUpdatedAt: record.updatedAt - 1, content: 'Portfolio on Cloudflare' }),
+      change(1, { op: 'memory.update', memoryId: record.id, baseUpdatedAt: record.updatedAt - 1, content: 'Website on Vercel' }),
+      change(2, { op: 'memory.update', memoryId: record.id, baseUpdatedAt: record.updatedAt - 1, content: 'Website on Cloudflare' }),
     ] });
     assert.deepEqual(stale.results.map((r) => r.outcome), ['conflict', 'no_op']);
     assert.equal(submitted.length, 0);

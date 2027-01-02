@@ -29,7 +29,7 @@ describe('JARVIS site AI gateway', () => {
     dir = mkdtempSync(join(tmpdir(), 'jarvis-gateway-'));
     store = new SiteClientStore(join(dir, 'site-clients.json'));
     audit = new AuditLogger(join(dir, 'audit.log'));
-    key = store.create('portfolio', { requestsPerMinute: 10, maxOutputTokens: 300 }).apiKey;
+    key = store.create('example-site', { requestsPerMinute: 10, maxOutputTokens: 300 }).apiKey;
     upstreamCalls = [];
     model = endpoint;
     upstream = () => Response.json({ choices: [{ message: { role: 'assistant', content: 'Hello from JARVIS' }, finish_reason: 'stop' }] });
@@ -65,7 +65,7 @@ describe('JARVIS site AI gateway', () => {
     assert.equal((await chat(hello, null)).status, 401);
     assert.equal((await chat(hello, key.slice(0, -1) + (key.endsWith('A') ? 'B' : 'A'))).status, 401);
     assert.equal((await chat(hello, 'sk-not-a-jarvis-key')).status, 401);
-    store.revoke('portfolio');
+    store.revoke('example-site');
     const revoked = await chat(hello);
     assert.equal(revoked.status, 401);
     assert.equal(revoked.headers.get('www-authenticate'), 'Bearer');
@@ -145,7 +145,7 @@ describe('JARVIS site AI gateway', () => {
     await chat({ messages: [{ role: 'user', content: 'my private question about salary' }] });
     const records = audit.getRecords().filter((record) => record.eventType === 'SITE_AI_REQUEST');
     assert.equal(records.length, 1);
-    assert.equal(records[0]?.details['site'], 'portfolio');
+    assert.equal(records[0]?.details['site'], 'example-site');
     assert.equal(records[0]?.details['status'], 200);
     const log = readFileSync(join(dir, 'audit.log'), 'utf8');
     assert.equal(log.includes('private question'), false);
@@ -157,8 +157,8 @@ describe('JARVIS site AI gateway', () => {
     const file = readFileSync(join(dir, 'site-clients.json'), 'utf8');
     assert.equal(file.includes(key), false);
     const reloaded = new SiteClientStore(join(dir, 'site-clients.json'));
-    assert.equal(reloaded.authenticate(key)?.name, 'portfolio');
-    assert.throws(() => reloaded.create('portfolio'), /already exists/);
+    assert.equal(reloaded.authenticate(key)?.name, 'example-site');
+    assert.throws(() => reloaded.create('example-site'), /already exists/);
     assert.throws(() => reloaded.create('Bad Name!'), /lowercase/);
   });
 

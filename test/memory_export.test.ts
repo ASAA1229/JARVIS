@@ -55,7 +55,7 @@ after(async () => {
 test('owner device can export memories as a portable JSON download', async () => {
   const memory = server.getService().personalMemory!;
   memory.save('preference', 'Prefers dark mode in every editor');
-  memory.save('project', 'Portfolio deploys on Cloudflare', 30);
+  memory.save('project', 'Website deploys on Cloudflare', 30);
   const owner = enroll([Permission.SYSTEM_INFO_READ, Permission.DEVICE_MANAGE]);
 
   const response = await signedGet('/api/memory/export', owner);
@@ -64,7 +64,7 @@ test('owner device can export memories as a portable JSON download', async () =>
   const body = await response.json() as { format: string; version: number; records: Array<{ content: string; createdAt: string; expiresAt?: string }> };
   assert.equal(body.format, 'jarvis-personal-memory-export');
   assert.equal(body.version, 1);
-  assert.deepEqual(body.records.map((record) => record.content).sort(), ['Portfolio deploys on Cloudflare', 'Prefers dark mode in every editor']);
+  assert.deepEqual(body.records.map((record) => record.content).sort(), ['Prefers dark mode in every editor', 'Website deploys on Cloudflare']);
   assert.ok(body.records.every((record) => !Number.isNaN(Date.parse(record.createdAt))));
   assert.equal(body.records.filter((record) => record.expiresAt).length, 1);
 

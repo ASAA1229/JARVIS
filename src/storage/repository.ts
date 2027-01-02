@@ -7,6 +7,8 @@
  * owner approves a driver dependency.
  */
 
+import type { DeletionLedger } from './deletionLedger.js';
+
 export type Scalar = string | number | null;
 
 export interface ListOptions {
@@ -131,6 +133,8 @@ export interface StorageRepository {
   readonly batches: RecordTable<BatchRecord>;
   readonly learningEvents: RecordTable<LearningEventRecord>;
   readonly metrics: RecordTable<MetricRecord>;
+  /** Deletions the database mirrors still have to apply. */
+  readonly deletions: DeletionLedger;
   schemaVersion(): number;
   transaction<R>(work: () => R): R;
   /** Consistent copy of the database file. Sensitive columns stay encrypted in the copy. */

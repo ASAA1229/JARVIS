@@ -61,7 +61,7 @@ type ChatRole = 'system' | 'user' | 'assistant';
 interface ChatMessage { role: ChatRole; content: string }
 interface ChatRequest { messages: ChatMessage[]; stream: boolean; maxTokens: number; temperature?: number; profile?: string }
 
-/** Profile ids a site may scope a request to (e.g. portfolio profiles). */
+/** Profile ids a site may scope a request to. */
 export const PROFILE_PATTERN = /^[a-z0-9][a-z0-9-]{0,39}$/;
 /** Header a site may use instead of the `jarvis_profile` body field. */
 export const PROFILE_HEADER = 'x-jarvis-profile';

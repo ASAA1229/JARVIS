@@ -4,11 +4,11 @@ import { readFileSync } from 'node:fs';
 import { REQUEST_ID_PATTERN } from '../src/gateway/siteAiGateway.js';
 import { validateSchema } from './helpers/jsonSchemaSubset.js';
 
-// Drift guard for the vendored ASAA ecosystem registry: the same file is vendored in ASAA, JARVIS, Templates,
-// Configuration and cloud, and every project checks its copy against the shared registry schema.
+// Drift guard for the vendored ASAA ecosystem registry: the same file is vendored in ASAA, JARVIS, Configuration
+// and cloud, and every project checks its copy against the shared registry schema.
 const read = (name: string) => JSON.parse(readFileSync(new URL(`../contracts/asaa-ecosystem/v1/${name}`, import.meta.url), 'utf8')) as Record<string, any>;
 const registry = read('ecosystem-registry.json');
-const ALL_PROJECTS = ['ASAA', 'CLOUD', 'CONFIGURATION', 'JARVIS', 'TEMPLATES'];
+const ALL_PROJECTS = ['ASAA', 'CLOUD', 'CONFIGURATION', 'JARVIS'];
 
 test('vendored ecosystem registry is valid against the registry schema', () => {
   assert.deepEqual(validateSchema(read('ecosystem-registry.schema.json'), registry), []);
