@@ -12,6 +12,7 @@
 import { createHash, createHmac, scryptSync, timingSafeEqual } from 'node:crypto';
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
+import { writeRestoreMarker } from '../persistence/restoreMarker.js';
 
 const NAME = /^[A-Za-z0-9][A-Za-z0-9._-]{0,119}$/;
 const MAX_TOTAL_BYTES = 256 * 1024 * 1024;
@@ -102,6 +103,7 @@ export function restoreBackup(archiveFile: string, targetDirectory: string, toke
       writeFileSync(tmp, Buffer.from(file.dataBase64, 'base64'), { mode: 0o600 });
       staged.push({ tmp, final: join(targetDirectory, file.name) });
     }
+    writeRestoreMarker(targetDirectory, 'backup', archive.files.map((f) => f.name));
     for (const item of staged) renameSync(item.tmp, item.final);
   } catch (error) {
     for (const item of staged) rmSync(item.tmp, { force: true });

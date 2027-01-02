@@ -7,6 +7,7 @@
 import { createHash } from 'node:crypto';
 import mysql from 'mysql2/promise';
 import { ColumnCipher } from '../storage/columnCipher.js';
+import { ENCRYPTED_COLUMNS, RELATIONAL_TABLES, encryptedColumn, rowVersion, type ComparedKind, type EncryptedCell, type RelationalKind } from './encryptedCells.js';
 import type { StudioConversation } from '../studio/studioStore.js';
 
 export const MYSQL_MIGRATIONS: Array<{ version: number; statements: string[] }> = [
@@ -37,20 +38,24 @@ export interface ConversationRow { id: string; title: string; createdAt: number;
 export interface ApprovalRow { id: string; queue: string; itemId: string; status: string; batchId?: string | undefined; summary?: string | undefined; createdAt: number }
 export interface CaptureRow { id: string; status: string; source?: string | undefined; keyId?: string | undefined; receivedAt: string; prompt?: string | undefined }
 
+export const MYSQL_CIPHER_PURPOSE = 'JARVIS-DB-MYSQL-V1';
+
 export class MySqlStore {
   private pool?: mysql.Pool;
   private readonly cipher: ColumnCipher;
   readonly database: string;
 
   constructor(private readonly url: string, ownerControlToken: string) {
-    this.cipher = new ColumnCipher(ownerControlToken, 'JARVIS-DB-MYSQL-V1');
+    this.cipher = new ColumnCipher(ownerControlToken, MYSQL_CIPHER_PURPOSE);
     this.database = new URL(url).pathname.slice(1);
   }
 
   /** Creates the database when missing, then applies pending migrations. */
   async connect(): Promise<void> {
     const parsed = new URL(this.url);
-    const base = { host: parsed.hostname, port: Number(parsed.port || 3306), user: decodeURIComponent(parsed.username), password: decodeURIComponent(parsed.password), connectTimeout: 4000 };
+    const base = { host: parsed.hostname, port: Number(parsed.port || 3306), user: decodeURIComponent(parsed.username), password: decodeURIComponent(parsed.password), connectTimeout: 4000,
+      // MySQL 8 password sign-in asks for the server key when there is no TLS. On loopback nobody can swap it; elsewhere it stays off.
+      ...(['127.0.0.1', 'localhost', '[::1]'].includes(parsed.hostname) ? { allowPublicKeyRetrieval: true } : {}) };
     const admin = await mysql.createConnection(base);
     try { await admin.query(`CREATE DATABASE IF NOT EXISTS \`${this.database}\` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci`); }
     finally { await admin.end(); }
@@ -137,7 +142,7 @@ export class MySqlStore {
   async countApprovals(): Promise<number> { const [r] = await this.p().query('SELECT COUNT(*) AS n FROM approvals'); return Number((r as Array<{ n: number }>)[0]?.n ?? 0); }
   async upsertCapture(c: CaptureRow): Promise<void> {
     await this.p().query(
-      'INSERT INTO ide_captures (id, status, source, key_id, received_at, prompt_enc) VALUES (?,?,?,?,?,?) ON DUPLICATE KEY UPDATE status=VALUES(status)',
+      'INSERT INTO ide_captures (id, status, source, key_id, received_at, prompt_enc) VALUES (?,?,?,?,?,?) ON DUPLICATE KEY UPDATE status=VALUES(status), prompt_enc=VALUES(prompt_enc)',
       [c.id, c.status, c.source ?? null, c.keyId ?? null, c.receivedAt, c.prompt ? this.cipher.encrypt(c.prompt, `cap.prompt.${c.id}`) : null],
     );
   }
@@ -147,6 +152,73 @@ export class MySqlStore {
       id: String(r.id), status: String(r.status), source: r.source ? String(r.source) : undefined, keyId: r.key_id ? String(r.key_id) : undefined,
       receivedAt: String(r.received_at), prompt: r.prompt_enc ? this.cipher.decrypt(String(r.prompt_enc), `cap.prompt.${String(r.id)}`) : undefined,
     }));
+  }
+  /** id -> version of the stored row, to skip rows that have not changed. A row that cannot be opened is left out. */
+  async rowVersions(kind: ComparedKind): Promise<Map<string, string>> {
+    const { table, column, label } = encryptedColumn(RELATIONAL_TABLES[kind]);
+    const versions = new Map<string, string>();
+    for (let after = ''; ;) {
+      const [result] = await this.p().query(
+        `SELECT id, status, ${kind === 'approvals' ? 'batch_id' : 'NULL AS batch_id'}, ${column} AS value FROM ${table} WHERE id > ? ORDER BY id LIMIT 200`, [after]);
+      const rows = result as Array<{ id: string; status: string; batch_id: string | null; value: string | null }>;
+      for (const row of rows) {
+        try { versions.set(row.id, rowVersion(row.status, row.batch_id, row.value === null ? null : this.cipher.decrypt(row.value, `${label}.${row.id}`))); }
+        catch { /* written with another token: upload it again */ }
+      }
+      if (rows.length < 200) return versions;
+      after = rows[rows.length - 1]!.id;
+    }
+  }
+  async rowIds(kind: RelationalKind): Promise<string[]> {
+    const [rows] = await this.p().query(`SELECT id FROM ${RELATIONAL_TABLES[kind]}`);
+    return (rows as Array<{ id: string }>).map((r) => String(r.id));
+  }
+  /** Removes rows by id (a conversation goes with its messages). Ids that are already gone are not an error. */
+  async deleteRows(kind: RelationalKind, ids: readonly string[]): Promise<number> {
+    let removed = 0;
+    for (let i = 0; i < ids.length; i += 500) {
+      const chunk = ids.slice(i, i + 500);
+      const connection = await this.p().getConnection();
+      try {
+        await connection.beginTransaction();
+        if (kind === 'studio_conversations') await connection.query('DELETE FROM studio_messages WHERE conversation_id IN (?)', [chunk]);
+        const [result] = await connection.query(`DELETE FROM ${RELATIONAL_TABLES[kind]} WHERE id IN (?)`, [chunk]);
+        removed += (result as { affectedRows: number }).affectedRows;
+        await connection.commit();
+      } catch (error) {
+        await connection.rollback().catch(() => undefined);
+        throw error;
+      } finally {
+        connection.release();
+      }
+    }
+    return removed;
+  }
+  /** Stored rows exactly as they are (text columns still encrypted), with the table they came from. */
+  async rawRows(kind: RelationalKind, ids: readonly string[]): Promise<Array<{ table: string; row: Record<string, unknown> }>> {
+    if (!ids.length) return [];
+    const read = async (table: string, column: string) => {
+      const [rows] = await this.p().query(`SELECT * FROM ${table} WHERE ${column} IN (?)`, [ids]);
+      return (rows as Array<Record<string, unknown>>).map((row) => ({ table, row }));
+    };
+    return [...await read(RELATIONAL_TABLES[kind], 'id'), ...(kind === 'studio_conversations' ? await read('studio_messages', 'conversation_id') : [])];
+  }
+  /** Encrypted values for key rotation. */
+  async *encryptedCells(): AsyncGenerator<EncryptedCell> {
+    for (const { table, column, label } of ENCRYPTED_COLUMNS) {
+      for (let after = ''; ;) {
+        const [result] = await this.p().query(`SELECT id, ${column} AS value FROM ${table} WHERE ${column} IS NOT NULL AND id > ? ORDER BY id LIMIT 200`, [after]);
+        const rows = result as Array<{ id: string; value: string }>;
+        for (const row of rows) yield { scope: table, id: String(row.id), aad: `${label}.${String(row.id)}`, value: String(row.value) };
+        if (rows.length < 200) break;
+        after = String(rows[rows.length - 1]!.id);
+      }
+    }
+  }
+  /** Swaps one encrypted value, only if it is still the one that was read. */
+  async replaceCell(cell: EncryptedCell, value: string): Promise<void> {
+    const { table, column } = encryptedColumn(cell.scope);
+    await this.p().query(`UPDATE ${table} SET ${column} = ? WHERE id = ? AND ${column} = ?`, [value, cell.id, cell.value]);
   }
   async dropDatabaseForTests(): Promise<void> {
     if (!/^jarvis_test_/.test(this.database)) throw new Error('refusing to drop a non-test database');

@@ -17,6 +17,7 @@ import { redactText } from '../../learning/redaction.js';
 import { episodeToText, type StoredEpisode } from '../../learning/episodeStore.js';
 import type { MemoryManager } from '../memoryManager.js';
 import { PersonalMemoryStore, type MemoryCategory, type PersonalMemory } from '../personalMemoryStore.js';
+import { scrubDeletedText } from '../../storage/deletedText.js';
 import type { MemoryItemRecord, MemoryLayerName, StorageRepository } from '../../storage/repository.js';
 
 export const MEMORY_LAYERS: readonly MemoryLayerName[] = ['short_term', 'long_term', 'preference', 'project', 'organizational'];
@@ -202,17 +203,27 @@ export class MemoryLayers {
       if (!this.manager || !existing) return { removed: false, cascaded: { mirror: false } };
       this.manager.longTerm.delete(memoryId);
       this.manager.scrubDeleted(memoryId, existing.content);
-      for (const linked of this.repo.memoryItems.list({ where: { source: 'legacy:personal-memory' } })) {
-        if (linked.meta?.['personalMemoryId'] === memoryId) this.tombstone(linked);
-      }
+      this.forgetDeletedMemory(memoryId, existing.content);
       return { removed: true, cascaded: { mirror: true } };
     }
     const item = this.repo.memoryItems.get(id);
     if (!item || item.status === 'forgotten') return { removed: false, cascaded: { mirror: false } };
     const mirror = this.removeMirror(item).removed;
-    if (item.source && item.source !== 'layer-api') this.tombstone(item);
-    else this.repo.memoryItems.delete(id);
+    this.removeItem(item);
+    scrubDeletedText(this.repo, { itemIds: [id], text: item.status === 'rejected' ? undefined : item.content });
     return { removed: true, cascaded: { mirror } };
+  }
+
+  /** A personal memory was deleted: remove the layer items it came from or was copied to, and its text in approval history. */
+  forgetDeletedMemory(memoryId: string, content: string): void {
+    const linked = this.repo.memoryItems.list().filter((item) => item.meta?.['personalMemoryId'] === memoryId);
+    for (const item of linked) this.removeItem(item);
+    scrubDeletedText(this.repo, { itemIds: linked.map((item) => item.id), text: content });
+  }
+
+  private removeItem(item: MemoryItemRecord): void {
+    if (item.source && item.source !== 'layer-api') this.tombstone(item);
+    else this.repo.memoryItems.delete(item.id);
   }
 
   private tombstone(item: MemoryItemRecord): void {

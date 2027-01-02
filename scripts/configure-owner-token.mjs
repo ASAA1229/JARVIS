@@ -17,7 +17,7 @@ const isPlaceholder = !current || /^(?:REPLACE_|YOUR_|CHANGEME|PLACEHOLDER)/i.te
 const isValid = /^[A-Za-z0-9_-]{32,256}$/.test(current) && !isPlaceholder;
 
 if (isValid) {
-  console.log('JARVIS_OWNER_CONTROL_TOKEN is already configured; no change made.');
+  console.log('JARVIS_OWNER_CONTROL_TOKEN is already configured; no change made. To replace it and keep your data, stop JARVIS and run: npm run rotate-owner-token -- --apply');
   process.exit(0);
 }
 if (current && !isPlaceholder) {

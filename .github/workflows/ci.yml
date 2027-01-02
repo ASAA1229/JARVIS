@@ -179,10 +179,53 @@ jobs:
         run: npm run test:host
         working-directory: vscode-extension
 
+  database-mirrors:
+    # Round trips, deletion, purge and token rotation against throwaway database servers. The credentials exist only in this job.
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:18@sha256:6ffe8a1f493d046f17c6ba72238347d9b9c63bf90d1dd385ecee394942eaf8bc
+        env:
+          POSTGRES_PASSWORD: ci-throwaway
+        ports: ['5432:5432']
+        options: --health-cmd "pg_isready -U postgres" --health-interval 5s --health-timeout 5s --health-retries 20
+      mysql:
+        image: mysql:8.4@sha256:40cbe63f35f4ebcf8261d4bf3eceabce8a7d0043fef38b36315206a0c91a60ea
+        env:
+          MYSQL_ROOT_PASSWORD: ci-throwaway
+        ports: ['3306:3306']
+        options: --health-cmd "mysqladmin ping -h 127.0.0.1 -pci-throwaway" --health-interval 5s --health-timeout 5s --health-retries 30
+      mongo:
+        image: mongo:8@sha256:34be06c7f5c32c92e765027e9a06b6dd7765906e724a809e3e988155695bf236
+        ports: ['27017:27017']
+        options: --health-cmd "mongosh --quiet --eval 'db.runCommand({ping:1})'" --health-interval 5s --health-timeout 10s --health-retries 20
+    env:
+      JARVIS_TEST_POSTGRES_URL: postgresql://postgres:ci-throwaway@127.0.0.1:5432/postgres
+      JARVIS_TEST_MYSQL_URL: mysql://root:ci-throwaway@127.0.0.1:3306/mysql
+      JARVIS_TEST_MONGODB_URI: mongodb://127.0.0.1:27017/
+      JARVIS_REQUIRE_DB_TESTS: '1'
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v5
+      - name: Set up Node.js 24
+        uses: actions/setup-node@v5
+        with:
+          node-version: 24
+      - name: Install dependencies
+        run: npm install --no-audit --no-fund
+      - name: Database tests (files run in parallel)
+        env:
+          # test/persistence.test.ts reads the normal settings and creates its own jarvis_test_* databases.
+          JARVIS_POSTGRES_URL: ${{ env.JARVIS_TEST_POSTGRES_URL }}
+          JARVIS_MYSQL_URL: ${{ env.JARVIS_TEST_MYSQL_URL }}
+          MONGODB_URI: ${{ env.JARVIS_TEST_MONGODB_URI }}
+        run: node --test --import tsx test/persistence.test.ts test/mirror_deletion.test.ts test/token_rotation.test.ts test/vm_backup_pull.test.ts
+
   server-image:
     # deploy/oracle: the JARVIS core container for the cloud VM (linux/arm64 Oracle Ampere; amd64 for this smoke test).
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 40
     steps:
       - name: Checkout repository
         uses: actions/checkout@v5
@@ -196,6 +239,8 @@ jobs:
         env:
           EXPECT_REVISION: ${{ github.sha }}
         run: bash deploy/oracle/smoke-test.sh jarvis-core:local
+      - name: Backup, restore drill, rollback drill and token rotation in a throwaway deployment
+        run: bash deploy/oracle/backup/test.sh jarvis-core:local
       - name: Build server image for linux/arm64
         run: docker buildx build --platform linux/arm64 -f deploy/oracle/Dockerfile .
 

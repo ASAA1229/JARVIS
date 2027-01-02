@@ -43,6 +43,8 @@ function installShutdownHandlers(steps: Array<() => Promise<unknown> | unknown>)
 async function main() {
   loadLocalEnvironmentFile();
   const config = readRuntimeConfig();
+  const { settleRotation } = await import('./ops/rotationMarker.js');
+  settleRotation(config.deviceStatePath, config.ownerControlToken);
   // Database persistence (PostgreSQL/MySQL + MongoDB, optional): rebuild any state file missing locally BEFORE the
   // server opens its stores. Local files stay the working copy and the fallback if a database is down.
   const { readPersistenceConfig } = await import('./persistence/config.js');

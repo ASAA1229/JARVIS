@@ -13,6 +13,7 @@ It is a development project and is **not released**. The current evidence-based 
 | `vscode-extension/` | `jarvis-learn` VS Code extension (unit and extension-host tests) |
 | `browser-extension/` | Browser extension source; `npm run build:browser-extension` emits Chromium and Firefox builds into `browser-extension/dist/` |
 | `android-app/` | Native Kotlin companion app (`com.jarvis.companion`, minSdk 28, targetSdk 35) |
+| `docs/DATA-SAFETY.md` | How deletion, owner token rotation, backup and restore work, with the owner's steps |
 | `scripts/` | Release, provenance, backup, owner-token, database and test-runner scripts; `scripts/integrations/whatsapp/` sets up the WhatsApp bridge |
 | `tests/` | Python tests for the release tooling |
 | `contracts/`, `schemas/` | ASAA ecosystem registry contract and release/provenance JSON schemas |
