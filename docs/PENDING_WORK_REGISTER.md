@@ -45,3 +45,15 @@ Owner-controlled branch promotion remains outside this monitor. Paid Nexus remai
 - **JARVIS-PW-01 — Browser validation is PARTIALLY COMPLETE, not blocked:** run 50281791382 / CI #1516 passed `test/browser-smoke.mjs` using Microsoft Edge 159 fallback after Playwright Chromium headless-shell was missing. Provision/verify Playwright Chromium and retain both-browser evidence before closing the item.
 - **JARVIS-PW-08 — Release remains NOT STARTED:** Vercel companion static deployment `dpl_GBJYE2ePEy3S9qPyLXawGKA7tVXE` is READY, but this does not establish Android/Desktop/iOS release, physical-device acceptance, GitHub release tagging or rollback.
 - **JARVIS-PW-09 — Vercel access intent (High, NOT VERIFIED):** production protection is `all_except_custom_domains`; password protection and trusted-IP restrictions are disabled. Confirm the companion production domain is intended to be public and that app-level access control is sufficient; direct live HTTP/access verification was unavailable.
+
+
+## Organization-wide documentation sync — 2027-01-02
+**Repository:** `ASAA1229/JARVIS`  
+**Default branch:** `main`  
+**Latest observed main commit:** `35d65842` (latest commit date 2026-12-30).  
+**Review basis:** GitHub default-branch commit history, open pull requests and open issues queried 2027-01-02.
+
+- PR #205 — data safety, mirrored deletions, owner-token rotation and VM backup scripts; open against `new`.
+- Issue #175 — laptop-core connectivity and secure device enrollment remain unverified. The 2026-12-27 read-only check found the UI available but the core disconnected/reconnecting and secure enrollment not configured. Do not bypass enrollment or enable privileged actions before authenticated enrollment is verified.
+
+**Status interpretation:** Open pull requests are proposed work, not merged implementation. No epic state, completion score or release state is upgraded by this sync alone. Preserve existing feature and test evidence; re-evaluate each epic only when its acceptance criteria have new merged and verified evidence.
