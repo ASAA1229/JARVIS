@@ -176,6 +176,8 @@ export class ApprovalConfirmationRequiredError extends Error {
 export class JarvisCoreService {
   /** Optional ecosystem event sink (ASAA events); undefined means standalone and nothing is emitted. */
   public integrationSink?: IntegrationEventSink;
+  /** Removes copies of a deleted memory that live outside the core (structured store, approval history). */
+  public onMemoryDeleted?: (memoryId: string, content: string) => void;
   public readonly audit: AuditLogger;
   /** Cross-module event/state synchronization (D2.20). Summaries only; never audio, transcripts or secrets. */
   public readonly events = new EventBus();
@@ -964,10 +966,11 @@ export class JarvisCoreService {
           // Derived copies held by the Memory Manager: working memory, learning candidates,
           // the local embedding index and correction history (J-E06 deletion boundary).
           const derived = deleted && existing ? this.memoryManager?.scrubDeleted(id, existing.content) : undefined;
-          const derivedVerified = derived ? derived.derivedVerified : true;
+          let derivedVerified = derived ? derived.derivedVerified : true;
+          if (deleted && existing) { try { this.onMemoryDeleted?.(id, existing.content); } catch { derivedVerified = false; } }
           this.audit.record('PERSONAL_MEMORY_DELETE', { memoryId: id, deleted, diskVerified, secondaryTasksScrubbed: scrub.scrubbedTasks, secondaryPersisted: scrub.persisted, derivedVerified }, taskRecord.deviceId, taskId);
           if (deleted && !derivedVerified) {
-            return { success: false, outcome: VerificationOutcome.UNCERTAIN, error: 'The memory was deleted, but its search index or version history could not be verified as purged.', evidence: { memoryId: id, deleted, diskVerified, derivedVerified } };
+            return { success: false, outcome: VerificationOutcome.UNCERTAIN, error: 'The memory was deleted, but its search index, version history or approval history could not be verified as purged.', evidence: { memoryId: id, deleted, diskVerified, derivedVerified } };
           }
           if (deleted && (!diskVerified || !scrub.persisted)) {
             return { success: false, outcome: VerificationOutcome.UNCERTAIN, error: diskVerified ? 'The memory was deleted, but task-history copies could not be durably scrubbed.' : 'The memory was removed in memory but the stored file could not be re-verified.', evidence: { memoryId: id, deleted, diskVerified, secondaryTasksScrubbed: scrub.scrubbedTasks, secondaryPersisted: scrub.persisted } };

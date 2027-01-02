@@ -4,6 +4,7 @@
  */
 import { randomUUID } from 'node:crypto';
 import { EncryptedJsonFile } from '../memory/encryptedJsonFile.js';
+import { jsonDeletionLedger, readDeletionMap, type DeletionLedger, type DeletionMap } from '../storage/deletionLedger.js';
 
 export const MAX_CONVERSATIONS = 500;
 export const MAX_MESSAGES_PER_CONVERSATION = 400;
@@ -52,6 +53,8 @@ interface StudioState {
   persona: string;
   baseModel: string;
   conversations: Record<string, StudioConversation>;
+  /** Deleted chat ids the database mirrors still have to remove (ids and times only). */
+  deletions?: DeletionMap;
 }
 
 const ID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
@@ -67,6 +70,7 @@ function clampTitle(title: string): string {
 export class StudioStore {
   private readonly file: EncryptedJsonFile<StudioState>;
   private state: StudioState;
+  readonly deletions: DeletionLedger;
 
   constructor(path: string, ownerControlToken: string) {
     this.file = new EncryptedJsonFile<StudioState>(path, ownerControlToken, 'jarvis-studio-v1');
@@ -74,6 +78,8 @@ export class StudioStore {
     this.state = loaded && loaded.version === 1 && typeof loaded.conversations === 'object'
       ? loaded
       : { version: 1, persona: '', baseModel: '', conversations: {} };
+    this.state.deletions = readDeletionMap(this.state.deletions);
+    this.deletions = jsonDeletionLedger('studio_conversations', () => this.state.deletions!, () => this.save());
   }
 
   private save(): void {
@@ -129,6 +135,7 @@ export class StudioStore {
   delete(id: string): boolean {
     if (!this.state.conversations[id]) return false;
     delete this.state.conversations[id];
+    this.state.deletions![id] = { at: Date.now() };
     this.save();
     return true;
   }
