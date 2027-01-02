@@ -30,3 +30,15 @@ No 2026-12-15 evidence crossed an epic acceptance threshold. Overall remains **5
 ## Monitoring addendum — 2026-12-19 (reporting window 2026-12-18)
 
 Overall remains **54.2%** (JARVIS-EPIC-01 through -05 PARTIALLY COMPLETE at 0.50; JARVIS-EPIC-06 IMPLEMENTED BUT NOT VERIFIED at 0.75). The previous-day new-head CI #1516 passed, including Edge-fallback browser smoke and provenance; Playwright Chromium headless-shell is still unavailable and extension-host was skipped. PR #153 CI and gates pass, but physical-device, voice/memory privacy, extension-host, safe-action and owner release acceptance do not cross an epic threshold.
+
+
+## Organization-wide documentation sync — 2027-01-02
+**Repository:** `ASAA1229/JARVIS`  
+**Default branch:** `main`  
+**Latest observed main commit:** `35d65842` (latest commit date 2026-12-30).  
+**Review basis:** GitHub default-branch commit history, open pull requests and open issues queried 2027-01-02.
+
+- PR #205 — data safety, mirrored deletions, owner-token rotation and VM backup scripts; open against `new`.
+- Issue #175 — laptop-core connectivity and secure device enrollment remain unverified. The 2026-12-27 read-only check found the UI available but the core disconnected/reconnecting and secure enrollment not configured. Do not bypass enrollment or enable privileged actions before authenticated enrollment is verified.
+
+**Status interpretation:** Open pull requests are proposed work, not merged implementation. No epic state, completion score or release state is upgraded by this sync alone. Preserve existing feature and test evidence; re-evaluate each epic only when its acceptance criteria have new merged and verified evidence.
