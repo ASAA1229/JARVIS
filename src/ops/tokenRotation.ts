@@ -37,8 +37,8 @@ export interface RotationOptions {
   /** Leave mirror rows that neither token can open (written under some earlier token) instead of refusing. */
   leaveUnreadableRows?: boolean | undefined;
   log?: (message: string) => void;
-  /** Test seam: called before every change; throwing simulates an interruption there. */
-  onStep?: (step: string) => void;
+  /** Test seam: called before every change and every mirror check; throwing simulates an interruption there. */
+  onStep?: (step: string) => void | Promise<void>;
 }
 export interface RotationResult { files: number; databaseRows: number; unreadableRows: number; backup: string }
 
@@ -218,19 +218,19 @@ export async function rotateOwnerToken(options: RotationOptions): Promise<Rotati
       const startedAt = new Date().toISOString();
       const backup = join(resolve(options.backupRoot ?? dirname(resolve(statePath))), `before-token-rotation-${startedAt.replace(/[:.]/g, '-')}`);
       marker = { phase: 'backup', startedAt, oldToken: fingerprint(oldToken), newToken: fingerprint(newToken), backup };
-      step('marker');
+      await step('marker');
       writeDurably(markerPath(statePath), JSON.stringify(marker));
-      step('backup');
+      await step('backup');
       await takeBackup(backup, inventory.targets, mirrors, startedAt);
       log(`Copied ${inventory.targets.length} file(s) and ${mirrors.length} mirror(s) to ${backup}`);
-      step('begin');
+      await step('begin');
       marker.phase = 'rotating';
       writeDurably(markerPath(statePath), JSON.stringify(marker));
     } else log(`Resuming the rotation started ${marker.startedAt}`);
 
     let files = 0;
     for (const target of inventory.targets) {
-      step(`file:${target.name}`);
+      await step(`file:${target.name}`);
       if (isDatabase(target)) { if (convertDatabase(target, oldToken, newToken, true).changed) files += 1; continue; }
       const converted = convertFile(target, readFileSync(target.path), oldToken, newToken);
       if (converted === 'done') continue;
@@ -244,7 +244,7 @@ export async function rotateOwnerToken(options: RotationOptions): Promise<Rotati
       for await (const cell of mirror.encryptedCells()) {
         const converted = pair(cell.value, cell.aad);
         if (typeof converted === 'string') continue;
-        step(`row:${mirror.name}`);
+        await step(`row:${mirror.name}`);
         await mirror.replaceCell(cell, converted.value);
         databaseRows += 1;
       }
@@ -252,7 +252,7 @@ export async function rotateOwnerToken(options: RotationOptions): Promise<Rotati
         const codec = blobCodec(name);
         const converted = codec ? convertFile({ codec }, (await mirror.getFile!(name))!, oldToken, newToken) : 'done';
         if (typeof converted === 'string') continue;
-        step(`blob:${mirror.name}`);
+        await step(`blob:${mirror.name}`);
         await mirror.putFile!(name, converted, Date.now());
         databaseRows += 1;
       }
@@ -261,7 +261,19 @@ export async function rotateOwnerToken(options: RotationOptions): Promise<Rotati
     // Prove the result with the new token alone before the setting is switched.
     const check = checkState(statePath, newToken, env);
     if (check.unreadable.length) throw new Error(`Verification failed for: ${check.unreadable.join(', ')}. Run the rotation again; the copy is in ${marker.backup}.`);
-    step('switch');
+    let leftBehind = 0;
+    for (const mirror of mirrors) {
+      await step(`verify:${mirror.name}`);
+      const cipher = new ColumnCipher(newToken, mirror.purpose);
+      for await (const cell of mirror.encryptedCells()) { try { cipher.decrypt(cell.value, cell.aad); } catch { leftBehind += 1; } }
+      for (const name of await mirror.listFiles?.() ?? []) {
+        const codec = blobCodec(name);
+        if (codec && convertFile({ codec }, (await mirror.getFile!(name))!, newToken, newToken) !== 'done') leftBehind += 1;
+      }
+    }
+    // Rows the owner chose to leave (--leave-unreadable-rows) are the only ones that may stay closed.
+    if (leftBehind > unreadableRows) throw new Error(`Verification failed: ${leftBehind - unreadableRows} mirror row(s) do not open with the new token. Is JARVIS still running? Stop it and run the rotation again; the copy is in ${marker.backup}.`);
+    await step('switch');
     marker.phase = 'switch';
     writeDurably(markerPath(statePath), JSON.stringify(marker));
     return { files, databaseRows, unreadableRows, backup: marker.backup };

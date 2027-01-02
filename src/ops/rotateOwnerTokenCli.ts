@@ -16,7 +16,9 @@ import { readFileSync } from 'node:fs';
 import { parseEnv } from 'node:util';
 import { loadLocalEnvironmentFile, readRuntimeConfig } from '../config/runtimeConfig.js';
 import { readPersistenceConfig, safeDbError } from '../persistence/config.js';
-import { rotationAwaitsSwitch, settleRotation, writeDurably } from './rotationMarker.js';
+import { rotationAwaitsSwitch, settleRotation } from './rotationMarker.js';
+import { signOfLife } from './runningCheck.js';
+import { replaceSettingsFile } from './settingsFile.js';
 import { checkState, rotateOwnerToken } from './tokenRotation.js';
 
 const CURRENT = 'JARVIS_OWNER_CONTROL_TOKEN';
@@ -30,6 +32,14 @@ function setLine(content: string, name: string, value: string): string {
   const newline = content.includes('\r\n') ? '\r\n' : '\n';
   return `${content}${content && !content.endsWith('\n') ? newline : ''}${name}=${value}${newline}`;
 }
+/** The `jarvis` service of deploy/oracle/compose.yaml on its edge port. A one-off container does not get that name. */
+const COMPOSE_CORE_URL = 'http://jarvis:3000/api/status';
+
+async function refuseWhileComposeCoreRuns(): Promise<void> {
+  const sign = await signOfLife(COMPOSE_CORE_URL);
+  if (sign) throw new Error(`JARVIS is running, or it cannot be proven stopped (jarvis:3000: ${sign}). Nothing was changed. Run "docker compose stop jarvis" first, then run this again.`);
+}
+
 const removeLine = (content: string, name: string) => content.replace(new RegExp(`${lineOf(name).source}(?:\\r?\\n)?`, 'gm'), '');
 
 async function refuseWhileRunning(port: number): Promise<void> {
@@ -58,7 +68,7 @@ async function main(args: string[]): Promise<void> {
   const statePath = runtime.deviceStatePath;
 
   if (rotationAwaitsSwitch(statePath, current)) {
-    if (!fromEnv) writeDurably(envFile, removeLine(readFileSync(envFile, 'utf8'), NEXT));
+    if (!fromEnv) replaceSettingsFile(envFile, removeLine(readFileSync(envFile, 'utf8'), NEXT));
     settleRotation(statePath, current);
     console.log('The rotation was already complete; the unfinished marker is cleared.');
     return;
@@ -71,11 +81,13 @@ async function main(args: string[]): Promise<void> {
     return;
   }
   await refuseWhileRunning(runtime.port);
+  // In a one-off container 127.0.0.1 is that container itself, so the running core has to be asked by its service name.
+  if (fromEnv) await refuseWhileComposeCoreRuns();
   if (!next) {
     if (fromEnv) throw new Error(`${NEXT} is not set.`);
     // Saved before anything is encrypted with it, so an interruption can never lose the new token.
     next = randomBytes(32).toString('hex');
-    writeDurably(envFile, setLine(readFileSync(envFile, 'utf8'), NEXT, next));
+    replaceSettingsFile(envFile, setLine(readFileSync(envFile, 'utf8'), NEXT, next));
   }
   const result = await rotateOwnerToken({
     statePath, oldToken: current, newToken: next, config: readPersistenceConfig(), backupRoot: value('backup-dir'),
@@ -84,7 +96,7 @@ async function main(args: string[]): Promise<void> {
   if (fromEnv) {
     console.log(`State converted (${result.files} file(s), ${result.databaseRows} mirror row(s)). Now set ${CURRENT} to the value of ${NEXT}, remove ${NEXT}, and start JARVIS.`);
   } else {
-    writeDurably(envFile, removeLine(setLine(readFileSync(envFile, 'utf8'), CURRENT, next), NEXT));
+    replaceSettingsFile(envFile, removeLine(setLine(readFileSync(envFile, 'utf8'), CURRENT, next), NEXT));
     settleRotation(statePath, next);
     console.log(`Owner token replaced in ${envFile}; ${result.files} file(s) and ${result.databaseRows} mirror row(s) were re-encrypted. Save the new token in your password manager.`);
   }

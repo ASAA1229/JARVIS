@@ -18,12 +18,15 @@ export function readMarker(statePath: string): RotationMarker | undefined {
   return existsSync(path) ? JSON.parse(readFileSync(path, 'utf8')) as RotationMarker : undefined;
 }
 
-export function writeDurably(path: string, content: Buffer | string): void {
+/** Writes a new file and renames it over `path`. `prepare` runs on the new file while it is still empty. */
+export function writeDurably(path: string, content: Buffer | string, prepare?: (temporary: string) => void): void {
   const temporary = `${path}.tmp-${randomBytes(6).toString('hex')}`;
   const file = openSync(temporary, 'wx', 0o600);
-  try { writeFileSync(file, content); fsyncSync(file); }
-  finally { closeSync(file); }
-  try { renameWithRetry(temporary, path, 20); } catch (error) { rmSync(temporary, { force: true }); throw error; }
+  try {
+    try { prepare?.(temporary); writeFileSync(file, content); fsyncSync(file); }
+    finally { closeSync(file); }
+    renameWithRetry(temporary, path, 20);
+  } catch (error) { rmSync(temporary, { force: true }); throw error; }
 }
 
 /**

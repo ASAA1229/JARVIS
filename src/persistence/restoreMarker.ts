@@ -3,15 +3,18 @@
  * may be the newest data in the mirrors, not deleted data. The orphan purge refuses to run while the marker exists.
  * The name does not start with the state prefix, so it is neither mirrored nor backed up.
  */
-import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
+import { writeDurably } from '../ops/rotationMarker.js';
 
 const NAME = 'jarvis-restored.json';
 
 export interface RestoreRecord { at: string; source: 'database' | 'backup'; files: string[] }
 
+/** Call this before the first restored file appears, so an interruption can never leave restored files unmarked. */
 export function writeRestoreMarker(stateDirectory: string, source: RestoreRecord['source'], files: string[]): void {
-  writeFileSync(join(stateDirectory, NAME), JSON.stringify({ at: new Date().toISOString(), source, files } satisfies RestoreRecord), { mode: 0o600 });
+  mkdirSync(stateDirectory, { recursive: true });
+  writeDurably(join(stateDirectory, NAME), JSON.stringify({ at: new Date().toISOString(), source, files } satisfies RestoreRecord));
 }
 
 export function readRestoreMarker(stateDirectory: string): RestoreRecord | undefined {

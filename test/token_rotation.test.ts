@@ -1,7 +1,8 @@
 /** X-21: owner token rotation re-encrypts everything, survives interruption at every step, and retires the old token. */
 import assert from 'node:assert/strict';
 import { after, test } from 'node:test';
-import { execFile } from 'node:child_process';
+import { execFile, execFileSync } from 'node:child_process';
+import { createServer, type Server } from 'node:http';
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -12,6 +13,8 @@ import { DeviceSecurityService } from '../src/core/deviceSecurity.js';
 import { EpisodeStore } from '../src/learning/episodeStore.js';
 import { PersonalMemoryStore } from '../src/memory/personalMemoryStore.js';
 import { rotationAwaitsSwitch, settleRotation } from '../src/ops/rotationMarker.js';
+import { signOfLife } from '../src/ops/runningCheck.js';
+import { replaceSettingsFile } from '../src/ops/settingsFile.js';
 import { SOCIAL_CODEC, sealFile, STATE_CODECS, TELEGRAM_CODEC, type FileCodec } from '../src/ops/stateCodecs.js';
 import { checkState, rotateOwnerToken, type RotationOptions } from '../src/ops/tokenRotation.js';
 import { MongoDocStore } from '../src/persistence/mongoStore.js';
@@ -217,6 +220,47 @@ test('command line: checks by default, then switches .env without printing a tok
   }
 });
 
+test('a core counts as stopped only when its name does not exist or the connection is refused', async () => {
+  const listen = (server: Server) => new Promise<string>((done) => { server.listen(0, '127.0.0.1', () => done(`http://127.0.0.1:${(server.address() as { port: number }).port}/api/status`)); });
+  const refusing = createServer((_req, res) => { res.writeHead(403); res.end('{}'); });
+  const hanging = createServer(() => { /* accepts the request and never answers */ });
+  const dropping = createServer((req) => { req.socket.destroy(); });
+  try {
+    assert.equal(await signOfLife(await listen(refusing)), 'HTTP 403', 'the edge listener refuses strangers, which still proves it runs');
+    assert.equal(await signOfLife(await listen(hanging), 300), 'TimeoutError');
+    assert.ok(await signOfLife(await listen(dropping)));
+    assert.equal(await signOfLife(`http://127.0.0.1:${await freePort()}/api/status`), undefined);
+    assert.equal(await signOfLife('http://no-such-core.invalid:3000/api/status', 30_000), undefined);
+  } finally { for (const server of [refusing, hanging, dropping]) { server.closeAllConnections(); server.close(); } }
+  // The address asked in a container has to be the service and edge port of the compose file.
+  const compose = readFileSync('deploy/oracle/compose.yaml', 'utf8');
+  assert.match(compose, /^ {2}jarvis:$/m);
+  assert.match(compose, /^ {6}JARVIS_EDGE_PORT: "3000"$/m);
+  assert.match(readFileSync('src/ops/rotateOwnerTokenCli.ts', 'utf8'), /'http:\/\/jarvis:3000\/api\/status'/);
+  assert.match(readFileSync('deploy/oracle/README.md', 'utf8'), /docker compose stop jarvis &&\r?\ndocker compose run --rm --no-deps jarvis node dist\/ops\/rotateOwnerTokenCli\.js/);
+});
+
+test('replacing the settings file keeps its owner-only access rules', { skip: process.platform !== 'win32' && 'Windows access rules' }, () => {
+  const dir = scratch();
+  const path = join(dir, '.env');
+  const plain = join(dir, 'plain.env');
+  const icacls = (file: string, ...args: string[]) => execFileSync('icacls.exe', [file, ...args], { encoding: 'utf8' }).replaceAll(file, '').trim();
+  writeFileSync(path, 'A=1');
+  writeFileSync(plain, 'A=1');
+  // The rule deploy/local/install.ps1 sets.
+  icacls(path, '/inheritance:r', '/grant:r', `${process.env.USERNAME}:(F)`);
+  const rules = icacls(path);
+  const inherited = icacls(plain);
+  assert.notEqual(rules, inherited);
+  replaceSettingsFile(path, 'A=2');
+  replaceSettingsFile(plain, 'A=2');
+  assert.equal(readFileSync(path, 'utf8'), 'A=2');
+  assert.equal(icacls(path), rules);
+  assert.equal(icacls(plain), inherited, 'a file without rules of its own keeps following its folder');
+  replaceSettingsFile(join(dir, 'new.env'), 'A=3');
+  assert.deepEqual(readdirSync(dir).sort(), ['.env', 'new.env', 'plain.env']);
+});
+
 for (const sql of ['postgres', 'mysql'] as const) {
   test(`${sql} + MongoDB: mirror rows and mirrored files convert too, also after an interruption`, { skip: needs(sql, 'mongo') }, async () => {
     const db = await openTestDatabases(sql, OLD);
@@ -240,6 +284,10 @@ for (const sql of ['postgres', 'mysql'] as const) {
         await assert.rejects(rotateOwnerToken({ ...options, onStep: (step) => { if (step === stopAt && ++seen === 2) throw new Error('power cut'); } }), /power cut/, stopAt);
         assert.throws(() => settleRotation(statePath, OLD), /interrupted/);
       }
+      // A core that is still running writes with the old token behind the conversion: the final check has to notice it.
+      await assert.rejects(rotateOwnerToken({ ...options, onStep: async (step) => { if (step === `verify:${sql}`) await db.relational.upsertApproval({ id: 'a1', queue: 'q', itemId: 'i', status: 'approved', summary: 'approval text', createdAt: 1 }); } }),
+        /1 mirror row\(s\) do not open with the new token/);
+      assert.throws(() => settleRotation(statePath, NEW), /interrupted/, 'the switch is not offered');
       const result = await rotateOwnerToken(options);
       assert.equal(readFileSync(join(result.backup, `mirror-${sql}.jsonl`), 'utf8').trim().split('\n').length, 7, '4 text values and 3 mirrored files');
       assertRotated(statePath, chat);
