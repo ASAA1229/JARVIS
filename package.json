@@ -15,7 +15,7 @@
     "test:extension:host": "npm --prefix vscode-extension run test:host",
     "test:all": "node scripts/run-all-tests.mjs",
     "test:desktop": "node scripts/run-desktop-acceptance.mjs",
-    "test:browser": "node test/browser-smoke.mjs",
+    "test:browser": "node test/browser-smoke.mjs && node test/browser-hosted-csp.mjs",
     "test:ci": "node -e \"require('node:fs').mkdirSync('test-results',{recursive:true})\" && node --test --test-reporter=spec --test-reporter-destination=stdout --test-reporter=junit --test-reporter-destination=test-results/junit-core.xml --import tsx test/**/*.test.ts && node --test --test-reporter=spec --test-reporter-destination=stdout --test-reporter=junit --test-reporter-destination=test-results/junit-scripts.xml scripts/on-site-change-detection.test.mjs scripts/core-supervisor.test.mjs",
     "site-key": "tsx src/gateway/siteKeysCli.ts",
     "ingest-key": "tsx src/learning/ingestKeyCli.ts",
