@@ -11,8 +11,24 @@ Local files are the working copy. PostgreSQL, MySQL and MongoDB are optional enc
   with the deletion. The next sync (every 15 seconds by default) removes the rows from each mirror.
 - If a database is down, the record waits on disk, also across restarts, until that database confirms.
 - Deleting a memory also clears its text from approval history, batch undo data and learning events.
-- A row that is merely missing locally is never removed by a sync. A lost, empty or damaged local file cannot wipe the
-  mirrors.
+- "Delete all episodes" first removes their text from the document search, then the episodes, then their titles in the
+  approval history. If a step fails, the answer and the audit log (`LEARNING_EPISODES_DELETE_INCOMPLETE`) say which one.
+  Repeat the request to finish it. The separate Studio knowledge index drops them at its next re-index, not at once.
+- A row that is merely missing locally is never removed by a sync, so losing a local file does not remove chats, memory
+  items or episodes from the mirrors.
+- PostgreSQL and MySQL also hold a copy of each whole state file. A missing file is restored from it at startup. Otherwise
+  the copy follows the local file: a file that is damaged or emptied while JARVIS uses it replaces the copy. Backups cover
+  that case.
+
+### A database copy that was not compared
+
+If a SQL database cannot be reached when JARVIS starts, a missing file is not restored and its store starts empty. JARVIS
+then does not upload that file while the database holds a different copy, and logs "is not uploaded". To decide:
+
+- **Use the copy in the database:** stop JARVIS, move the local file away, and start JARVIS with the database running.
+- **Use the local file:** run `npm run mirror:purge -- --acknowledge-restore`. The next sync replaces the copy.
+
+The record is `jarvis-mirror-hold.json` next to the state files. It disappears by itself when there is no difference.
 
 What a deletion does **not** reach:
 
@@ -49,14 +65,19 @@ run `npm run mirror:purge -- --acknowledge-restore`.
 1. Stop JARVIS. Keep the configured databases running; they are converted too.
 2. `npm run rotate-owner-token` checks that everything opens. It changes nothing.
 3. `npm run rotate-owner-token -- --apply` copies everything encrypted to `before-token-rotation-<time>/`, converts files
-   and mirror rows, verifies the result, and writes the new token to `.env`. The token is not printed.
+   and mirror rows, opens all of them again with the new token, and writes the new token to `.env`. The token is not printed.
 4. Start JARVIS and save the new token from `.env` in your password manager. Enrolled devices stay enrolled.
 
 If it is interrupted, run step 3 again. JARVIS refuses to start until the rotation is finished. The new token is saved as
 `JARVIS_OWNER_CONTROL_TOKEN_NEXT` before anything is encrypted with it.
 
 The old token no longer signs in or opens the state, but it still opens **backups made before the rotation**. If it
-leaked, delete `before-token-rotation-*` and all earlier backups once JARVIS works and a new backup exists.
+leaked, delete `before-token-rotation-*` and all earlier backups once JARVIS works and a new backup exists. The VM backup
+leaves `before-token-rotation-*` out. Any other backup that copies the whole state folder includes it, so delete the copy
+before the next one runs.
+
+Do not go back to an older JARVIS build before a rotation is finished: older builds do not know about it and would open
+half-converted state.
 
 To undo a rotation: stop JARVIS, copy the files listed in `manifest.json` back to their original paths, delete
 `owner-token-rotation.json` if present, and set the old token. Mirror rows then need the token they were converted to, so
@@ -71,6 +92,6 @@ On the VM the token lives outside the container; see "Change the owner token" in
 | Laptop state and databases | daily task on the laptop, 14 kept | set up by the owner outside this repository |
 | VM state | `deploy/oracle/backup/backup.sh` with a systemd timer, 14 kept on the VM | script ready, not installed |
 | VM state, off the VM | `deploy/oracle/backup/pull-vm-backup.ps1`, 14 kept | script ready, not scheduled |
-| Restore and rollback drill | `deploy/oracle/backup/restore-drill.sh` | tested in CI, not yet run on real data |
+| Restore and rollback drill | `deploy/oracle/backup/restore-drill.sh` | tested in CI with one build; not yet run on real data or with an older build |
 
 No backup contains the owner token. Without it a backup cannot be read, so store the token separately.

@@ -3,7 +3,9 @@
 # Run by jarvis-backup.timer (see README.md). The archive stays on the VM; pull-vm-backup.ps1 copies it off.
 #
 # JARVIS is stopped while the files are copied (usually a few seconds), so the databases are consistent, and it is
-# started again even if the copy fails.
+# started again even if the copy fails. Only a power loss or a killed script leaves it stopped (see README.md).
+#
+# The copy that a token rotation makes first (before-token-rotation-*) is left out: it still opens with the old token.
 #
 #   JARVIS_BACKUP_DIR   default ~/jarvis-backups
 #   JARVIS_BACKUP_KEEP  archives kept, default 14
@@ -42,7 +44,8 @@ if [ "$was_running" = true ]; then
 fi
 # The JARVIS image itself provides tar, so nothing extra is downloaded. No network, volumes read-only.
 docker run --rm --network none --read-only --user 0 --cap-drop ALL --cap-add DAC_READ_SEARCH --entrypoint tar \
-  -v "${PROJECT}_jarvis-state:/v/state:ro" -v "${PROJECT}_jarvis-data:/v/data:ro" "$image" -czf - -C /v state data > "./.partial-jarvis-vm-$stamp.tgz"
+  -v "${PROJECT}_jarvis-state:/v/state:ro" -v "${PROJECT}_jarvis-data:/v/data:ro" "$image" \
+  -czf - --anchored --exclude='state/before-token-rotation-*' --exclude='data/before-token-rotation-*' -C /v state data > "./.partial-jarvis-vm-$stamp.tgz"
 if [ "$stopped" = 1 ]; then docker start "$container" >/dev/null; stopped=0; fi
 
 gzip -t "./.partial-jarvis-vm-$stamp.tgz"

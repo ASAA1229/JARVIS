@@ -6,7 +6,8 @@
 # It restores into new scratch volumes, checks that every encrypted file opens with the owner token, starts each image
 # on the restored state with no network at all, waits for it to be healthy, writes a record, and removes the scratch
 # volumes. Give the current image and then the previous one to rehearse a rollback: the older build then has to start
-# on state the newer one has already used.
+# on state the newer one has already used. That says something about an older build only when the second image really is
+# one; CI gives the same build twice.
 #
 # The owner token is read from JARVIS_OWNER_CONTROL_TOKEN or from JARVIS_ENV_FILE (default ../.env) and never printed.
 set -euo pipefail
