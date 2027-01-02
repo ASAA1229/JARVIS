@@ -19,6 +19,7 @@ import { encryptedColumn, RELATIONAL_TABLES, type RelationalKind } from './encry
 import { MONGO_CIPHER_PURPOSE, MONGO_COLLECTIONS, MongoDocStore, type MongoCollectionName } from './mongoStore.js';
 import { MYSQL_CIPHER_PURPOSE, MySqlStore } from './mysqlStore.js';
 import { POSTGRES_CIPHER_PURPOSE, PostgresStore } from './postgresStore.js';
+import { readHolds } from './mirrorHold.js';
 import { readRestoreMarker } from './restoreMarker.js';
 
 export interface PurgeOptions {
@@ -104,6 +105,7 @@ async function openMirrors({ config, ownerControlToken: token }: PurgeOptions): 
 
 async function buildPlan(options: PurgeOptions, mirrors: OpenMirror[]): Promise<PurgePlan> {
   const restored = readRestoreMarker(dirname(resolve(options.statePath)));
+  const unchecked = Object.keys(readHolds(dirname(resolve(options.statePath)))).length > 0;
   const entries: PurgeEntry[] = [];
   for (const mirror of mirrors) {
     for (const kind of mirror.kinds) {
@@ -117,6 +119,7 @@ async function buildPlan(options: PurgeOptions, mirrors: OpenMirror[]): Promise<
       if (orphans.length) {
         if ('problem' in local) blocked = local.problem;
         else if (restored) blocked = `the state folder was restored (${restored.at}) and the result is not confirmed yet`;
+        else if (unchecked) blocked = 'JARVIS last started without a database and has not compared the files with it yet';
         else if (orphans.length > known.size && !options.allowMajority) blocked = 'more rows would be removed than exist locally';
       }
       entries.push({ store: mirror.name, kind, local: known.size, mirrored: mirrored.length, orphans, ...(blocked ? { blocked } : {}) });

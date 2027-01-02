@@ -6,7 +6,8 @@
  *   npm run mirror:purge -- --apply --confirm=<code>    remove exactly what the dry run listed
  *   npm run mirror:purge -- --only=memory_items         limit to one kind; use the same options with --apply
  *   npm run mirror:purge -- --allow-majority            permit removing more rows than exist locally
- *   npm run mirror:purge -- --acknowledge-restore       confirm that a restored state folder is complete
+ *   npm run mirror:purge -- --acknowledge-restore       confirm that a restored state folder is complete, or that the
+ *                                                       local files win over database copies that were not compared
  *   npm run mirror:purge -- --read-archive=<file>       print a purge archive
  */
 import { dirname, join, resolve } from 'node:path';
@@ -14,6 +15,7 @@ import { loadLocalEnvironmentFile, readRuntimeConfig } from '../config/runtimeCo
 import type { MirroredKind } from '../storage/deletionLedger.js';
 import { readPersistenceConfig, safeDbError } from './config.js';
 import { applyPurge, planPurge, readOrphans, readPurgeArchive, type PurgeOptions, type ReadableRow } from './mirrorPurge.js';
+import { clearHolds, readHolds } from './mirrorHold.js';
 import { clearRestoreMarker, readRestoreMarker } from './restoreMarker.js';
 
 const KINDS: readonly MirroredKind[] = ['studio_conversations', 'episodes', 'approvals', 'memory_items', 'learning_events', 'batches'];
@@ -34,6 +36,9 @@ async function main(args: string[]): Promise<void> {
     const marker = readRestoreMarker(stateDirectory);
     clearRestoreMarker(stateDirectory);
     console.log(marker ? `Confirmed the restore of ${marker.at} (${marker.files.length} file(s)).` : 'No unconfirmed restore.');
+    const holds = Object.keys(readHolds(stateDirectory));
+    clearHolds(stateDirectory);
+    if (holds.length) console.log(`The local files will now replace the copies in: ${holds.join(', ')}.`);
     return;
   }
   const only = value('only') as MirroredKind | undefined;

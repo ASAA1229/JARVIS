@@ -5,7 +5,7 @@
 import pg, { type Pool as PgPool } from 'pg';
 import { createHash } from 'node:crypto';
 import { ColumnCipher } from '../storage/columnCipher.js';
-import { ENCRYPTED_COLUMNS, RELATIONAL_TABLES, encryptedColumn, type EncryptedCell, type RelationalKind } from './encryptedCells.js';
+import { ENCRYPTED_COLUMNS, RELATIONAL_TABLES, encryptedColumn, rowVersion, type ComparedKind, type EncryptedCell, type RelationalKind } from './encryptedCells.js';
 import type { StudioConversation } from '../studio/studioStore.js';
 
 const { Client, Pool } = pg;
@@ -189,6 +189,21 @@ export class PostgresStore {
     }));
   }
 
+  /** id -> version of the stored row, to skip rows that have not changed. A row that cannot be opened is left out. */
+  async rowVersions(kind: ComparedKind): Promise<Map<string, string>> {
+    const { table, column, label } = encryptedColumn(RELATIONAL_TABLES[kind]);
+    const versions = new Map<string, string>();
+    for (let after = ''; ;) {
+      const { rows } = await this.p().query<{ id: string; status: string; batch_id: string | null; value: string | null }>(
+        `SELECT id, status, ${kind === 'approvals' ? 'batch_id' : 'NULL AS batch_id'}, ${column} AS value FROM ${table} WHERE id COLLATE "C" > $1 ORDER BY id COLLATE "C" LIMIT 200`, [after]);
+      for (const row of rows) {
+        try { versions.set(row.id, rowVersion(row.status, row.batch_id, row.value === null ? null : this.cipher.decrypt(row.value, `${label}.${row.id}`))); }
+        catch { /* written with another token: upload it again */ }
+      }
+      if (rows.length < 200) return versions;
+      after = rows[rows.length - 1]!.id;
+    }
+  }
   async rowIds(kind: RelationalKind): Promise<string[]> {
     return (await this.p().query<{ id: string }>(`SELECT id::text AS id FROM ${RELATIONAL_TABLES[kind]}`)).rows.map((row) => row.id);
   }

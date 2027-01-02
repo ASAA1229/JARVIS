@@ -1,12 +1,13 @@
 /** MEM-07: deletions reach the database mirrors, and nothing but an explicit deletion or a confirmed purge removes rows. */
 import assert from 'node:assert/strict';
 import { after, test } from 'node:test';
-import { copyFileSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { EpisodeStore } from '../src/learning/episodeStore.js';
 import { MemoryLayers } from '../src/memory/layers/memoryLayers.js';
 import { PersistenceMirror, restoreMissingStateFiles } from '../src/persistence/mirror.js';
+import { clearHolds, heldNames, holdUploads, readHolds } from '../src/persistence/mirrorHold.js';
 import { applyPurge, planPurge, readOrphans, readPurgeArchive, type PurgeOptions } from '../src/persistence/mirrorPurge.js';
 import { clearRestoreMarker, readRestoreMarker } from '../src/persistence/restoreMarker.js';
 import type { PersistenceConfig } from '../src/persistence/config.js';
@@ -138,6 +139,26 @@ test('purge guards need no database: a restored folder is marked until the owner
   assert.equal(readRestoreMarker(dir), undefined);
 });
 
+test('a skipped restore holds back exactly the files whose mirror copy was never compared', () => {
+  const dir = scratch();
+  const map = (entries: Record<string, string>) => new Map(Object.entries(entries));
+  assert.equal(heldNames(dir, 'postgres', map({ a: '1' }), map({ a: '2' })).size, 0, 'no record, nothing held');
+  holdUploads(dir, 'postgres', ['kept', 'lost-later']);
+  assert.deepEqual([...heldNames(dir, 'mysql', map({ new: '1' }), map({ new: '2' }))], [], 'each mirror on its own');
+  const mirrored = map({ kept: '1', new: '1', same: '1', absent: '1' });
+  assert.deepEqual([...heldNames(dir, 'postgres', mirrored, map({ kept: '2', new: '2', same: '1', unknown: '1' }))].sort(), ['absent', 'new']);
+  assert.deepEqual([...heldNames(dir, 'postgres', mirrored, map({ kept: '2', new: '2', same: '5', unknown: '5' }))].sort(), ['absent', 'new'], 'compared once is enough');
+  // Another start without the database: a file that got lost in between is not trusted any more.
+  holdUploads(dir, 'postgres', ['kept', 'new', 'same']);
+  assert.deepEqual([...heldNames(dir, 'postgres', map({ kept: '1', 'lost-later': '1', new: '1' }), map({ kept: '2', 'lost-later': '2', new: '2' }))].sort(), ['lost-later', 'new']);
+  assert.deepEqual([...heldNames(dir, 'postgres', map({ kept: '1', new: '2' }), map({ kept: '2', new: '2' }))], []);
+  assert.deepEqual(readHolds(dir), {}, 'the record goes away when nothing is held');
+  writeFileSync(join(dir, 'jarvis-mirror-hold.json'), 'not json');
+  assert.deepEqual([...heldNames(dir, 'mysql', map({ a: '1' }), map({ a: '2' }))], ['a'], 'a damaged record trusts nothing');
+  clearHolds(dir);
+  assert.deepEqual(readHolds(dir), {});
+});
+
 test('server wiring: all three ledgers reach the mirror, and deleting a personal memory removes the item it was approved from', async () => {
   const previous = process.env.JARVIS_OWNER_CONTROL_TOKEN;
   process.env.JARVIS_OWNER_CONTROL_TOKEN = TOKEN;
@@ -236,6 +257,135 @@ for (const sql of ['postgres', 'mysql'] as const) {
       assert.equal((await db.relational.listCaptures())[0]?.prompt, undefined);
       assert.ok(!JSON.stringify(await db.mongo.list('episodes')).includes('deleted episode prompt'));
       stores.repo.close();
+    } finally { await db.drop(); }
+  });
+
+  test(`${sql} + MongoDB: unchanged rows are not written again; a scrub, a retry and a returning episode still are`, { skip }, async () => {
+    const db = await openTestDatabases(sql, TOKEN);
+    try {
+      const stores = openStores(scratch());
+      const ids = seed(stores);
+      stores.repo.approvals.put({ id: 'a1', queue: 'q', itemId: ids.episode, status: 'approved', summary: 'deleted episode prompt', createdAt: 1 });
+      // Every encryption uses a new random value, so an untouched row is byte-for-byte the same.
+      const raw = async (kind: 'approvals' | 'episodes') => JSON.stringify(await db.relational.rawRows(kind, kind === 'approvals' ? ['a1'] : [ids.episode]));
+      const rows = async () => [await raw('approvals'), await raw('episodes')];
+      const mirror = mirrorFor(stores, db.config);
+      const first = await mirror.syncOnce();
+      assert.equal(first.lastError, undefined);
+      assert.deepEqual([first.synced.approvals, first.synced.captures], [1, 1]);
+      const written = await rows();
+      await mirror.syncOnce();
+      assert.deepEqual(await rows(), written);
+      await mirror.stop();
+      assert.equal((await syncOnce(stores, db.config)).synced.captures, 0, 'a restart does not rewrite them either');
+      assert.deepEqual(await rows(), written);
+
+      // The scrub reaches rows that are already mirrored, also when the sync right after it fails.
+      const later = mirrorFor(stores, db.config);
+      await later.syncOnce();
+      scrubDeletedText(stores.repo, { itemIds: [ids.episode] });
+      stores.episodes.reject(ids.episode);
+      const internals = later as unknown as Record<string, { upsertCapture: unknown } | undefined>;
+      internals[sql]!.upsertCapture = async () => { throw new Error('connection lost (TEST DATA)'); };
+      assert.equal((await later.syncOnce())[sql], 'down');
+      assert.equal((await db.relational.listCaptures())[0]?.prompt, 'deleted episode prompt');
+      assert.equal((await later.syncOnce())[sql], 'up');
+      assert.equal((await db.relational.listCaptures())[0]?.prompt, undefined);
+      assert.ok(!(await rows()).includes(written[0]!), 'the approval title was replaced');
+
+      // Deleted and sent again: the same id with the same content has to be uploaded again.
+      stores.episodes.deleteAll();
+      await later.syncOnce();
+      assert.deepEqual(await db.relational.listCaptures(), []);
+      stores.episodes.ingest(episode('deleted episode prompt'), 'key-1');
+      await later.syncOnce();
+      assert.equal((await db.relational.listCaptures())[0]?.prompt, 'deleted episode prompt');
+      await later.stop();
+
+      // A row under another token is replaced, as before.
+      const foreign = new (db.relational.constructor as new (url: string, token: string) => typeof db.relational)((db.config.postgresUrl ?? db.config.mysqlUrl)!, `${TOKEN}-other`);
+      await foreign.connect();
+      await foreign.upsertCapture({ id: ids.episode, status: 'pending', receivedAt: 'x', prompt: 'deleted episode prompt' });
+      await foreign.close();
+      await syncOnce(stores, db.config);
+      assert.equal((await db.relational.listCaptures())[0]?.prompt, 'deleted episode prompt');
+      stores.repo.close();
+    } finally { await db.drop(); }
+  });
+
+  test(`${sql} + MongoDB: a file that was missing while the database was down never replaces the good copy`, { skip }, async () => {
+    const db = await openTestDatabases(sql, TOKEN);
+    try {
+      const dir = scratch();
+      let stores = openStores(dir);
+      const ids = seed(stores);
+      const { statePath } = stores;
+      await syncOnce(stores, db.config);
+      const good = (await db.relational.getFile('devices.json.studio'))!;
+      const goodEpisodes = (await db.relational.getFile('devices.json.episodes'))!;
+      const restore = (config: PersistenceConfig) => restoreMissingStateFiles({ config, ownerControlToken: TOKEN, statePath, auditPath: join(dir, 'audit.log') });
+      const dead = await freePort();
+      const offline: PersistenceConfig = { ...db.config, ...(sql === 'postgres' ? { postgresUrl: `postgresql://x:x@127.0.0.1:${dead}/jarvis_test_down` } : { mysqlUrl: `mysql://x:x@127.0.0.1:${dead}/jarvis_test_down` }) };
+
+      // Both files are lost while the database is down; only the chats are written again right away.
+      rmSync(`${statePath}.studio`);
+      rmSync(`${statePath}.episodes`);
+      assert.deepEqual(await restore(offline), []);
+      stores.repo.close();
+      stores = openStores(dir);
+      const fresh = stores.studio.create('Written without the database');
+      const mirror = mirrorFor(stores, db.config);
+      const status = await mirror.syncOnce();
+      assert.equal(status[sql], 'up');
+      assert.deepEqual(status.held, [`${sql}/devices.json.studio`]);
+      stores.episodes.setAllowAssistantContentInExport(false); // the second store writes its file only now
+      stores.studio.setPersona('changed again');
+      assert.deepEqual((await mirror.syncOnce()).held.sort(), [`${sql}/devices.json.episodes`, `${sql}/devices.json.studio`]);
+      await mirror.stop();
+      assert.deepEqual(await db.relational.getFile('devices.json.studio'), good);
+      assert.deepEqual(await db.relational.getFile('devices.json.episodes'), goodEpisodes);
+      assert.match((await planPurge({ config: db.config, ownerControlToken: TOKEN, statePath, allowMajority: true })).entries.find((x) => x.kind === 'studio_conversations' && x.orphans.length)!.blocked!, /not compared/);
+
+      // A restart with the database up does not change that: the file exists now, so it is not restored.
+      assert.deepEqual(await restore(db.config), []);
+      assert.equal((await syncOnce(stores, db.config)).held.length, 2);
+      assert.deepEqual(await db.relational.getFile('devices.json.studio'), good);
+
+      // Owner's choice 1: move the local file away, and the good copy comes back. It then syncs normally again.
+      rmSync(`${statePath}.episodes`);
+      assert.deepEqual(await restore(db.config), ['devices.json.episodes']);
+      assert.deepEqual(readFileSync(`${statePath}.episodes`), goodEpisodes);
+      stores.repo.close();
+      stores = openStores(dir);
+      assert.equal(stores.episodes.list()[0]?.id, ids.episode);
+      stores.episodes.setAllowAssistantContentInExport(true);
+      assert.deepEqual((await syncOnce(stores, db.config)).held, [`${sql}/devices.json.studio`]);
+      assert.notDeepEqual(await db.relational.getFile('devices.json.episodes'), goodEpisodes);
+
+      // Owner's choice 2: the local file wins.
+      clearHolds(dir);
+      assert.deepEqual((await syncOnce(stores, db.config)).held, []);
+      const copy = join(scratch(), 'copy.studio');
+      writeFileSync(copy, (await db.relational.getFile('devices.json.studio'))!);
+      assert.ok(new StudioStore(copy, TOKEN).get(fresh.id));
+      stores.repo.close();
+    } finally { await db.drop(); }
+  });
+
+  test(`${sql} + MongoDB: the restore is marked before the first file appears`, { skip }, async () => {
+    const db = await openTestDatabases(sql, TOKEN);
+    try {
+      const dir = scratch();
+      const stores = openStores(dir);
+      seed(stores);
+      await syncOnce(stores, db.config);
+      stores.repo.close();
+      const target = scratch();
+      mkdirSync(join(target, 'devices.json.episodes.tmp-restore')); // writing the first file fails here
+      assert.deepEqual(await restoreMissingStateFiles({ config: db.config, ownerControlToken: TOKEN, statePath: join(target, 'devices.json'), auditPath: join(target, 'audit.log') }), []);
+      assert.equal(existsSync(join(target, 'devices.json.episodes')), false);
+      assert.deepEqual(readRestoreMarker(target)?.files, ['devices.json.episodes']);
+      assert.deepEqual(readHolds(target)[sql]?.trusted, [], 'and nothing missing may be uploaded unchecked');
     } finally { await db.drop(); }
   });
 
