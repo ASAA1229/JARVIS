@@ -113,3 +113,8 @@ This percentage is a count of register rows, not a weighted product score, and i
 8. JAR-OBS-03: span-level tracing (P2).
 9. JAR-DEV-02: cross-device handoff of an active task or conversation (P2).
 10. JAR-CU-11 / JAR-CU-10: desktop agent on the PowerShell host, more app adapters (P2).
+
+
+## Evidence synchronization note — 2027-01-02
+
+2027-01-02 documentation sync: latest main commit 35d65842. Capability counts are retained; PR #205 is open and issue #175 shows secure device enrollment/laptop-core connectivity is not verified. Do not mark device-bound features verified until authenticated physical-device acceptance succeeds.
