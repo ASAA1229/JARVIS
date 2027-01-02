@@ -323,14 +323,17 @@ export class EpisodeStore {
 
   /** Removes every episode (and returns indexed document ids so the caller can drop them). */
   deleteAll(): { removed: number; documentIds: string[] } {
-    const documentIds = this.payload.episodes.flatMap((e) => (e.documentId ? [e.documentId] : []));
-    const removed = this.payload.episodes.length;
+    const before = this.payload;
+    const documentIds = before.episodes.flatMap((e) => (e.documentId ? [e.documentId] : []));
     const at = Date.now();
-    for (const episode of this.payload.episodes) this.payload.deletions[episode.id] = { at };
-    this.payload.episodes = [];
-    this.persist();
-    return { removed, documentIds };
+    this.payload = { ...before, episodes: [], deletions: { ...before.deletions, ...Object.fromEntries(before.episodes.map((e) => [e.id, { at }])) } };
+    // A failed write must not look like a deletion: the file still holds the episodes, and so does a retry.
+    try { this.persist(); } catch (error) { this.payload = before; throw error; }
+    return { removed: before.episodes.length, documentIds };
   }
+
+  /** Ids with a deletion record, so a clean-up of derived data that failed can be repeated. */
+  deletedIds(): string[] { return Object.keys(this.payload.deletions); }
 
   recipes() { return this.payload.episodes.filter((e) => e.status === 'approved').map(recipeOf); }
 

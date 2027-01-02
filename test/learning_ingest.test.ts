@@ -212,6 +212,57 @@ test('a storage failure while recording key usage returns an error and the serve
   assert.equal((await postEpisode(episode('afterfail001'))).status, 201, 'the server is still up and serving');
 });
 
+test('delete-all never reports a full deletion when a part failed, and a repeated request finishes it', async () => {
+  const owner = enroll([Permission.SYSTEM_INFO_READ, Permission.DEVICE_MANAGE]);
+  const internals = server as unknown as {
+    documentRag: { ingest(input: unknown): { documentId: string }; documents: Map<string, { collection?: string }>; file: { write: unknown } };
+    episodeStore: EpisodeStore & { file: { write: unknown } };
+    getApprovalRuntime(): { repo: { approvals: { put(row: unknown): void; get(id: string): { summary?: string } | undefined }; transaction: unknown } };
+  };
+  const { repo } = internals.getApprovalRuntime();
+  const indexed = () => [...internals.documentRag.documents.values()].filter((doc) => doc.collection === 'dev-episodes').length;
+  const onDisk = () => new EpisodeStore(join(dir, 'episodes.enc'), process.env.JARVIS_OWNER_CONTROL_TOKEN!).list().length;
+  const deleteAll = async () => { const res = await signed('POST', '/api/learning/episodes/delete-all', owner, {}); return { status: res.status, body: await res.json() as { removed: number; failed?: string; error?: string } }; };
+  const lastAudit = () => readFileSync(join(dir, 'audit.log'), 'utf8').trim().split('\n').filter((line) => line.includes('LEARNING_EPISODES_DELETE')).at(-1) ?? '';
+  async function failing<T>(target: Record<string, unknown>, name: string, run: () => Promise<T>): Promise<T> {
+    const own = Object.hasOwn(target, name);
+    const original = target[name];
+    target[name] = () => { throw new Error('disk full (TEST DATA)'); };
+    try { return await run(); } finally { if (own) target[name] = original; else delete target[name]; }
+  }
+
+  // Indexed by another device than the one that deletes: a replaced phone must not leave its index behind.
+  assert.equal((await postEpisode(episode('deleteme0001', { prompt: 'private deletion probe' }))).status, 201);
+  const { documentId } = internals.documentRag.ingest({ ownerDeviceId: 'a-replaced-phone', sourceName: 'episode-deleteme0001.txt', collection: 'dev-episodes', content: 'private deletion probe' });
+  internals.episodeStore.approve('deleteme0001', documentId);
+  repo.approvals.put({ id: 'scrub-probe', queue: 'episodes', itemId: 'deleteme0001', status: 'approved', summary: 'private deletion probe', createdAt: 1 });
+  const before = { indexed: indexed(), stored: onDisk() };
+  assert.ok(before.indexed > 0 && before.stored > 0);
+
+  const noIndex = await failing(internals.documentRag.file as never, 'write', deleteAll);
+  assert.equal(noIndex.status, 500);
+  assert.deepEqual([noIndex.body.removed, noIndex.body.failed], [0, 'search_index']);
+  assert.deepEqual({ indexed: indexed(), stored: onDisk() }, before, 'the episodes stay, because they are the only link to the indexed text');
+  assert.match(lastAudit(), /DELETE_INCOMPLETE.*search_index/);
+
+  const noStore = await failing(internals.episodeStore.file as never, 'write', deleteAll);
+  assert.deepEqual([noStore.status, noStore.body.removed, noStore.body.failed], [500, 0, 'episode_store']);
+  assert.equal(internals.episodeStore.list().length, before.stored, 'memory and file agree that nothing was deleted');
+  assert.equal(indexed(), 0);
+
+  const noScrub = await failing(repo as never, 'transaction', deleteAll);
+  assert.deepEqual([noScrub.status, noScrub.body.removed, noScrub.body.failed], [500, before.stored, 'approval_history']);
+  assert.doesNotMatch(JSON.stringify(noScrub.body), /TEST DATA/);
+  assert.equal(onDisk(), 0);
+  assert.equal(repo.approvals.get('scrub-probe')?.summary, 'private deletion probe');
+  assert.match(lastAudit(), /DELETE_INCOMPLETE.*approval_history/);
+
+  assert.deepEqual(await deleteAll(), { status: 200, body: { removed: 0 } });
+  assert.equal(repo.approvals.get('scrub-probe')?.summary, '[deleted]', 'the repeated request cleared the history');
+  assert.match(lastAudit(), /DELETED_ALL/);
+  for (const id of ['again0000001', 'again0000002', 'again0000003']) assert.equal((await postEpisode(episode(id))).status, 201);
+});
+
 test('delete-all removes everything; revoked keys stop working; actions are audited', async () => {
   const owner = enroll([Permission.SYSTEM_INFO_READ, Permission.DEVICE_MANAGE]);
   const removed = await (await signed('POST', '/api/learning/episodes/delete-all', owner, {})).json() as { removed: number };

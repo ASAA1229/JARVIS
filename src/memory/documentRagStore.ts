@@ -254,10 +254,24 @@ export class DocumentRagStore {
   public delete(ownerDeviceId: string, documentId: string): boolean {
     const doc = this.documents.get(documentId);
     if (!doc || doc.ownerDeviceId !== ownerDeviceId) return false;
-    this.documents.delete(documentId);
-    for (const chunk of doc.chunks) delete this.vectors.entries[chunk.id];
-    this.persist();
-    this.vectorFile.write(this.vectors);
+    this.remove([doc]);
     return true;
+  }
+
+  /**
+   * Removes documents that were indexed from another store, when the owner deletes that store's content: any device may
+   * have indexed them, so within their own collection the indexing device does not matter. Ids already gone are fine.
+   */
+  public deleteIndexed(ownerDeviceId: string, collection: string, documentIds: readonly string[]): void {
+    const docs = documentIds.flatMap((id) => this.documents.get(id) ?? []).filter((doc) => doc.collection === collection || doc.ownerDeviceId === ownerDeviceId);
+    if (docs.length) this.remove(docs);
+  }
+
+  /** If a write fails the documents stay listed, as they are on disk, so the caller can report it and try again. */
+  private remove(docs: readonly StoredDocument[]): void {
+    for (const doc of docs) for (const chunk of doc.chunks) delete this.vectors.entries[chunk.id];
+    this.vectorFile.write(this.vectors);
+    for (const doc of docs) this.documents.delete(doc.id);
+    try { this.persist(); } catch (error) { for (const doc of docs) this.documents.set(doc.id, doc); throw error; }
   }
 }

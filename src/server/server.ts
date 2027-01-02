@@ -649,7 +649,7 @@ export class JarvisServer {
             ownerDeviceId: deviceId, sourceName: `episode-${stored.id}`, title: (stored.episode.prompt ?? 'Episode').slice(0, 80),
             collection: LEARNING_COLLECTION, replace: true, content: text,
           }).documentId,
-          removeDocuments: (deviceId, ids) => { for (const id of ids) this.documentRag?.delete(deviceId, id); },
+          removeDocuments: (deviceId, ids) => this.documentRag?.deleteIndexed(deviceId, LEARNING_COLLECTION, ids),
           scrubHistory: (episodeIds) => { const repo = this.existingApprovalRuntime()?.repo; if (repo) scrubDeletedText(repo, { itemIds: episodeIds }); },
         });
       }

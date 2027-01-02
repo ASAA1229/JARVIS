@@ -33,7 +33,7 @@ export interface LearningIngestContext {
   json(res: ServerResponse, status: number, data: unknown): void;
   /** Index an approved episode into document/RAG knowledge; returns the document id or undefined when unavailable. */
   indexEpisode?: (deviceId: string, stored: StoredEpisode, text: string) => string | undefined;
-  /** Remove indexed episode documents (best effort). */
+  /** Remove indexed episode documents. Throws when they may still be in the index. */
   removeDocuments?: (deviceId: string, documentIds: string[]) => void;
   /** Clear the text of deleted episodes from approval history. */
   scrubHistory?: (episodeIds: string[]) => void;
@@ -151,10 +151,21 @@ export async function handleLearningRoute(req: IncomingMessage, res: ServerRespo
     }
   }
   if (req.method === 'POST' && path === '/api/learning/episodes/delete-all') {
-    const episodeIds = store.list().map((episode) => episode.id);
-    const { removed, documentIds } = store.deleteAll();
-    ctx.scrubHistory?.(episodeIds);
-    try { ctx.removeDocuments?.(device.id, documentIds); } catch { /* derived index; the encrypted source is already gone */ }
+    const episodes = store.list();
+    // Also the ids of earlier deletions: a repeated request then finishes a clean-up that failed.
+    const episodeIds = [...episodes.map((episode) => episode.id), ...store.deletedIds()];
+    const incomplete = (removed: number, failed: 'search_index' | 'episode_store' | 'approval_history', error: string) => {
+      ctx.audit.record('LEARNING_EPISODES_DELETE_INCOMPLETE', { removed, failed }, device.id);
+      return ctx.json(res, 500, { error, removed, failed });
+    };
+    // The index first: an episode is the only link to its indexed text, so it must outlive a failed removal.
+    try { ctx.removeDocuments?.(device.id, episodes.flatMap((episode) => (episode.documentId ? [episode.documentId] : []))); }
+    catch { return incomplete(0, 'search_index', 'No episode was deleted, because their text could not be removed from the search index. Try again.'); }
+    let removed: number;
+    try { ({ removed } = store.deleteAll()); }
+    catch { return incomplete(0, 'episode_store', 'The episodes could not be deleted. Their text was already removed from the search index. Try again.'); }
+    try { ctx.scrubHistory?.(episodeIds); }
+    catch { return incomplete(removed, 'approval_history', 'The episodes were deleted, but parts of their text may still be in the approval history. Try again to clear it.'); }
     ctx.audit.record('LEARNING_EPISODES_DELETED_ALL', { removed }, device.id);
     return ctx.json(res, 200, { removed });
   }
